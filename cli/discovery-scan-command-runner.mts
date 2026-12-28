@@ -177,17 +177,18 @@ async function runDiscoveryScanCommand(
     }
   }
 
+  const generatedAt = context.now();
   const snapshot = args.observationSnapshot
     ? await updateDiscoveryObservationSnapshot(
         args.observationSnapshot,
         candidates,
         items,
         { deep: args.deep, resolverServers },
-        generationMetadata.generatedAt,
+        generatedAt,
       )
     : null;
   const metadata = {
-    generatedAt: generationMetadata.generatedAt,
+    generatedAt,
     seed: generationMetadata.seed,
     preset: generationMetadata.preset,
     keyboardLayout: generationMetadata.keyboardLayout,

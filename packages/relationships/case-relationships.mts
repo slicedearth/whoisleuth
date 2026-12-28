@@ -18,6 +18,7 @@ import {
   buildInvestigationLineage,
   type InvestigationLineagePath,
 } from '../investigation/investigation-lineage.mts';
+import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { observationEnvelopeId } from '../investigation/observation-envelope.mts';
 import { MAX_RELATIONSHIP_OBSERVATION_VALUE_LENGTH } from '../workspace/relationship-observation-model.mts';
 
@@ -479,9 +480,7 @@ function safeProjectionText(value: unknown, maximum = 300): string {
 }
 
 function safeProjectionTimestamp(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 64 || /[\x00-\x1f\x7f]/.test(value)) return '';
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : '';
+  return normalizeExplicitIsoTimestamp(value) ?? '';
 }
 
 function mergeProjectionComplete(left: unknown, right: unknown): boolean | null {
@@ -881,7 +880,10 @@ export function filterInvestigationCaseRelationships(
   const filtered = safeGroups.filter((group) => {
     if (type !== 'all' && group.type !== type) return false;
     if (source !== 'all' && !(group.sources || []).includes(source)) return false;
-    if (cutoff !== null && Date.parse(group.lastObservedAt || '') < cutoff) return false;
+    if (period !== 'all') {
+      const last = safeProjectionTimestamp(group.lastObservedAt);
+      if (cutoff === null || !last || last > generatedAt || Date.parse(last) < cutoff) return false;
+    }
     if (completeness === 'complete' && !(group.complete === true && group.truncated !== true)) return false;
     if (completeness === 'partial' && !(group.complete === false || group.truncated === true)) return false;
     if (completeness === 'unknown' && !(group.complete === null && group.truncated !== true)) return false;

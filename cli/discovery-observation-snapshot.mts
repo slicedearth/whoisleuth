@@ -194,6 +194,7 @@ type CurrentAttempt = Readonly<{
   withheld: readonly string[];
 }>;
 
+const CONCLUSIVE_AVAILABILITY = new Set(['registered', 'available', 'for_sale', 'expiring']);
 const DNS_MATERIAL_FIELDS = ['a', 'aaaa', 'ns', 'mx', 'hasNullMx', 'hasSpf', 'hasDmarc', 'status'] as const;
 
 function comparableValue(value: unknown): unknown {
@@ -235,7 +236,7 @@ function currentAttempt(
   const attemptAt = suppliedObservedAt ?? generatedAt;
   const availability = item.ok ? record(record(item.result).availability) : {};
   const currentAvailabilityState = availabilityState(item) || 'unknown';
-  const registrationObserved = item.ok && currentAvailabilityState !== 'unknown';
+  const registrationObserved = item.ok && CONCLUSIVE_AVAILABILITY.has(currentAvailabilityState);
   const currentConfidence = registrationObserved && typeof availability.confidence === 'string'
     ? availability.confidence.replace(/[\u0000-\u001f\u007f]+/gu, ' ').trim().slice(0, 40) || 'unknown'
     : 'unknown';
@@ -293,19 +294,28 @@ function currentAttempt(
   };
 }
 
+// A failed attempt can still carry an earlier complete baseline. A partial answer never supplies one.
+function usableBaseline(previous: Observation) {
+  return {
+    registration: previous.registrationObservedAt !== null && CONCLUSIVE_AVAILABILITY.has(previous.availabilityState),
+    dns: previous.dnsObservedAt !== null && previous.dns.status === 'success',
+  };
+}
+
 function materialChanges(previous: Observation, current: Observation, attempt: Pick<CurrentAttempt, 'dnsComplete' | 'registrationObserved'> = {
   dnsComplete: current.latestDnsState === 'success',
   registrationObserved: current.latestRegistrationState === 'observed',
 }) {
+  const baseline = usableBaseline(previous);
   const changes: Array<{ field: string; before: unknown; after: unknown }> = [];
   const compare = (field: string, before: unknown, after: unknown) => {
     if (JSON.stringify(comparableValue(before)) !== JSON.stringify(comparableValue(after))) changes.push({ field, before, after });
   };
-  if (attempt.registrationObserved) {
+  if (attempt.registrationObserved && baseline.registration) {
     compare('availabilityState', previous.availabilityState, current.availabilityState);
     compare('confidence', previous.confidence, current.confidence);
   }
-  if (attempt.dnsComplete) {
+  if (attempt.dnsComplete && baseline.dns) {
     for (const field of DNS_MATERIAL_FIELDS) {
       compare(`dns.${field}`, previous.dns[field], current.dns[field]);
     }
@@ -353,7 +363,11 @@ async function publishObservationSnapshot(
   const priorText = owned.destinationInput;
   const prior = priorText === null ? null : parseObservationSnapshot(priorText, digest);
   const priorByDomain = new Map((prior?.observations || []).map((item) => [item.domain, item]));
+  if (new Set(domains).size !== domains.length || (prior && (priorByDomain.size !== domains.length || domains.some(domain => !priorByDomain.has(domain))))) {
+    throw new CliUsageError('Discovery observation snapshot members do not match this candidate set.');
+  }
   const observations: Observation[] = [];
+  let unchanged = 0, firstUsable = 0;
   const changed: Array<{ domain: string; changes: ReturnType<typeof materialChanges> }> = [];
   const unavailable: string[] = [];
   const unavailableComponents: Array<{ domain: string; components: readonly ('dns' | 'registration')[] }> = [];
@@ -372,8 +386,11 @@ async function publishObservationSnapshot(
     }
     observations.push(current);
     if (previous) {
+      const baseline = usableBaseline(previous);
       const changes = materialChanges(previous, current, attempt);
+      if ((attempt.registrationObserved && !baseline.registration) || (attempt.dnsComplete && !baseline.dns)) firstUsable++;
       if (changes.length) changed.push({ domain, changes });
+      else if (!attempt.unavailableComponents.length && baseline.registration && (!deep || baseline.dns)) unchanged++;
     }
   }
   const document: SnapshotDocument = {
@@ -396,11 +413,11 @@ async function publishObservationSnapshot(
     changed,
     unavailable,
     unavailableComponents,
-    unchanged: prior === null ? 0 : domains.filter((domain) =>
-      !changed.some((item) => item.domain === domain) && !unavailable.includes(domain)).length,
+    unchanged,
     limitations: [
       'Only bounded registration-state and DNS summaries are retained; raw registry records, contacts, page contents, and request details are excluded.',
       'Registration and DNS retain separate observation times. Failed, incomplete, older or conflicting equal-time components preserve the prior usable baseline and are unavailable for a new comparison, not evidence of removal.',
+      ...(firstUsable ? [`Domains with a newly usable component: ${firstUsable}. This establishes a baseline, not a change or agreement for that component.`] : []),
       ...[...withheld].map(([reason, count]) => `${reason}: ${count}. The retained component baseline was not replaced.`),
       'Material differences are observation changes for analyst review and do not establish ownership, control, intent, safety, or maliciousness.',
     ],

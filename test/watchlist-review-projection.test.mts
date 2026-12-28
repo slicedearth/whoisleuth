@@ -51,6 +51,25 @@ const setContext = (lists: WatchlistCollection, domain: string, input: Partial<C
 };
 const reread = (lists: WatchlistCollection) => normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(lists))).watchlists;
 
+test('a failed check blocks resolution of due items and changes even from a previously opened view', () => {
+  const start = append(null, [quiet(A, 0)], 0);
+  const due = setContext({ Review: start }, A, { reviewDueAt: at(1) });
+  const changed = { Review: append(start, [quiet(A, 1, { availability: 'available' })], 1) };
+  for (const lists of [due, changed]) {
+    const opened = find(inbox({ watchlists: lists }, at(1)), A)[0]!;
+    const reviewState = emptyAnalystReviewStateStore();
+    assert.equal(decide({ watchlists: lists, reviewState }, opened, at(3)).reviewState.records.length, 1);
+    for (const availability of ['unknown', 'error']) {
+      const watchlists = reread({ Review: append(lists.Review!, [{ domain: A, observedAt: at(2), availability, scanDepth: 'fast' }], 2) });
+      const latest = find(inbox({ watchlists }, at(3)), A)[0]!;
+      assert.notEqual(latest.completeness, 'complete');
+      for (const item of [opened, latest]) {
+        assert.throws(() => decide({ watchlists, reviewState }, item, at(3)), /resolv|confirmed|incomplete/i);
+      }
+    }
+  }
+});
+
 test('a due domain is said to have no saved check only when it has no saved row', () => {
   const rows = (check: number, pageTitle: string) => [{ ...quiet(A, check, { pageTitle }), observedAt: null }, quiet(B, check)];
   const undatedEntry = append(append(null, rows(0, 'Site A'), 0), rows(1, 'Site B'), 1);

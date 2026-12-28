@@ -39,7 +39,17 @@
     catch { if (request === generation) error = 'Select a valid platform-continuity input file. The existing draft was preserved.'; }
     finally { if (request === generation) loading = false; }
   }
-  function review() { report = reviewPlatformContinuity(rows, new Date().toISOString()); presentation = platformPresentation(rows); input = { schema: PLATFORM_CONTINUITY_INPUT_SCHEMA, version: PLATFORM_CONTINUITY_INPUT_VERSION, evidence: rows }; }
+  function review() {
+    error = '';
+    try {
+      report = reviewPlatformContinuity(rows, new Date().toISOString());
+      presentation = platformPresentation(rows);
+      input = { schema: PLATFORM_CONTINUITY_INPUT_SCHEMA, version: PLATFORM_CONTINUITY_INPUT_VERSION, evidence: rows };
+    } catch (cause) {
+      report = null;
+      error = cause instanceof Error ? cause.message : 'The platform observations could not be reviewed.';
+    }
+  }
 </script>
 <section class="context-review" aria-label="Platform objects and version continuity"><h3>Platform objects and version continuity</h3><div class="body">
   <p>Keep an account, tenant, application, extension, package or page tied to its stable platform ID. Record version observations and outcomes per object.</p>

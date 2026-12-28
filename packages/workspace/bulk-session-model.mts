@@ -921,6 +921,14 @@ export function areBulkActivitiesComparable(previous: BulkSessionResult, current
     && webCollectionAllowsComparison('activityStatus', row.webCollectionQuality, row.scanDepth));
 }
 
+/** Each field uses its own collection clock. Legacy undated pairs can only describe saved values. */
+export function bulkSourceOrder(previous: BulkSessionResult, current: BulkSessionResult, source: string, same = false) {
+  const time = (row: BulkSessionResult) => row.sourceCoverage.find(item => item.source === source)?.observedAt;
+  const before = time(previous), after = time(current);
+  if (!before && !after) return 'retained_only';
+  return before && after && (before < after || (same && before === after)) ? 'ordered' : 'unordered';
+}
+
 /** Qualify the availability value against its own clock, never the row or session receipt. */
 export function bulkAvailabilityComparison(previous: BulkSessionResult, current: BulkSessionResult) {
   const before = previous.sourceCoverage.find(source => source.source === 'availability');
@@ -928,14 +936,18 @@ export function bulkAvailabilityComparison(previous: BulkSessionResult, current:
   if (previous.scanDepth !== current.scanDepth || before?.state !== 'complete' || after?.state !== 'complete'
     || [previous, current].some(row => row.status !== 'complete'
       || !['registered', 'available', 'for_sale', 'expiring'].includes(row.availability))) return 'inconclusive';
-  if (!before.observedAt && !after.observedAt) return 'retained_only';
-  if (!before.observedAt || !after.observedAt || before.observedAt > after.observedAt
-    || (before.observedAt === after.observedAt && previous.availability !== current.availability)) return 'unordered';
-  return 'ordered';
+  return bulkSourceOrder(previous, current, 'availability', previous.availability === current.availability);
 }
 
-function resultChanges(previous: BulkSessionResult, current: BulkSessionResult): string[] {
+function resultChanges(previous: BulkSessionResult, current: BulkSessionResult, withheld: Set<string>): string[] {
   const changes: string[] = [];
+  const describe = (field: string, source: string, before: string, after: string) => {
+    const order = bulkSourceOrder(previous, current, source);
+    if (order === 'unordered') withheld.add(field);
+    else changes.push(order === 'ordered'
+      ? `${field}: ${before} → ${after}`
+      : `Saved ${field}: ${before} vs ${after} (observation order unknown).`);
+  };
   const previousSources = sourceStateMap(previous);
   const currentSources = sourceStateMap(current);
   const comparable = (source: string, embedded = false) => previous.status === 'complete' && current.status === 'complete'
@@ -951,7 +963,7 @@ function resultChanges(previous: BulkSessionResult, current: BulkSessionResult):
     changes.push(`Risk: ${previous.risk ?? 'unavailable'} → ${current.risk ?? 'unavailable'}`);
   }
   if (previous.activityStatus !== current.activityStatus && comparable('http') && areBulkActivitiesComparable(previous, current)) {
-    changes.push(`Website: ${previous.activityStatus} → ${current.activityStatus}`);
+    describe('Website', 'http', previous.activityStatus!, current.activityStatus!);
   }
   const previousComparison = previous.comparisonEvidence;
   const currentComparison = current.comparisonEvidence;
@@ -959,16 +971,16 @@ function resultChanges(previous: BulkSessionResult, current: BulkSessionResult):
     && bulkTechnologyAllowsComparison(currentComparison?.technology, current.webCollectionQuality)
     && JSON.stringify(previousComparison?.technology.ids ?? null)
     !== JSON.stringify(currentComparison?.technology.ids ?? null)) {
-    changes.push(`Technology IDs: ${previousComparison?.technology.ids.join(', ') || 'not recorded'} → ${currentComparison?.technology.ids.join(', ') || 'not recorded'}`);
+    describe('Technology IDs', 'technology', previousComparison?.technology.ids.join(', ') || 'not recorded', currentComparison?.technology.ids.join(', ') || 'not recorded');
   }
   const tlsComparable = previousComparison?.tls.state === 'success' && currentComparison?.tls.state === 'success' && comparable('tls', true);
   if (tlsComparable && previousComparison?.tls.issuerLabel && currentComparison?.tls.issuerLabel
     && previousComparison.tls.issuerLabel !== currentComparison.tls.issuerLabel) {
-    changes.push(`TLS issuer: ${previousComparison.tls.issuerLabel} → ${currentComparison.tls.issuerLabel}`);
+    describe('TLS issuer', 'tls', previousComparison.tls.issuerLabel, currentComparison.tls.issuerLabel);
   }
   if (tlsComparable && previousComparison?.tls.spkiSha256 && currentComparison?.tls.spkiSha256
     && previousComparison.tls.spkiSha256 !== currentComparison.tls.spkiSha256) {
-    changes.push(`TLS public key: ${previousComparison.tls.spkiSha256} → ${currentComparison.tls.spkiSha256}`);
+    describe('TLS public key', 'tls', previousComparison.tls.spkiSha256, currentComparison.tls.spkiSha256);
   }
   for (const source of [...new Set([...previousSources.keys(), ...currentSources.keys()])].sort()) {
     const before = previousSources.get(source) ?? 'not recorded';
@@ -1012,7 +1024,7 @@ export function compareBulkSessions(
           ? `Saved ${before.field}: ${values(before.value)} vs ${values(after.value)} (observation order unknown).`
           : `${before.field}: ${values(before.value)} → ${values(after.value)}`);
       }
-      changes.push(...resultChanges(previous, next));
+      changes.push(...resultChanges(previous, next, withheld));
       if (changes.length) rows.push({ domain, changes: changes.slice(0, 20) });
       else unchanged += 1;
     }

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { appendWatchlistScan, normalizeWatchlistEntry, watchlistOutstanding, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { outstandingForReview, outstandingReviewToken, reviewedOutstanding } from '../packages/workspace/watchlist-outstanding.mts';
-import { buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore, reviewWatchlistChanges, serializeWatchlistStore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore, buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore, reviewWatchlistChanges, serializeWatchlistStore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { setWatchDomainContexts } from '../packages/workspace/candidate-watch-handoff.mts';
 import { normalizeWatchConditions, type WatchConditionId } from '../packages/workspace/watch-conditions.mts';
 import { conditionEvidence, confirmableWatchConditions, previewWatchConditions, reviewWatchConditions } from '../packages/workspace/watch-condition-review.mts';
@@ -123,6 +123,23 @@ test('only the source that published the confirmed value can break a registratio
   const full = Array.from({ length: 12 }, (_, index) => `ns${index}.example.net`);
   assert.equal(states(append(back, row(3, { nameservers: full }), 3)).nameservers, 'unchecked');
   assert.equal(confirmableWatchConditions(evidence(append({}, row(0, { nameservers: full }), 0).Review!)).find(item => item.id === 'nameservers')!.condition, null);
+});
+
+test('only a later observation in a restored snapshot can newly break a confirmed condition', () => {
+  const local = watch(append({}, fast(2), 2), ['registered'], 2);
+  const restore = (lists: WatchlistCollection, time: number, overrides: Record<string, unknown> = {}) => {
+    const snapshot = append({}, fast(time, { availability: 'available', ...overrides }), time);
+    return applyReviewedHostedWatchlistRestore(lists, planHostedWatchlistRestore(lists, 'Review', snapshot.Review));
+  };
+  for (const restored of [restore(local, 1), restore(local, 2), restore(local, 4, { observedAt: null })]) {
+    assert.equal(states(restored).registered, 'unchecked');
+    assert.deepEqual(listed(restored, 5), []);
+    assert.deepEqual(listed(append(restored, failed(6), 6), 7), []);
+  }
+  assert.equal(states(restore(local, 2, { availability: 'registered' })).registered, 'holds');
+  assert.equal(listed(restore(local, 4), 5)[0]?.priority, 'high');
+  const pending = append(local, fast(4, { availability: 'available' }), 4);
+  assert.equal(result(restore(pending, 1), 'registered').waiting, true);
 });
 
 test('a broken condition stays until its change is reviewed, and a return does not hide it', () => {

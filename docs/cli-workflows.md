@@ -130,7 +130,10 @@ not verify independent collection; timing and shared caches can affect results.
 `domain-control-flight-recorder` retains the last comparable complete observation
 across failed or partial collections. A changed recovery records the interval
 between complete source observations; it does not assign the change to the
-recovery time. An approved window must contain that entire interval. Historical
+recovery time. In version 3, `incompleteObservations` counts intervening
+captures, not necessarily observations inside the interval. New reports
+separate source times inside, outside and unknown in the explanation.
+An approved window must contain that entire interval. Historical
 report versions remain readable without acquiring this newer qualification.
 In a current saved Lookup, registration values are complete only if the
 publication names the domain. Lookups saved before version 3 may leave the name out.

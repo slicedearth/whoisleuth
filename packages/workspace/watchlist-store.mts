@@ -3,8 +3,8 @@
 // migration, import merging, and exact serialized-byte accounting.
 
 import { MAX_WATCHLIST_DOMAINS, normalizeWatchlistEntry, outstandingWeight, watchlistOutstanding, watchlistReviewContexts, compactWatchlistResults, appendWatchlistScan, latestWatchlistCheck, losesRegistrationSource, mergeWatchlistBaseline, retainRegistrationSources, watchlistActiveDomains, watchlistMemberOrder, assertWatchlistEditable, type CompactWatchlistRecord, type WatchlistComparableRecord } from './watchlist-history.mts';
-import { fitOutstanding, mergeOutstanding, outstandingDetail, reviewOutstandingChanges, type OutstandingMember, type OutstandingReviewRequest, type WatchlistOutstanding } from './watchlist-outstanding.mts';
-import { domainsAwaitingReview } from './watchlist-outstanding-summary.mts';
+import { outstandingForReview, outstandingReviewToken, fitOutstanding, mergeOutstanding, outstandingDetail, reviewOutstandingChanges, type OutstandingMember, type OutstandingReviewRequest, type WatchlistOutstanding } from './watchlist-outstanding.mts';
+import { domainsAwaitingReview, outstandingIsLimited, outstandingStatus } from './watchlist-outstanding-summary.mts';
 import { mergeWatchDomainMetadata, normalizeWatchDomainMetadata } from './brand-candidate-workflow.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorkspacePortableVersion, measureWorkspaceInput, ordinaryWorkspaceRecord, type WorkspaceInputSize } from './hostile-input.mts';
@@ -142,6 +142,16 @@ export function applyWatchlistReviews(watchlists: WatchlistCollection, name: str
   let outstanding = watchlistOutstanding(entry);
   for (const request of requests) {
     if (!contexts(request.domain).includes(request.brandProfileId)) throw new Error('A selected Brand context was removed from this domain. Reopen the changes; no review was recorded.');
+    if (request.requireConfirmation) {
+      const member = outstanding.members.find(item => item.domain === request.domain);
+      const view = member && outstandingForReview(member, request.brandProfileId);
+      const row = entry.results.find(item => item.domain === request.domain);
+      const status = view && outstandingStatus(view, row).state;
+      if (!view || view.undated || outstandingIsLimited(view) || outstandingReviewToken(view) !== request.token
+        || (status !== 'latest' && status !== 'confirmed')) {
+        throw new Error('The evidence changed or is no longer confirmed. Reopen the changes; no review was recorded.');
+      }
+    }
     outstanding = reviewOutstandingChanges(outstanding, request);
   }
   return { ...watchlists, [name]: { ...entry, outstanding } };

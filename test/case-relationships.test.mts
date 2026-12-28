@@ -440,6 +440,17 @@ describe('projection-backed cross-case relationships', () => {
     assert.equal(filterInvestigationCaseRelationships(summary, { period: 'bad' }).filters.period, 'all');
   });
 
+  test('relative periods require two known clocks and include only the closed interval', () => {
+    const summary = buildInvestigationCaseRelationships(investigationFixture());
+    const generatedAt = '2026-03-08T00:00:00.000Z';
+    const groups = [generatedAt, '2026-03-01T00:00:00Z', '2026-03-08T00:00:01Z', '', '2026-02-30T00:00:00Z',
+      '2026-02-28T23:59:59Z'].map((lastObservedAt, i) => ({ ...summary.groups[0]!, entityId: 'group-' + i, lastObservedAt }));
+    const select = (clock: string, period: string) => filterInvestigationCaseRelationships({ ...summary, generatedAt: clock, groups }, { period }).groups;
+    assert.deepEqual(select(generatedAt, '7d').map(group => group.entityId), ['group-0', 'group-1']);
+    assert.deepEqual(select('', '7d'), []);
+    assert.equal(select('', 'all').length, groups.length);
+  });
+
   test('normalizes one complete shared query against bounded dynamic options', () => {
     const summary = buildInvestigationCaseRelationships(investigationFixture());
     assert.deepEqual(normalizeCaseRelationshipQuery(summary), CASE_RELATIONSHIP_QUERY_DEFAULTS);

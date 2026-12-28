@@ -107,6 +107,15 @@ test('any sequence of checks, reviews and context changes is saved, returned and
   assert.ok(made.reviews > 50 && made.contexts > 50 && made.conditions > 10 && made.droppedReviews > 0, JSON.stringify(made));
 });
 
+test('an incremental resolution checks the latest answer as the ordinary save does', () => {
+  const lists = check(check({}, 'Review', [0], 1), 'Review', [1], 2);
+  const edit: WatchlistEdit = { kind: 'review', name: 'Review',
+    requests: waiting(lists, 'Review').map(request => ({ ...request, reviewedAt: at(4), requireConfirmation: true })) };
+  const stored = saved(check(lists, 'Review', [2], 3));
+  assert.throws(() => applyWatchlistEdit(stored.watchlists, edit), /no longer confirmed/);
+  assert.throws(() => amend(stored, edit), /no longer confirmed/);
+});
+
 test('a change to a part of a list is left to the ordinary save when it cannot be proven to fit or to belong to that list', () => {
   const values = DOMAINS.map((_, index) => index), stored = saved([0, 1].reduce((lists, hour) => LISTS.reduce((current, name, list) => check(current, name, values.map(value => value * (list + 2) + hour), hour), lists), {} as WatchlistCollection));
   const { use, records, watchlists } = stored, edit: WatchlistEdit = { kind: 'review', name: 'Alpha', requests: waiting(watchlists, 'Alpha').slice(0, 2).map(request => ({ ...request, reviewedAt: at(5) })) };

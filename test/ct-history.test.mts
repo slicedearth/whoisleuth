@@ -36,6 +36,20 @@ function record(
 }
 
 describe('CT search baselines', () => {
+  test('an older or simultaneous check cannot create a gap or a reappearance', () => {
+    const baseline = record(null, 'example', ['a.example'], SECOND);
+    for (const time of [FIRST, SECOND]) for (const domain of ['a.example', 'b.example']) {
+      const tied = record(baseline.store, 'example', [domain], time);
+      assert.deepEqual(tied.store, baseline.store);
+      assert.equal(tied.comparison.baselineUpdated, false);
+      assert.equal(tied.comparison.classificationComplete, false);
+      assert.equal(tied.comparison.newCount, 0);
+      const next = record(tied.store, 'example', ['a.example'], THIRD);
+      assert.deepEqual(next.comparison.continuingDomains, ['a.example']);
+      assert.deepEqual(next.comparison.reappearedDomains, []);
+    }
+  });
+
   test('the first complete search creates a baseline without marking everything new', () => {
     const result = record(null, 'Example Brand', ['b.example', 'a.example'], FIRST);
     assert.equal(result.store.version, history.CT_HISTORY_SCHEMA_VERSION);

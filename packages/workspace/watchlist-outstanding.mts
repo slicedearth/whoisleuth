@@ -445,7 +445,14 @@ function readToken(token: unknown): number {
   return through;
 }
 
-export interface OutstandingReviewRequest { domain: string; brandProfileId: string | null; token: string; reviewedAt: string }
+export interface OutstandingReviewRequest {
+  domain: string;
+  brandProfileId: string | null;
+  token: string;
+  reviewedAt: string;
+  /** Resolution, unlike acknowledgement, requires current confirming evidence. */
+  requireConfirmation?: boolean;
+}
 
 /** Record that one context reviewed the changes it was shown. Later changes and other contexts keep their own work. */
 export function reviewOutstandingChanges(outstanding: WatchlistOutstanding, request: OutstandingReviewRequest): WatchlistOutstanding {

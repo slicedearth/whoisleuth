@@ -7,7 +7,7 @@ import { domainTransitionReview } from '../investigation/domain-transition-revie
 import type { WatchDomainContext } from '../workspace/brand-candidate-workflow.mts';
 import { checkCoverageGap, checkCoverageRows, omittedCheckDetails, watchlistCheckCoverage } from '../workspace/watchlist-check-coverage.mts';
 import {
-  classifyWatchlistChange, memberObservedAt, watchlistOutstanding, watchlistReviewContexts, type CompactWatchlistRecord, type WatchlistEntry,
+  classifyWatchlistChange, comparableWatchlistValue, memberObservedAt, watchlistOutstanding, watchlistReviewContexts, type CompactWatchlistRecord, type WatchlistEntry,
 } from '../workspace/watchlist-history.mts';
 import {
   outstandingChangeSummaries, outstandingFieldLabels, outstandingHeadline, outstandingIsLimited, outstandingLimitNote, outstandingStatus, outstandingTone,
@@ -159,6 +159,7 @@ function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, me
   // After a review, the item still names the evidence that was reviewed.
   const occurrence = () => outstandingOccurrence(view ?? { domain, brandProfileId, evidence: review?.mark ?? (member ? outstandingEvidence(member) : '') });
   const priority = context?.priority ?? 'unassigned';
+  const conclusive = comparableWatchlistValue('availability', row) !== undefined;
   const brand = brandProfileId ? brandName?.(brandProfileId) ?? 'another Brand' : null;
   const detail = lazily(() => [
     broken,
@@ -166,6 +167,7 @@ function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, me
     status?.text, view && outstandingLimitNote(view),
     view && due ? 'The review date set for this domain has also arrived.' : '',
     due && !row ? 'No check of this domain is saved, so there is nothing to compare.' : '',
+    !view && row && !conclusive ? 'The latest check did not establish a registration answer.' : '',
     brand ? `Watched for ${brand}.` : '',
     context?.reason ? `Watch reason: ${context.reason}` : '',
   ].filter(Boolean).join(' '));
@@ -186,7 +188,7 @@ function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, me
     source: `Watchlist: ${name}`, sourceIds: ['watchlist'], caseDomain: domain,
     observedAt: observedAt ?? '',
     dueAt: due, age: view?.undated ? 'unknown' : ageOf(confirmedAt),
-    completeness: view ? !holds || view.undated || limited ? 'partial' : 'complete' : observedAt ? 'complete' : 'inconclusive',
+    completeness: view ? !holds || view.undated || limited ? 'partial' : 'complete' : observedAt && conclusive ? 'complete' : 'inconclusive',
     nextAction: view || !due ? 'review' : 'follow_up',
     rankingReason: due ? 'Its review date has arrived.' : broken ? 'A condition behind its watch reason stopped holding.' : priority === 'p1' || priority === 'p2' ? 'You gave this domain a high watch priority.'
       : tone === 'danger' ? 'One of these changes can put visitors or mail at risk.' : 'Listed by the time of its latest change.',
@@ -240,9 +242,19 @@ export function nextWatchlistReviewTime(watchlists: WatchlistCollection, reviewS
  */
 export function applyWatchlistReviewDecision(documents: { watchlists: WatchlistCollection; reviewState: AnalystReviewStateStore }, item: AnalystReviewItem,
   input: Parameters<typeof setAnalystReviewDecision>[2] & { reviewedAt: string }): { watchlists: WatchlistCollection; reviewState: AnalystReviewStateStore } {
-  const reviewState = setAnalystReviewDecision(documents.reviewState, item, input), shown = item.watchlistReview;
+  const shown = item.watchlistReview;
+  if (input.disposition === 'resolved' && !shown) {
+    // Due dates and conditions can be resolved even without a change token.
+    const current = projectWatchlistReviews(documents.watchlists, input.reviewedAt, { reviewState: documents.reviewState })
+      .rows.find(row => row.item.subjectKey === item.subjectKey)?.item;
+    if (!current || current.watchlistReview || current.materialFingerprint !== item.materialFingerprint) {
+      throw new Error('The watchlist changed. Reopen the item before resolving it.');
+    }
+    return { ...documents, reviewState: setAnalystReviewDecision(documents.reviewState, current, input) };
+  }
+  const reviewState = setAnalystReviewDecision(documents.reviewState, item, input);
   if (input.disposition !== 'resolved' || !shown) return { ...documents, reviewState };
-  const request = { domain: shown.domain, brandProfileId: shown.brandProfileId, token: shown.token, reviewedAt: input.reviewedAt };
+  const request = { domain: shown.domain, brandProfileId: shown.brandProfileId, token: shown.token, reviewedAt: input.reviewedAt, requireConfirmation: true };
   return { watchlists: applyWatchlistReviews(documents.watchlists, shown.name, [request]), reviewState };
 }
 

@@ -128,7 +128,7 @@ test('session summaries compare eligible website statuses, not mail text, failed
   const earlier = saved('earlier', { activity: 'Active site · MX' });
   const changes = (overrides: Record<string, unknown>) => compareBulkSessions(earlier, saved('later', overrides))!.rows.flatMap(row => row.changes);
   assert.deepEqual(changes({ activity: 'Active site · MX+SPF' }), []);
-  assert.deepEqual(changes({ activity: 'Active site · MX', activityStatus: 'parked' }), ['Website: active → parked']);
+  assert.deepEqual(changes({ activity: 'Active site · MX', activityStatus: 'parked' }), ['Saved Website: active vs parked (observation order unknown).']);
   assert.deepEqual(changes({ activityStatus: 'parked', webCollectionQuality: undefined }), []);
   assert.deepEqual(changes({ status: 'error', registrar: '—', activityStatus: 'parked', risk: 40 }), ['Lookup status: complete → error']);
   assert.deepEqual(changes({ comparisonEvidence: { ...result().comparisonEvidence,

@@ -7,7 +7,7 @@ import { applyWatchlistEdit, type WatchlistEdit } from './local-data-edits.ts';
 
 /** What an edit may touch. A condition is confirmed by the saved evidence of its domain. */
 export const watchlistEditScope = (edit: WatchlistEdit): Pick<WatchlistAmendment, 'name' | 'domains' | 'evidence'> => edit.kind === 'review'
-  ? { name: edit.name, domains: edit.requests.map(({ domain }) => domain), evidence: false }
+  ? { name: edit.name, domains: edit.requests.map(({ domain }) => domain), evidence: edit.requests.some(request => request.requireConfirmation) }
   : { name: edit.name, domains: edit.edits.map(({ domain }) => domain), evidence: edit.edits.some(({ input }) => Boolean(input.conditions?.length)) };
 
 /** Makes an edit by the same code as every other path, and opens only the domains that it names. */

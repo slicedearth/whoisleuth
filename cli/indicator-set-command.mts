@@ -68,7 +68,7 @@ export async function runIndicatorSetCommand(args: Extract<CliArguments, { actio
         if (next) lines.push(`Earliest upcoming deadline: ${next.domain} · ${next.expiresAt}.`);
       }
     }
-    for (const entry of manifest.entries) lines.push(`${entry.domain} · ${managedIndicatorState(entry, now)} · ${entry.id}`,
+    for (const entry of manifest.entries) lines.push(`${entry.domain} · ${managedIndicatorState(entry, now, manifest.modifiedAt)} · ${entry.id}`,
       `  Review expires ${entry.expiresAt} · source observed ${entry.observation.observedAt ?? 'time unavailable'}`,
       `  ${safeTerminalValue(entry.reviewBasis)}`);
     lines.push('Save the manifest for the next revision. Nothing was submitted or applied.');

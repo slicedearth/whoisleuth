@@ -1437,6 +1437,20 @@ test('complete CT history distinguishes a reappearance from first and continuing
   await expect(page.locator('.candidate', { has: page.locator('.ct-history-state.continuing') }).locator('.candidate-name > strong')).toHaveText('other.invalid');
 });
 
+test('a repeated certificate search cannot roll the saved baseline backwards', async ({ page }) => {
+  let count = 0;
+  await page.route('**/api/ct-search**', route => route.fulfill({ json: ++count === 1 ? initialBaselineResponse : otherOnlyResponse }));
+  await page.clock.setFixedTime('2026-12-10T00:00:00Z');
+  await runCtSearch(page);
+  const before = await readBrowserLocalCollection(page, 'ct_history', { minimumRecords: 1 });
+  await page.clock.setFixedTime('2026-12-09T00:00:00Z');
+  await runCtSearch(page);
+  await expect(page.getByRole('status').filter({ hasText: 'not later than the saved history' })).toBeVisible();
+  await expect(page.locator('.candidate-name > strong')).toHaveText('other.invalid');
+  const after = await readBrowserLocalCollection(page, 'ct_history', { minimumRecords: 1 });
+  expect(after.records).toEqual(before.records);
+});
+
 test('certificate history uses a compact mobile summary without horizontal scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   let requestCount = 0;

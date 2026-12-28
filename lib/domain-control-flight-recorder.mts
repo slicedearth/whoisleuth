@@ -567,7 +567,8 @@ export function buildDomainControlFlightRecorder(inputRaw: unknown, generatedAtV
   }>;
   const latest = new Map<string, Previous>();
   const lastComplete = new Map<string, Previous>();
-  const incompleteSince = new Map<string, number>();
+  // Version 3 counts intervening captures. Their source clocks need not fall inside the change interval.
+  const incompleteSince = new Map<string, Array<string | null>>();
   const events: RecorderEvent[] = [];
   let incompleteFields = 0;
   for (const item of observationTimeline(observations)) {
@@ -609,7 +610,9 @@ export function buildDomainControlFlightRecorder(inputRaw: unknown, generatedAtV
       let approved: ApprovedWindow | null = null;
       let changeInterval: ChangeInterval | null = null;
       if (!complete) {
-        incompleteSince.set(key, (incompleteSince.get(key) ?? 0) + 1);
+        const times = incompleteSince.get(key) ?? [];
+        times.push(field.observedAt && field.observedAt <= item.capturedAt ? field.observedAt : null);
+        incompleteSince.set(key, times);
         incompleteFields += 1;
         kind = previous?.complete ? 'collection_change' : 'incomplete_observation';
         before = previous?.complete ? previous.field.values : [];
@@ -617,10 +620,14 @@ export function buildDomainControlFlightRecorder(inputRaw: unknown, generatedAtV
       } else if (baseline && !sameValues(baseline.field.values, field.values)) {
         kind = 'observed_change';
         before = baseline.field.values;
-        changeInterval = Object.freeze({ after: baseline.field.observedAt!, by: field.observedAt!, incompleteObservations: incompleteSince.get(key) ?? 0 });
+        const times = incompleteSince.get(key) ?? [];
+        const after = baseline.field.observedAt!, by = field.observedAt!;
+        changeInterval = Object.freeze({ after, by, incompleteObservations: times.length });
+        const known = times.filter(time => time !== null);
+        const inside = known.filter(time => time > after && time <= by).length;
         approved = matchingWindow(windows, item.domain, field.id, changeInterval.after, changeInterval.by);
         explanation = `Comparable complete observations contain different values. The change occurred after ${changeInterval.after} and by ${changeInterval.by}; its exact time is unknown.`
-          + (changeInterval.incompleteObservations ? ` ${changeInterval.incompleteObservations} incomplete observation(s) occurred in this interval.` : '')
+          + (times.length ? ` Intervening incomplete captures: ${times.length}. Source times inside the interval: ${inside}; outside: ${known.length - inside}; unknown: ${times.length - known.length}.` : '')
           + (approved ? ' The recorded approved window contains the entire interval.' : ' No recorded approved window contains the entire interval.');
       } else if (!previous) {
         kind = 'first_observation';

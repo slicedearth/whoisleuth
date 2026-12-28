@@ -373,11 +373,11 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
     risk: 6,
     riskModelVersion: RISK_MODEL_VERSION,
     trusted: null,
-    faviconMatch: false,
-    faviconNearMatch: false,
-    reusesOfficialAssets: false,
-    idnReferenceMatch: false,
-    pageBaselineMatch: false,
+    faviconMatch: null,
+    faviconNearMatch: null,
+    reusesOfficialAssets: null,
+    idnReferenceMatch: null,
+    pageBaselineMatch: null,
     hasActiveBrandProfile: false,
   });
   expect(baseline?.results[0]?.riskFactors).toContainEqual({

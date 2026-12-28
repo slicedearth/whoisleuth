@@ -21,6 +21,11 @@ test('closing one exact object keeps whole-Case outcome tracking in progress', (
   const record = createCase({ domain: 'progress.example', closure: { reason: 'unable_to_proceed', summary: 'This domain-scoped follow-up cannot proceed.', responseObject: { kind: 'domain', identifier: 'progress.example', incidentTargetId: null } } }, NOW);
   assert.equal(progress(record).stages.find(stage => stage.id === 'outcome_tracking')?.status, 'in_progress');
   assert.notEqual(record.status, 'closed');
+  const closure = { reason: 'unable_to_proceed', summary: 'This follow-up cannot proceed.' };
+  const resolved = { domain: 'progress.example', status: 'resolved', closure };
+  assert.equal(createCase(resolved, NOW).status, 'resolved');
+  assert.throws(() => createCase({ ...resolved, closure: { ...closure,
+    responseObject: { kind: 'domain', identifier: resolved.domain, incidentTargetId: null } } }, NOW), /deliberate closure/);
 });
 
 test('response progress distinguishes absent, unlinked and linked observations and decisions', () => {

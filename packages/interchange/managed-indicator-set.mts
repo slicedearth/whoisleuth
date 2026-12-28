@@ -110,8 +110,9 @@ export function serializeManagedIndicatorSet(manifest: ManagedIndicatorSet): str
   return compact;
 }
 
-export function managedIndicatorState(entry: ManagedIndicator, at: string): 'active' | 'expired' | 'withdrawn' {
+export function managedIndicatorState(entry: ManagedIndicator, at: string, revisionAt = entry.modifiedAt): 'active' | 'expired' | 'withdrawn' | 'not yet recorded' {
   iso(at, 'Review time');
+  if (Date.parse(at) < Math.max(Date.parse(entry.modifiedAt), Date.parse(revisionAt))) return 'not yet recorded';
   return entry.withdrawal ? 'withdrawn' : Date.parse(entry.expiresAt) <= Date.parse(at) ? 'expired' : 'active';
 }
 

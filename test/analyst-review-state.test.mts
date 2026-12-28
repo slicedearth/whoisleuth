@@ -257,6 +257,31 @@ describe('canonical analyst Review Item lifecycle', () => {
     assert.equal(store.records[0]?.historyOmitted, 3);
   });
 
+  test('repeated restores of omitted decisions cannot inflate the historical lower bound', () => {
+    const series = (start: number, count: number) => {
+      let store = emptyAnalystReviewStateStore();
+      for (let i = start; i < start + count; i++) {
+        store = setAnalystReviewDecision(store, item({ materialFingerprint: analystReviewMaterialFingerprint([i]) }), {
+          disposition: 'open', rationale: `Revision ${i}`, reviewedAt: new Date(Date.parse(NOW) + i * 60_000).toISOString(),
+        });
+      }
+      return store;
+    };
+    const current = series(0, 10);
+    assert.equal(current.records[0]!.historyOmitted, 1);
+    for (const incoming of [series(0, 1), series(0, 9), series(0, 10)]) {
+      const result = mergeAnalystReviewStateStores(current, incoming);
+      assert.deepEqual(result.store, current);
+      assert.equal(result.updated, 0);
+      assert.equal(result.skipped, 1);
+    }
+    const next = series(5, 10);
+    const combined = mergeAnalystReviewStateStores(current, next).store;
+    assert.equal(combined.records[0]!.historyOmitted, 5);
+    assert.deepEqual(mergeAnalystReviewStateStores(combined, current).store, combined);
+    assert.deepEqual(mergeAnalystReviewStateStores(combined, next).store, combined);
+  });
+
   test('merges non-destructively by review time and preserves orphaned imported states', () => {
     const local = setAnalystReviewDecision(emptyAnalystReviewStateStore(), item(), {
       disposition: 'open', rationale: 'Local review is still open.', reviewedAt: NOW,

@@ -105,7 +105,7 @@
       <p>Retained identities: {incoming.manifest.entries.length} · {incoming.manifest.id}</p>
       <p>Digest verification checks content, not authorship. {incoming.changes ? `${incoming.changes.length} changes against the selected predecessor.` : 'Earlier revisions were not supplied for comparison.'}</p>
       {#key incoming.manifest.revisionId}<ManagedIndicatorDeadlines manifest={incoming.manifest} />{/key}
-      <ul>{#each incoming.manifest.entries as entry}<li>{entry.domain} · {managedIndicatorState(entry, reviewedAt)} · expires {entry.expiresAt}</li>{/each}</ul>
+      <ul>{#each incoming.manifest.entries as entry}<li>{entry.domain} · {managedIndicatorState(entry, reviewedAt, incoming.manifest.modifiedAt)} · expires {entry.expiresAt}</li>{/each}</ul>
       <button type="button" class="btn" onclick={useIncoming}>Use this revision as baseline</button>
     </div>
   {/if}
@@ -119,7 +119,7 @@
     {#if baseline}
       <fieldset><legend>Explicit changes to retained identities</legend>
         {#each baseline.entries as entry}
-          <div class="entry"><strong>{entry.domain}</strong><span>{managedIndicatorState(entry, reviewedAt)} · expires {entry.expiresAt}</span>
+          <div class="entry"><strong>{entry.domain}</strong><span>{managedIndicatorState(entry, reviewedAt, baseline.modifiedAt)} · expires {entry.expiresAt}</span>
             <small>{entry.id}</small>
             {#if entry.withdrawal}<p>Withdrawn: {entry.withdrawal.reason}</p>{:else}
               <div class="entry-choices"><label class="choice"><input type="checkbox" bind:group={renewIds} value={entry.id} disabled={busy || withdrawIds.includes(entry.id)}><span>Renew {entry.domain}</span></label>

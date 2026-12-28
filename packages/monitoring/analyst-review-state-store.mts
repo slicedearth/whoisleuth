@@ -299,11 +299,13 @@ function mergedReviewHistory(
       right.reviewedAt.localeCompare(left.reviewedAt)
       || leftIdentity.localeCompare(rightIdentity)
     ));
-  return {
-    history: ordered.slice(0, MAX_ANALYST_REVIEW_HISTORY).map(([, snapshot]) => snapshot),
-    historyOmitted: Math.max(current.historyOmitted, other.historyOmitted)
-      + Math.max(0, ordered.length - MAX_ANALYST_REVIEW_HISTORY),
-  };
+  const history = ordered.slice(0, MAX_ANALYST_REVIEW_HISTORY).map(([, snapshot]) => snapshot);
+  // Missing identities may overlap each other or the visible union. Each
+  // source and the union establish a lower bound, not additive losses.
+  const knownPrior = Math.max(ordered.length,
+    current.history.length + current.historyOmitted,
+    other.history.length + other.historyOmitted);
+  return { history, historyOmitted: knownPrior - history.length };
 }
 
 export function buildAnalystReviewStateExport(raw: unknown): AnalystReviewStateStore {

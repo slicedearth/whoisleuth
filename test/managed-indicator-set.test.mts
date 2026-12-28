@@ -101,6 +101,9 @@ test('withdrawal is permanent and explicit reintroduction creates a new identity
   const first = await initial(), original = first.entries[0]!;
   const withdrawn = (await buildManagedIndicatorRevision({ previous: first, basis: 'The attribution was corrected.', withdrawIds: [original.id] }, NEXT)).manifest;
   assert.equal(managedIndicatorState(withdrawn.entries[0]!, NEXT), 'withdrawn');
+  assert.equal(managedIndicatorState(withdrawn.entries[0]!, NOW), 'not yet recorded');
+  assert.equal(managedIndicatorState(original, new Date(Date.parse(NOW) - 1).toISOString()), 'not yet recorded');
+  assert.equal(managedIndicatorState(original, NOW, NEXT), 'not yet recorded');
   assert.equal(withdrawn.entries[0]!.withdrawal?.reason, 'The attribution was corrected.');
   for (const field of ['renewIds', 'withdrawIds']) await assert.rejects(buildManagedIndicatorRevision({ previous: withdrawn, basis: 'Another review', [field]: [original.id], expiresAt: RENEWED }, THIRD), /non-withdrawn/);
   const plan = { previous: withdrawn, basis: 'A separate reviewed incident.', rows: [row()], selectedDomains: [original.domain], expiresAt: RENEWED };

@@ -69,8 +69,10 @@ export function reviewWatchCondition(condition: WatchCondition, evidence: Condit
   let state = assessWatchCondition(condition, now), shown = now;
   let coverage = checkedAt && checkedAt > condition.confirmedAt ? 'Confirmed by the latest check.' : 'Not checked since it was confirmed.';
   if (state === 'broken') coverage = 'Found by the latest check.';
-  if (state === 'holds' && !checkedAt) {
-    // The answer matches, but nothing shows when it was observed.
+  if (state === 'broken' && checkedAt && checkedAt <= condition.confirmedAt) {
+    state = 'unchecked';
+    coverage = 'The saved answer is not later than the confirmation, so it cannot show a change.';
+  } else if (state !== 'unchecked' && !checkedAt) {
     state = 'unchecked';
     coverage = 'The latest check has no recorded observation time, so it cannot confirm this.';
   } else if (state === 'unchecked') {
@@ -81,7 +83,7 @@ export function reviewWatchCondition(condition: WatchCondition, evidence: Condit
     } else coverage = unansweredReason(needs, evidence.latest);
     // A value that already broke the condition is not cleared by a check that could not answer.
     const known = earlier(field, evidence.baseline).find(value => assessWatchCondition(condition, value) !== 'unchecked');
-    if (known) { shown = known; if (assessWatchCondition(condition, known) === 'broken') state = 'broken'; }
+    if (known) shown = known;
   }
   const stepsOf = (recorded: readonly OutstandingChange[]) => recorded.filter(change => change.field === field).flatMap(change => outstandingSequence(change).steps.map(({ step }) => {
     const seen = { value: step.value, source: change.source };
@@ -89,6 +91,11 @@ export function reviewWatchCondition(condition: WatchCondition, evidence: Condit
   }));
   const breaksIn = (items: ReturnType<typeof stepsOf>) => items.filter(item => item.state === 'broken' && (item.latestTime === null || item.latestTime > condition.confirmedAt));
   const steps = stepsOf(view?.changes ?? []), breaks = breaksIn(steps);
+  // The baseline combines answers from different checks. Only dated changes can establish a previous break.
+  if (state === 'unchecked' && now.value == null && breaks.some(item => item.step.at && item.step.at > condition.confirmedAt)) {
+    state = 'broken';
+    shown = breaks.at(-1)!.seen;
+  }
   const changes = breaks.map(({ step, seen }) => ({ at: step.at, mode: step.mode, text: describeConditionEvidence(condition.id, seen, format) }));
   // A matching value shows a return only when it was observed after every break. A restored row can be older than one.
   const follows = (time: string | null, earlierBreaks: typeof breaks) => time !== null && earlierBreaks.every(item => item.latestTime !== null && item.latestTime < time);

@@ -80,6 +80,15 @@ test('platform continuity reloads editable observations and keeps provider claim
   await review.getByLabel('Load an earlier platform review input').setInputFiles({ name: 'objects.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(contextInputs()[1])) });
   await review.getByRole('button', { name: 'Edit observation 1', exact: true }).click();
   await expect(review.getByLabel('Stable object ID')).toHaveValue('extension-17');
+  const rechecked = review.getByLabel('Rechecked at (local time)', { exact: true });
+  const original = await rechecked.inputValue();
+  await rechecked.fill('2099-01-01T00:00');
+  await review.getByRole('button', { name: 'Update object observation', exact: true }).click();
+  await review.getByRole('button', { name: 'Review platform continuity', exact: true }).click();
+  await expect(review.getByRole('alert')).toContainText('later than the review time');
+  await expect(review.getByRole('region', { name: 'Platform object continuity', exact: true })).toHaveCount(0);
+  await review.getByRole('button', { name: 'Edit observation 1', exact: true }).click();
+  await rechecked.fill(original);
   await review.getByRole('combobox', { name: 'Independent recheck', exact: true }).selectOption('not_reproduced');
   await review.getByRole('button', { name: 'Update object observation', exact: true }).click();
   await review.getByRole('button', { name: 'Review platform continuity', exact: true }).click();

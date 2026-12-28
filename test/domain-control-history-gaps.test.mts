@@ -45,6 +45,19 @@ test('changed recovery retains its complete baseline and explicitly uncertain in
     unexpectedChanges: 1, collectionChanges: 1, recoveredSources: 0, incompleteFields: 2 });
 });
 
+test('intervening captures are not necessarily observations inside the change interval', () => {
+  const gap = observation(3, [], { state: 'unavailable' });
+  for (const [day, inside] of [[2, 0], [4, 1]] as const) {
+    const delayed = observation(4, newValue, { sourceTime: at(day) });
+    const result = review([observation(1, oldValue), gap, delayed]);
+    const change = result.events.at(-1)!;
+    assert.deepEqual(change.changeInterval, { after: at(1), by: at(day), incompleteObservations: 1 });
+    assert.ok(change.explanation.includes(`inside the interval: ${inside}; outside: ${1 - inside}; unknown: 0`));
+  }
+  const unknown = review([observation(1, oldValue), observation(2, [], { missing: true }), observation(4, newValue)]);
+  assert.match(unknown.events.at(-1)!.explanation, /inside the interval: 0; outside: 0; unknown: 1/u);
+});
+
 test('equal recovery does not claim that values stayed unchanged during the gap', () => {
   const result = review([observation(1, oldValue), observation(2, [], { state: 'partial' }), observation(3, oldValue)]);
   assert.equal(result.summary.observedChanges, 0);
