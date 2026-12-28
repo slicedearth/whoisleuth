@@ -55,6 +55,8 @@ type LookupCaseActionResult = Readonly<{
   status: string;
   sourceState?: 'ready' | 'unavailable';
   clearNote?: boolean;
+  /** The Cases found when the write was refused because one of them has to be chosen. */
+  candidates?: CaseRecord[];
   mutationOutcome: Exclude<LocalMutationOutcome, 'stale'>;
 }>;
 
@@ -92,14 +94,16 @@ export class LookupCaseController {
     this.#api = api;
   }
 
-  async refresh(domain: string, selectedId = ''): Promise<LookupCaseReadResult> {
+  /** Any selectedId names one Case, even an empty or malformed one. Only null leaves the choice to this read. */
+  async refresh(domain: string, selectedId: string | null = null): Promise<LookupCaseReadResult> {
     if (!domain) return { record: null, records: [], status: '', sourceState: 'ready' };
     try {
       const records = await this.#api.getForDomain(domain);
-      const record = selectedId ? records.find(item => item.id === selectedId) ?? null : records.length === 1 ? records[0]! : null;
+      const named = selectedId !== null;
+      const record = named ? records.find(item => item.id === selectedId) ?? null : records.length === 1 ? records[0]! : null;
       return {
         record, records,
-        status: record ? '' : selectedId ? 'The selected Case is unavailable for this domain. Choose another retained incident.' : records.length > 1 ? 'Select the intended incident before retaining evidence or decisions.' : '',
+        status: record ? '' : named ? `The selected Case is unavailable for this domain. ${records.length ? 'Choose another retained incident or create a separate one.' : 'Create a separate incident to keep this evidence.'}` : records.length > 1 ? 'Select the intended incident before retaining evidence or decisions.' : '',
         sourceState: 'ready',
       };
     } catch {
@@ -111,6 +115,14 @@ export class LookupCaseController {
           'Saved Case context is unavailable. The collected lookup evidence remains available.',
       };
     }
+  }
+
+  /** A refused choice needs the Cases as they are now, not as this view last read them. */
+  async #refused(domain: string, cause: unknown, fallback: string): Promise<LookupCaseActionResult> {
+    const result = { record: null, status: cause instanceof Error ? cause.message : fallback, mutationOutcome: failedLocalMutationOutcome(cause) };
+    if (!(cause instanceof CaseSelectionError)) return { ...result, sourceState: 'unavailable' };
+    try { return { ...result, sourceState: 'ready', candidates: await this.#api.getForDomain(domain) }; }
+    catch { return { ...result, sourceState: 'unavailable' }; }
   }
 
   async open(
@@ -149,13 +161,7 @@ export class LookupCaseController {
         mutationOutcome: 'committed',
       };
     } catch (cause) {
-      return {
-        record: null,
-        status:
-          cause instanceof Error ? cause.message : 'Could not open the case.',
-        sourceState: cause instanceof CaseSelectionError ? 'ready' : 'unavailable',
-        mutationOutcome: failedLocalMutationOutcome(cause),
-      };
+      return this.#refused(domain, cause, 'Could not open the case.');
     }
   }
 
@@ -193,12 +199,7 @@ export class LookupCaseController {
         mutationOutcome: 'committed',
       };
     } catch (cause) {
-      return {
-        record: null,
-        status: cause instanceof Error ? cause.message : 'Could not save the replay evidence to a Case.',
-        sourceState: cause instanceof CaseSelectionError ? 'ready' : 'unavailable',
-        mutationOutcome: failedLocalMutationOutcome(cause),
-      };
+      return this.#refused(domain, cause, 'Could not save the replay evidence to a Case.');
     }
   }
 
@@ -331,7 +332,7 @@ export class LookupCaseController {
 
   async recordInvestigationContext(
     record: CaseRecord | null,
-    input: Readonly<{ objective: string; incidentUrl: string; retainExactUrl: boolean }>,
+    input: Readonly<{ objective: string; incidentUrl: string | null; retainExactUrl: boolean }>,
   ): Promise<LookupCaseActionResult> {
     if (!record) {
       return { record: null, status: 'Create or open the analyst case before retaining Incident context.', mutationOutcome: 'rejected' };
@@ -341,7 +342,8 @@ export class LookupCaseController {
       const updated = await save(record.id, input);
       return {
         record: updated.record,
-        status: `${input.retainExactUrl ? 'Retained the exact Incident URL' : 'Retained only the Incident origin'} and investigation objective in this Case.${pruneSuffix(updated.pruned)}`,
+        status: `${input.incidentUrl === null ? 'Updated the investigation objective. The saved Incident URL was not changed.'
+          : `${input.retainExactUrl ? 'Retained the exact Incident URL' : 'Retained only the Incident origin'} and investigation objective in this Case.`}${pruneSuffix(updated.pruned)}`,
         mutationOutcome: 'committed',
       };
     } catch (cause) {

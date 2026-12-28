@@ -4,6 +4,7 @@ import { openCaseClassification, openCaseMetadata, openCaseSection } from './con
 
 import { expect, test } from './fixtures';
 import {
+  currentBrowserLocalDocument,
   expandLookupFamilies,
   expectNoHorizontalOverflow,
   holdNextBrowserLocalCommitAcknowledgement,
@@ -142,6 +143,113 @@ test('Lookup recheck owns an explicit outcome draft and retains a saved question
       expect(clipped, `Recheck controls stay within their card at ${width}px in ${theme}`).toEqual([]);
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`lookup-recheck-${theme}-${width}.png`) }); }
     }
+  }
+});
+
+for (const draft of ['note', 'rationale', 'objective', 'separate incident title', 'nothing'] as const) {
+  test(`rechecking a Case asks before it discards an unsaved form: ${draft}`, async ({ page }) => {
+    const domain = 'recheck-draft.invalid', id = 'recheck-draft-case';
+    let requests = 0, failing = false;
+    await page.route('**/api/lookup?*', route => {
+      requests += 1;
+      // An answer about another domain is refused, so that recheck fails.
+      return route.fulfill({ json: { ...sectionedLookupFixture(failing ? 'other-answer.invalid' : domain), observedAt: `2026-08-0${requests}T00:00:00.000Z` } });
+    });
+    await migrateLegacyBrowserData(page, {
+      'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [{ ...caseRecord({ id, domain }),
+        workflowMetadata: { types: [], incidentTargets: [], investigationContext: { id: 'context', objective: 'Saved objective',
+          incidentUrl: `https://${domain}/saved?part=sample`, urlRetention: 'exact', updatedAt: '2026-08-01T00:00:00.000Z' } } }] }),
+    }, { destination: `/lookup?task=incident&q=${domain}&case=${id}` });
+    const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    await expect(page.locator('.result-head')).toContainText(domain);
+    await expandLookupFamilies(page);
+    const card = page.locator('.case-card'), recheck = card.getByRole('button', { name: 'Recheck and refresh Case', exact: true });
+    // A saved URL is not presented as the target of this Lookup, and only the objective can change.
+    const context = card.locator('.incident-context-tool');
+    await expect(context).toContainText('Saved in this Case');
+    await expect(context).not.toContainText('Current URL');
+    await expect(context.getByRole('checkbox')).toHaveCount(0);
+    const field = {
+      note: card.getByLabel('Add note', { exact: true }), rationale: card.getByLabel('Rationale', { exact: true }),
+      objective: card.getByLabel('Investigation objective', { exact: true }),
+      'separate incident title': card.getByLabel('Incident title', { exact: true }), nothing: null,
+    }[draft];
+    let asked = 0, accept = false;
+    page.on('dialog', dialog => { asked += 1; return accept ? dialog.accept() : dialog.dismiss(); });
+    if (field) {
+      if (draft === 'separate incident title') await card.getByText('Create a separate incident', { exact: true }).click();
+      await field.fill('Unsaved draft');
+      await recheck.click();
+      await expect.poll(() => asked).toBe(1);
+      await expect(field).toHaveValue('Unsaved draft');
+      expect(requests).toBe(1);
+      expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).manifest.revision).toBe(before.manifest.revision);
+      // Accepting allows the request, and a failed one still changes no Case.
+      accept = true;
+      failing = true;
+      await recheck.click();
+      await expect.poll(() => requests).toBe(2);
+      expect(asked).toBe(2);
+      await expect(page.getByRole('button', { name: 'Run lookup', exact: true })).toBeEnabled();
+      expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before.records);
+      return;
+    }
+    await recheck.click();
+    const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1, minimumRevision: before.manifest.revision + 1 });
+    expect([requests, asked]).toEqual([2, 0]);
+    expect(saved.records[0]!.value.evidenceHistory).toHaveLength(1);
+    // The recheck keeps the saved URL, and an objective can still be corrected without entering it again.
+    await expandLookupFamilies(page);
+    await context.getByLabel('Investigation objective', { exact: true }).fill('Corrected objective');
+    await context.getByRole('button', { name: 'Save Incident context', exact: true }).click();
+    const corrected = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1, minimumRevision: saved.manifest.revision + 1 });
+    expect(corrected.records[0]!.value.workflowMetadata?.investigationContext).toMatchObject({
+      objective: 'Corrected objective', incidentUrl: `https://${domain}/saved?part=sample`, urlRetention: 'exact' });
+  });
+}
+
+test('collecting a selected Incident URL is stated, and each URL needs its own choice to be kept', async ({ page }) => {
+  const host = 'portal.incident.invalid', domain = 'incident.invalid';
+  const posted: string[] = [];
+  await page.route('**/api/lookup?*', async route => {
+    const base = sectionedLookupFixture(domain), url: string = route.request().postDataJSON().url;
+    posted.push(url);
+    const requestUrl = url.split('?')[0]!;
+    await route.fulfill({ json: { ...base, ...lookupDomainIdentity(host), rdap: { ...base.rdap, parsed: { ...base.rdap.parsed, domain } },
+      availability: { ...base.availability, domain, observationHostname: host, deepScanComplete: true, webObservationMode: 'selected_url',
+        http: { ...base.availability.http, requestUrl, finalUrl: requestUrl, redirectCount: 0, redirects: [],
+          attempts: [{ url: requestUrl, queryOmitted: true, outcome: 'response', httpStatus: 200, error: null }] } } } });
+  });
+  await page.goto('/lookup?task=incident&depth=deep');
+  const card = page.locator('.case-card'), context = card.locator('.incident-context-tool');
+  const keep = context.getByRole('checkbox', { name: /Retain the exact URL/u });
+  const save = context.getByRole('button', { name: 'Save Incident context', exact: true });
+  let revision = 0;
+  const savedContext = async () => {
+    const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1, minimumRevision: revision + 1 });
+    revision = saved.manifest.revision;
+    return saved.records[0]!.value.workflowMetadata?.investigationContext;
+  };
+  for (const [index, path] of ['one', 'two'].entries()) {
+    const url = `https://${host}/${path}?part=sample`;
+    if (index) await page.getByRole('button', { name: 'Edit target', exact: true }).click();
+    await page.locator('#query').fill(url);
+    await page.getByRole('checkbox', { name: /Collect the selected URL/u }).check();
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    await expect(page.locator('.result-head')).toContainText('Web evidence concerns the selected URL');
+    expect(posted.at(-1)).toBe(url);
+    await expandLookupFamilies(page);
+    if (!index) { await card.getByRole('button', { name: 'Create case', exact: true }).click(); await savedContext(); }
+    await expect(context).toContainText(url);
+    await expect(context).not.toContainText('Lookup sent only');
+    await expect(keep).not.toBeChecked();
+    if (!index) await keep.check();
+    await context.getByLabel('Investigation objective', { exact: true }).fill(`Objective ${path}`);
+    await save.click();
+    expect(await savedContext()).toMatchObject(index
+      ? { objective: 'Objective two', incidentUrl: `https://${host}`, urlRetention: 'origin_only' }
+      : { objective: 'Objective one', incidentUrl: url, urlRetention: 'exact' });
   }
 });
 

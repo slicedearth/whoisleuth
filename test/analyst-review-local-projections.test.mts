@@ -5,7 +5,10 @@ import { buildLocalAnalystReviewProjection } from '../frontend/src/lib/analysis/
 import { normalizeBrandProfile } from '../frontend/src/lib/analysis/brand-profile-model.ts';
 import { requiredValue } from './value-assertions.mts';
 import { populatedReviewProfiles } from './populated-review-inbox-fixture.mts';
-import { buildAnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
+import { buildAnalystReviewInbox, type AnalystReviewItem } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
+import { candidateReviewItem } from '../packages/monitoring/brand-candidate-review.mts';
+import { watchDomainSubjectKey } from '../packages/monitoring/watchlist-context-review.mts';
+import { mayDecideForBrand } from '../packages/monitoring/analyst-review-state-store.mts';
 import { analystReviewSubjectKey, emptyAnalystReviewStateStore, setAnalystReviewDecision } from '../frontend/src/lib/analysis/analyst-review-state.ts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { buildComparisonLedgerReview, MAX_COMPARISON_LEDGER_INDEX_ITEMS } from '../frontend/src/lib/analysis/comparison-ledger.ts';
@@ -55,6 +58,26 @@ function itemByTitlePart(items: ReturnType<typeof windowItems>, summary: string)
 }
 
 describe('local analyst Review Item projections', () => {
+  test('a saved decision whose subject includes a Brand is recognised as one, and a Case review is not', () => {
+    const decided = (item: AnalystReviewItem) => mayDecideForBrand(setAnalystReviewDecision(emptyAnalystReviewStateStore(), item,
+      { disposition: 'expected', rationale: 'Reviewed.', reviewedAt: NOW, expiresAt: '2026-09-01T00:00:00.000Z' }));
+    const brand = profile(), other = { ...brand, id: 'another-profile' }, domain = 'projection.example';
+    const reviews = (value: typeof brand): AnalystReviewItem[] => {
+      const items = buildLocalAnalystReviewProjection({ profiles: [value] }, NOW).items;
+      return [...items, candidateReviewItem({ domain, matches: [], sources: [] }, value, NOW),
+        { ...requiredValue(items[0]), evidenceFamily: 'comparison', subjectKey: watchDomainSubjectKey('Weekly', domain, value.id) }];
+    };
+    const elsewhere = new Set(reviews(other).map(item => item.subjectKey));
+    for (const item of reviews(brand)) assert.deepEqual([elsewhere.has(item.subjectKey), decided(item)], [false, true], item.title);
+
+    // The reviews of a Case are the same whichever Brands it refers to.
+    const record = createCase({ domain, evidence: { scanDepth: 'deep', registrar: 'Example registrar' } }, NOW);
+    const [linked, unlinked] = [[brand.id], []].map(brandProfileIds => buildAnalystReviewInbox({ cases: [{ ...record, brandProfileIds }] }, NOW).items);
+    assert.ok(linked?.length);
+    assert.deepEqual(linked.map(item => item.subjectKey), unlinked?.map(item => item.subjectKey));
+    for (const item of linked) assert.equal(decided(item), false, item.title);
+  });
+
   test('keeps adjacent Case snapshot reviews distinct and never applies an old ambiguous decision', () => {
     let record = createCase({ domain: 'comparison.example', evidence: { scanDepth: 'deep', registrar: 'Initial registrar' } }, '2026-08-19T00:00:00.000Z');
     for (const day of [20, 21, 22]) record = updateCase([record], record.id, {

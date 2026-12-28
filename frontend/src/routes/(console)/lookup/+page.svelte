@@ -74,7 +74,6 @@
   } from '#lib/analysis/lookup-source-refresh.ts';
   import { LOOKUP_CLIENT_TIMEOUT_MS } from '#lib/analysis/lookup-request.ts';
   import {
-    prepareLookupCollectionTarget,
     buildLookupResultSectionLinks,
     lookupEvidenceFamilyForHref,
     lookupSecurityTxtEligible,
@@ -172,7 +171,10 @@
     publish: (next) => {
       caseState = next;
     },
-    select: selectConsoleCase,
+    select: (id) => {
+      selectConsoleCase(id);
+      lookupSession.chooseCase(id);
+    },
   });
   const caseActions = lookupCaseActions(lookupCaseWorkspace, lookupCaseController, () => ({
     domain: caseDomain,
@@ -393,20 +395,8 @@
     preferredCase: Pick<CaseRecord, 'id' | 'domain'> | null = caseRecord,
   ) {
     if (expectedRevision !== null && expectedRevision !== lookupRequestController.revision) return;
-    let linkedId = '';
-    const linkedQuery = page.url.searchParams.get('q');
-    try {
-      if (
-        linkedQuery &&
-        prepareLookupCollectionTarget(linkedQuery) === session.observation.target
-      ) {
-        linkedId = linkedCaseReference ?? '';
-      }
-    } catch {
-      /* Invalid URL input does not select a Case. */
-    }
     await lookupCaseWorkspace.refresh(
-      preferredCase && preferredCase.domain === caseDomain ? preferredCase.id : linkedId,
+      preferredCase && preferredCase.domain === caseDomain ? preferredCase.id : lookupSession.linkedCaseId,
     );
   }
   async function recheckLookupCase() {
@@ -557,7 +547,10 @@
     const url = new URL(page.url.href);
     const signature = LookupSession.urlSignature(url);
     if (!session.urlReady || signature === session.lastUrl) return;
+    const linked = session.linkedCase?.id;
     lookupSession.reconcileUrl(url);
+    // A link to another Case for the result on screen replaces the Case shown with it.
+    if (session.observation.response && session.linkedCase && session.linkedCase.id !== linked) untrack(() => void refreshCase(null, null));
   });
   const webSurfaces = $derived(
     lookupWebSurfaces(lookupView, {
@@ -1305,7 +1298,7 @@
             unavailableLabel="The Case pin controls could not be loaded."
             props={{
               label, facts, record: caseRecord, ready: caseState.sourceState === 'ready', busy: caseState.busy,
-              status: caseState.status, oncreate: caseActions.open, onsave: caseActions.saveCheckpoint,
+              status: caseState.status, selectionNotice: caseState.selectionNotice, oncreate: caseActions.open, onsave: caseActions.saveCheckpoint,
             }}
           />
         {/key}
@@ -1354,6 +1347,7 @@
           ready: caseState.sourceState === 'ready',
           busy: caseState.busy,
           status: caseState.status,
+          selectionNotice: caseState.selectionNotice,
           oncreate: caseActions.open,
           onsave: caseActions.saveRefreshedCheckpoint,
         }}
@@ -1395,6 +1389,7 @@
                   lookupDepth: lookupEvidenceDepth,
                   task: session.task,
                   incidentUrl: session.observation.incidentUrl,
+                  selectedUrlCollected: availability.webObservationMode === 'selected_url',
                   checkpointFacts,
                 },
                 caseState,

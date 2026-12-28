@@ -53,6 +53,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { loadBulkSessions } from '#lib/bulk-sessions.ts';
   import { loadAnalystReviewState, saveAnalystReviewDecision } from '#lib/analyst-review-state.ts';
   import type { BulkSession } from '#lib/analysis/bulk-session-model.ts';
+  import { recordWebsiteClusterLead as recordClusterLead } from '#lib/controllers/website-cluster-lead.ts';
   import { createRetainedReviewController, type RetainedReviewPreparation } from '#lib/controllers/retained-review-controller.ts';
   import { runEvidenceDebtReview } from '#lib/evidence-debt-preparation.ts';
   import { analystReviewRequiredSourceState } from '#lib/analysis/analyst-review-source-state.ts';
@@ -67,10 +68,10 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     type AnalystReviewStateStore,
   } from '#lib/analysis/analyst-review-state.ts';
   import {
-    buildWebsiteClusterAssertion,
     buildWebsiteProfileClusters,
     type WebsiteProfileCluster,
   } from '#lib/analysis/website-profile-clusters.ts';
+  import { LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
   import { loadWebsiteSnapshots, type WebsiteProfileSnapshot } from '#lib/website-snapshots.ts';
   const moduleController = new AbortController();
   const preloadModule = (load: () => Promise<unknown>) => preloadBestEffort(load, moduleController.signal);
@@ -258,9 +259,13 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   async function removeRetainedRelationship(record:RelationshipObservation){
     if(!confirm(`Delete the retained ${record.label.toLowerCase()} observation for ${record.domains.length} domain${record.domains.length===1?'':'s'}?`))return;
     try{
-      retainedRelationships=await deleteRelationshipObservation(record.id);
+      retainedRelationships=await deleteRelationshipObservation(record);
       caseMessage=`Deleted the retained relationship observation. Source cases and watchlists were not changed.`;
-    }catch(cause){caseMessage=cause instanceof Error?cause.message:'Could not delete the retained relationship observation.';}
+    }catch(cause){
+      caseMessage=cause instanceof Error?cause.message:'Could not delete the retained relationship observation.';
+      // Show what is saved now, so the next confirmation is for that observation.
+      if(cause instanceof LocalRecordConflictError)try{retainedRelationships=await loadRelationshipObservations();}catch{caseMessage+=' Reload to read the current observations.';}
+    }
   }
   function parentDomainCaseFailureState(cause:unknown):ParentDomainCampaignSourceState{return cause instanceof BrowserLocalDataError&&cause.code==='LOCAL_DATA_FUTURE_SCHEMA'?'future_schema':'unavailable';}
   async function refreshCases() {
@@ -333,19 +338,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   }
 
   async function recordWebsiteClusterLead(cluster:WebsiteProfileCluster,domain:string,caseId?:string){
-    const opened=await openCase({domain,source:'website-profile-cluster'},caseId?{caseId}:{});
-    const{record}=opened;
-    const assertion=buildWebsiteClusterAssertion(cluster,domain);
-    if(record.assertions.some((item)=>item.statement===assertion.statement&&item.state==='open')){
-      throw new Error(`That website-profile review lead is already open for ${domain}.`);
-    }
-    let committed:Awaited<ReturnType<typeof editCase>>;
-    try{committed=await editCase(record.id,{assertion});}
-    catch(cause){
-      if(cause instanceof BrowserLocalDataError&&cause.code==='LOCAL_DATA_COMMIT_UNKNOWN')throw cause;
-      installCommittedCaseSnapshot(opened.cases);
-      throw new Error(`The case for ${record.domain} was saved, but its website-profile review lead was not recorded.`,{cause});
-    }
+    // Without a Case in the loaded list this may only create one. A Case saved since then has not been seen here.
+    const committed=await recordClusterLead({api:{openCase,editCase},reread:refreshCases,publish:saved=>installCommittedCaseSnapshot(saved)},cluster,domain,caseId);
     await reconcileCommittedCaseMutation(committed,`Recorded a separately typed website-profile review lead for ${domain}.`);
   }
   async function dismissEvidenceGap(item:AnalystReviewItem,reason:AnalystReviewDismissalReason){

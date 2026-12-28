@@ -53,7 +53,7 @@
     toggleSaved: (resultIndex: number) => void;
     trackCase: (resultIndex: number) => void | Promise<void>;
     caseOptions: readonly { value: string; label: string }[];
-    setDisposition: (resultIndex: number, value: string) => void | Promise<void>;
+    setDisposition: (resultIndex: number, value: string) => Promise<void>;
     watchlistName: string;
     setWatchlistName: (value: string) => void;
     saveToWatchlist: (resultIndex: number) => void | Promise<void>;
@@ -220,7 +220,12 @@
             aria-label="Case disposition"
             disabled={!current.caseRecord || !caseAvailable}
             value={current.caseRecord?.disposition ?? ''}
-            onchange={(event) => setDisposition(current.resultIndex, event.currentTarget.value)}
+            onchange={async ({ currentTarget }) => {
+              const { resultIndex } = current;
+              await setDisposition(resultIndex, currentTarget.value);
+              // A refused change must not stay on screen as if it had been saved.
+              if (current?.resultIndex === resultIndex) currentTarget.value = current.caseRecord?.disposition ?? '';
+            }}
           >
             {#if !caseAvailable}<option value="">Case evidence unavailable</option>{:else if !current.caseRecord}<option value="">{currentCases.length ? 'Select an incident first' : 'Create a case first'}</option>{/if}
             {#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}

@@ -349,15 +349,30 @@ object.
 Replacing a hosted watchlist from the browser shows a review first: the exact
 added, removed and retained domains after the same normalisation the save
 uses, any interval change, the hosted history it replaces and any scan in
-progress it stops. Cancelling sends nothing. The save carries an optional
+progress it stops. Cancelling sends nothing. The save carries an
 `expectedContent` precondition, checked inside the same atomic update; if the
 hosted watchlist changed after review, including a scheduled run that added
 history, the update is refused with `409` and `SCHEDULED_MONITOR_PRECONDITION_FAILED`
 and the browser retires that review at once: it can't be sent again until a
 hosted snapshot received after the refusal has been reviewed afresh. If a save
 isn't confirmed for another reason, the review says so, and sending it again
-repeats the same precondition. Clients that omit the field keep the original
-update behaviour.
+repeats the same precondition. Deleting a hosted copy from the browser carries
+the same precondition for the copy that was on screen. If a scheduled run or
+another person changed it first, nothing is deleted and the browser loads the
+current copy, so the next confirmation counts any new unreviewed changes.
+
+The field is optional for an update: a client that omits it keeps the original
+update behaviour. It is required for every deletion. A `delete` action with only
+an `id` is refused with the same `409` and code, and nothing is deleted. A tab
+opened before this requirement can still update, but it has to be reloaded
+before it can delete a hosted copy. Any other client reads the current copy
+with `GET /api/scheduled-monitor`, passes that item of `state.watchlists` to
+`scheduledWatchlistContentPrecondition` in
+[`scheduled-watchlist-replacement.mts`](../packages/monitoring/scheduled-watchlist-replacement.mts),
+and sends the result as `expectedContent`. Calculate it from the copy that was
+reviewed. After a refusal, read and review the current copy before you confirm
+again. A malformed value is refused with `400` and
+`SCHEDULED_MONITOR_INVALID_REQUEST`.
 
 Management storage work is bounded by a deadline and stops waiting when the
 request is cancelled. If an update is not confirmed, refresh the hosted

@@ -2,6 +2,7 @@
 // record normalization, and analyst updates.
 
 import {
+  caseInvestigationContext,
   normalizeCaseObjective,
   parseIncidentUrlContext,
 } from './case-incident-context.mts';
@@ -714,6 +715,7 @@ export function recordCaseConclusion(
   return concluded;
 }
 
+/** An Incident URL of null keeps the URL and the retention choice already saved, and changes only the objective. */
 export function recordCaseInvestigationContext(
   cases: CaseRecord[],
   id: string,
@@ -722,11 +724,14 @@ export function recordCaseInvestigationContext(
 ): { cases: CaseRecord[]; record: CaseRecord } {
   const current = cases.find((item) => item.id === id);
   if (!current) throw new Error('That case no longer exists.');
-  const parsed = parseIncidentUrlContext(input.incidentUrl);
+  const retained = input.incidentUrl === null ? caseInvestigationContext(current) : null;
+  const investigationContext = retained
+    ? { objective: input.objective, incidentUrl: retained.incidentUrl, retainExactUrl: retained.urlRetention === 'exact' } : input;
+  const parsed = parseIncidentUrlContext(investigationContext.incidentUrl);
   if (!parsed || parsed.registrableDomain !== current.domain) {
     throw new Error(`The Incident URL must belong to the Case domain ${current.domain}.`);
   }
-  return updateCase(cases, id, { investigationContext: input }, nowIso);
+  return updateCase(cases, id, { investigationContext }, nowIso);
 }
 
 export function recordCaseRecheckOutcome(

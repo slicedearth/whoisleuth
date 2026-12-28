@@ -310,6 +310,14 @@ export function buildAnalystReviewStateExport(raw: unknown): AnalystReviewStateS
   return normalizeAnalystReviewStateStore(raw);
 }
 
+/** The subjects of these families never include a Brand. */
+const FAMILIES_WITHOUT_BRAND: ReadonlySet<string> = new Set<AnalystReviewEvidenceFamily>(['case', 'bulk', 'packet']);
+
+/** A saved decision keeps only a digest of its subject, so its family is all that can rule a Brand out. */
+export function mayDecideForBrand(raw: unknown): boolean {
+  return normalizeAnalystReviewStateStore(raw).records.some(({ subjectKey }) => !FAMILIES_WITHOUT_BRAND.has(subjectKey.split(':')[1] ?? ''));
+}
+
 export function mergeAnalystReviewStateStores(
   localRaw: unknown,
   importedRaw: unknown,

@@ -17,6 +17,7 @@ import { LOOKUP_PROGRESS_CONTENT_TYPE } from '../lib/lookup-progress-http.mts';
 import { plannedLookupProgressSources } from '../lib/lookup-source-progress.mts';
 import { MAX_LOOKUP_SELECTION_BODY_BYTES } from '../lib/lookup-selected-request.mts';
 import { createPortableOperationStore, initialisePortableOperationState } from '../lib/server/portable-operation-state.mts';
+import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
 import { runPortableOperations } from '../tools/portable-operations.mts';
 
 process.env.SITE_PASSWORD ||= 'fixture-stream-password';
@@ -88,6 +89,13 @@ test('portable monitoring routes keep request admission and share only configure
   const watchlist = (await read.json()).state.watchlists[0];
   assert.equal(watchlist.name, 'Selected watchlist');
   assert.ok(watchlist.lastRunAt);
+
+  // The standalone route deletes only the copy that was read, like the hosted function.
+  assert.equal((await request(JSON.stringify({ action: 'delete', id: watchlist.id }))).status, 409);
+  assert.equal((await (await check('/api/scheduled-monitor', { headers: { cookie, origin } })).json()).state.watchlists.length, 1);
+  const deleted = await request(JSON.stringify({ action: 'delete', id: watchlist.id, expectedContent: scheduledWatchlistContentPrecondition(watchlist) }));
+  assert.equal(deleted.status, 200);
+  assert.deepEqual((await deleted.json()).state.watchlists, []);
 });
 
 const RESULT = { query: 'example.test', type: 'domain', registrableDomain: 'example.test', rdap: {}, whois: {},

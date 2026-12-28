@@ -1,5 +1,6 @@
 import {
   MAX_WORKSPACE_ARCHIVE_BYTES,
+  archivedBrandProfiles,
   buildWorkspaceArchive,
   mergeReadyWorkspaceArchiveData,
   prepareWorkspaceArchive,
@@ -12,9 +13,9 @@ import {
   decryptWorkspaceArchive,
   encryptWorkspaceArchive,
 } from './analysis/workspace-archive-crypto.ts';
-import { ACTIVE_PROFILE_KEY, activeProfileId, loadProfiles, setActiveProfile } from './brand-profiles';
+import { ACTIVE_PROFILE_KEY, activeProfileId, loadProfiles, setActiveProfile } from './brand-profiles.ts';
 import { currentBrowserWorkspaceId, workspacePreferenceStorage } from './browser-workspace-context.ts';
-import { THEME_CHANGE_EVENT, THEME_STORAGE_KEY, applyThemePreference, normalizeThemePreference, readThemePreference, setThemePreference } from './theme';
+import { THEME_CHANGE_EVENT, THEME_STORAGE_KEY, applyThemePreference, normalizeThemePreference, readThemePreference, setThemePreference } from './theme.ts';
 import {
   browserLocalDataCollection,
   browserLocalDataProvider,
@@ -26,6 +27,7 @@ import { guardedWorkspaceRollback, guardedWorkspaceSettingsRollback } from './an
 import { rethrowUnknownWorkspaceCommit } from './analysis/workspace-import-outcome.ts';
 import { isWorkspaceRecordReviewSection, prepareWorkspaceRecordMergeReview, type WorkspaceRecordMergeReview } from './analysis/workspace-record-merge-review.ts';
 import { WORKSPACE_ARCHIVE_COLLECTIONS as SECTION_COLLECTIONS } from '../../../packages/contracts/browser-local-collection-manifest.mts';
+import { conflictingBrandProfileIds } from '../../../packages/workspace/brand-profile-model.mts';
 import { caseStoreSavePreviewIsCurrent, prepareCaseImport, type CaseImportPreview } from '../../../packages/cases/case-storage-model.mts';
 import type { CaseRecord } from '../../../packages/cases/case-record-contracts.mts';
 
@@ -62,6 +64,11 @@ export class WorkspaceCaseReviewChangedError extends Error {
 
 export class WorkspaceRecordReviewChangedError extends Error {
   constructor() { super('Saved Brand Profiles or Watchlists changed after this review. Refresh the record change preview before adding the selected data.'); }
+}
+
+/** Nothing was written: a section that was ready in the preview cannot be added to the current workspace. */
+export class WorkspaceSectionChangedError extends Error {
+  constructor() { super('A selected section is no longer ready. Review the backup again before merging.'); }
 }
 
 function importSummary(
@@ -215,6 +222,7 @@ function restoreSettings(snapshot: Map<string, string | null>, applied: Map<stri
 
 async function applySettings(
   section: WorkspaceArchivePreviewSection,
+  archivedBrands: unknown,
   beforeWrite: (settings: Map<string, string | null>) => void,
 ): Promise<Omit<WorkspaceImportSummary, 'id'>> {
   const settings = section.normalizedSettings;
@@ -224,7 +232,10 @@ async function applySettings(
   // that value back when the imported preference was skipped.
   const importActiveProfile = section.skipped === 0;
   const profiles = importActiveProfile && requestedProfileId ? await loadProfiles() : [];
-  const activeProfileAvailable = Boolean(requestedProfileId && profiles.some((profile) => profile.id === requestedProfileId));
+  // The ID may have come to name another Brand since the preview. Only this
+  // preference is then skipped; the sections already saved are kept.
+  const activeProfileAvailable = profiles.some((profile) => profile.id === requestedProfileId)
+    && !conflictingBrandProfileIds(profiles, archivedBrands).has(requestedProfileId);
   const clearProfile = importActiveProfile && !requestedProfileId;
   const applied = new Map<string, string | null>([[THEME_STORAGE_KEY, theme]]);
   if (activeProfileAvailable) applied.set(ACTIVE_PROFILE_KEY, requestedProfileId);
@@ -246,10 +257,8 @@ async function mergeWorkspacePreview(
 ) {
   const selected = new Set(selectedIds);
   const sections = preview.sections.filter((section) => section.status === 'ready' && selected.has(section.id));
-  if (!sections.length) throw new Error('Select at least one supported archive section to merge.');
-  if (sections.length !== selected.size) {
-    throw new Error('A selected section is no longer ready. Review the backup again before merging.');
-  }
+  if (!selected.size) throw new Error('Select at least one supported archive section to merge.');
+  if (sections.length !== selected.size) throw new WorkspaceSectionChangedError();
   const settingsSnapshot = snapshotSettings();
   const dataSections = sections.filter((section) => section.id !== 'settings');
   if (reviewedCases && !dataSections.some(section => section.id === 'cases')) throw new WorkspaceCaseReviewChangedError();
@@ -264,11 +273,11 @@ async function mergeWorkspacePreview(
   const definitions = dataSections
     .map((section) => definitionBySection.get(section.id))
     .filter((definition): definition is AnyLocalDataCollectionDefinition => Boolean(definition));
-  // Read profile identities in the same revision check, even for a watchlist-only restore.
+  // Read profile identities in the same revision check, even when the restore leaves Brands out.
   // Unselected documents stay unchanged and are not rollback targets.
-  const archivedBrandProfiles = preview.sections.find(section => section.id === 'brandProfiles' && section.status !== 'unsupported')?.data;
+  const archivedBrands = archivedBrandProfiles(preview.sections);
   const guardedDefinitions = [...definitions];
-  if (archivedBrandProfiles !== undefined && selected.has('watchlists') && !selected.has('brandProfiles')) {
+  if (archivedBrands !== undefined && !selected.has('brandProfiles') && ['cases', 'watchlists', 'analystReviewState'].some(id => selected.has(id))) {
     const profiles = definitionBySection.get('brandProfiles');
     if (!profiles) throw new Error('Cannot check local Brand Profile identities.');
     guardedDefinitions.push(profiles);
@@ -292,7 +301,7 @@ async function mergeWorkspacePreview(
         if (reviewedRecords && !reviewedRecords.isCurrent(currentBrowserWorkspaceId(), input, dataSections)) {
           throw new WorkspaceRecordReviewChangedError();
         }
-        for (const result of mergeReadyWorkspaceArchiveData(input, dataSections, preview.generatedAt, archivedBrandProfiles)) {
+        for (const result of mergeReadyWorkspaceArchiveData(input, dataSections, preview.generatedAt, archivedBrands)) {
           if (result.id === 'cases' && result.pruned && !reviewedCases) throw new WorkspaceCaseReviewChangedError(true);
           const definition = definitionBySection.get(result.id);
           if (!definition) throw new Error('The selected workspace section has no storage owner.');
@@ -306,7 +315,7 @@ async function mergeWorkspacePreview(
     }
     const settingsSection = sections.find((section) => section.id === 'settings');
     if (settingsSection) {
-      const result = await applySettings(settingsSection, (settings) => { appliedSettings = settings; });
+      const result = await applySettings(settingsSection, archivedBrands, (settings) => { appliedSettings = settings; });
       results.push(importSummary(settingsSection.id, result));
     }
   } catch (cause) {

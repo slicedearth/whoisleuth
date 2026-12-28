@@ -15,7 +15,7 @@
   import { watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
   import { shorteningText } from '../../../../packages/workspace/watchlist-storage-review.mts';
   import { planHostedWatchlistRestore, type HostedWatchlistRestorePreview, type Watchlists } from '#lib/watchlists.ts';
-  import { planHostedWatchlistReplacement, type HostedWatchlistReplacementPlan } from '../../../../packages/monitoring/scheduled-watchlist-replacement.mts';
+  import { planHostedWatchlistReplacement, scheduledWatchlistContentPrecondition, type HostedWatchlistReplacementPlan } from '../../../../packages/monitoring/scheduled-watchlist-replacement.mts';
 
   let {
     capability,
@@ -352,7 +352,13 @@
   async function remove(item: ScheduledWatchlist) {
     const waiting = reviews.get(item.id)?.rows.length ?? 0;
     if (!confirm(`Delete the hosted copy of "${item.name}" and its hosted history?${waiting ? ` Unreviewed changes to ${waiting} ${waiting === 1 ? 'domain' : 'domains'} are deleted with it.` : ''} The saved watchlist is not deleted.`)) return;
-    await execute({ action: 'delete', id: item.id }, `Deleted the hosted copy of "${item.name}".`);
+    const failed = await execute({ action: 'delete', id: item.id, expectedContent: scheduledWatchlistContentPrecondition(item) },
+      `Deleted the hosted copy of "${item.name}".`);
+    if (failed !== SCHEDULED_MONITOR_PRECONDITION_FAILED) return;
+    // Load what the deletion would have removed unseen. The next confirmation then counts it.
+    const refusal = error;
+    if (await refresh()) error = refusal;
+    else error = `${refusal} ${error || 'Refresh hosted monitoring first.'}`;
   }
 
   function intervalLabel(hours: number) {

@@ -1,7 +1,7 @@
 // @ts-check
 // Service worker: records one explicit link selection per tab in session
 // memory. It never reads pages, injects scripts, fetches or navigates.
-import { navigationKeepsSelection, pageOrigin, prepareSelection, refusal } from './companion-core.js';
+import { navigationKeepsSelection, pageOrigin, prepareSelection, refusal, withTabSelection } from './companion-core.js';
 
 const MENU_ID = 'whoisleuth-prepare-link';
 const key = (/** @type {number} */ tabId) => `pending:${tabId}`;
@@ -37,16 +37,24 @@ export async function onLinkSelected(info, tab) {
     notice = { tabId: tab.id, message: selection.state === 'refused' ? selection.message : refusal('page_unavailable').message };
   } else {
     if (notice?.tabId === tab.id) notice = null;
-    await chrome.storage.session.set({ [key(tab.id)]: { tabId: tab.id, pageOrigin: origin, selection } });
-    await chrome.action.setBadgeText({ tabId: tab.id, text: '1' });
+    const pending = { tabId: tab.id, pageOrigin: origin, selection };
+    await withTabSelection(pending.tabId, async () => {
+      await chrome.storage.session.set({ [key(pending.tabId)]: pending });
+      await chrome.action.setBadgeText({ tabId: pending.tabId, text: '1' });
+    });
   }
   try { await chrome.action.openPopup(); } catch { /* The toolbar button can still open the companion. */ }
 }
 
-async function clear(/** @type {number} */ tabId) {
+/** Clear the tab's selection, or only one that its new address does not keep. */
+async function clear(/** @type {number} */ tabId, /** @type {(pending: PendingSelection) => boolean} */ keep = () => false) {
   if (notice?.tabId === tabId) notice = null;
-  await chrome.storage.session.remove(key(tabId));
-  try { await chrome.action.setBadgeText({ tabId, text: '' }); } catch { /* The tab may already be closed. */ }
+  await withTabSelection(tabId, async () => {
+    const pending = (await chrome.storage.session.get(key(tabId)))[key(tabId)];
+    if (!pending || keep(pending)) return;
+    await chrome.storage.session.remove(key(tabId));
+    try { await chrome.action.setBadgeText({ tabId, text: '' }); } catch { /* The tab may already be closed. */ }
+  });
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -59,9 +67,5 @@ chrome.tabs.onReplaced.addListener((_added, removed) => { void clear(removed); }
 // selection is cleared rather than kept across an unobservable navigation.
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (change.status !== 'loading' && change.url === undefined) return;
-  if (notice?.tabId === tabId) notice = null;
-  void chrome.storage.session.get(key(tabId)).then(stored => {
-    const pending = stored[key(tabId)];
-    if (pending && !navigationKeepsSelection(pending, change.url ?? tab?.url)) void clear(tabId);
-  });
+  void clear(tabId, pending => navigationKeepsSelection(pending, change.url ?? tab?.url));
 });

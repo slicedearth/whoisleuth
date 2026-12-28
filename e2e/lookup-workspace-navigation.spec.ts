@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import { INTELLIGENCE_CAPABILITIES, sectionedLookupFixture } from './lookup-design-fixtures';
-import { openConsoleSettings, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { openConsoleSettings, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openLookupOptions, readBrowserLocalCollection, useTheme } from './helpers';
 import { createWorkspace, switchWorkspace } from './browser-workspace-fixtures';
 import { caseRecord } from './case-test-fixtures';
 
@@ -228,6 +228,39 @@ test('explicit Lookup Case context can be cleared and invalid references do not 
   await expect(selected).toContainText('no longer in this workspace');
   expect((await readBrowserLocalCollection(page, 'cases')).records).toHaveLength(1);
 });
+
+for (const reference of ['missing-reference', 'invalid%20reference', '']) {
+  test(`a Case link that cannot be selected saves nothing elsewhere: ${reference || 'empty'}`, async ({ page }) => {
+    const domain = 'linked-case.invalid', other = caseRecord({ id: 'only-other-case', domain });
+    await page.route('**/api/lookup?*', route => route.fulfill({ json: { ...sectionedLookupFixture(domain), observedAt: '2026-08-06T00:00:00.000Z' } }));
+    await migrateLegacyBrowserData(page, {
+      'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [other] }),
+    }, { destination: `/lookup?q=${domain}&depth=fast&case=${reference}` });
+    const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+    for (const depth of [/Fast/u, /Deep/u]) {
+      // Another depth takes the launch link out of the address. The result still belongs to it.
+      await openLookupOptions(page);
+      await page.getByRole('radio', { name: depth }).check();
+      await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+      await page.locator('.local-nav a[href="#web-evidence"]').click();
+      const dns = page.locator('.source-checkpoint', { has: page.locator('summary', { hasText: 'Pin DNS facts to Case' }) });
+      await dns.locator(':scope > summary').click();
+      await expect(dns.getByRole('status')).toContainText('unavailable for this domain');
+      await expect(dns.getByRole('button', { name: 'Save lookup to Case', exact: true })).toHaveCount(0);
+    }
+    const unchanged = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+    expect(unchanged.manifest.revision).toBe(before.manifest.revision);
+    expect(unchanged.records).toEqual(before.records);
+    // Choosing the incident is what allows the save.
+    await page.locator('.source-checkpoint').getByRole('link', { name: 'Open Case and response', exact: true }).click();
+    const card = page.locator('.case-card');
+    await expect(card.getByRole('button', { name: 'Create case', exact: true })).toHaveCount(0);
+    await card.getByRole('combobox', { name: 'Incident Case', exact: true }).selectOption(other.id);
+    await card.getByRole('button', { name: /^Refresh case evidence/u }).click();
+    const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1, minimumRevision: before.manifest.revision + 1 });
+    expect(saved.records.map(record => [record.value.id, record.value.evidenceHistory.length])).toEqual([[other.id, 1]]);
+  });
+}
 
 test('optional sources are compact, keyboard accessible and retain explicit Deep consent', async ({ page }, testInfo) => {
   await page.route('**/api/capabilities', route => route.fulfill({

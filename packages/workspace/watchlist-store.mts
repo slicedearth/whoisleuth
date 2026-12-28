@@ -669,7 +669,7 @@ export function mergeWatchlistStores(
       item.contexts.some(context => context.brandProfileId !== null && conflictingProfileIds.has(context.brandProfileId))
       || item.candidate?.matches.some(match => conflictingProfileIds.has(match.brandProfileId))
     )) {
-      throw new TypeError('Resolve the Brand Profile identifier collision before importing these watchlist references.');
+      throw new TypeError('These Watchlists refer to a saved Brand Profile identifier that may name a different Brand in this backup. Resolve the Brand Profile identifier collision, or update the app if it cannot read the Brand Profiles in this backup, before importing them.');
     }
     if (Object.prototype.hasOwnProperty.call(local, name)) {
       if (normalized.membershipRecovery || local[name]!.membershipRecovery) {

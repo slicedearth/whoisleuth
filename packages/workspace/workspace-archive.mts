@@ -3,6 +3,7 @@
 // their portable contracts, verifies integrity, and previews conflicts.
 
 import { buildCaseExport, enforceStoreBudget } from '../cases/case-storage-model.mts';
+import { normalizeCaseBrandProfileIds } from '../cases/case-brand-profile-references.mts';
 import { mergeCases } from '../cases/case-migration-model.mts';
 import type { CaseRecord } from '../cases/case-model.mts';
 import {
@@ -58,6 +59,7 @@ import {
 import {
   buildAnalystReviewStateExport,
   emptyAnalystReviewStateStore,
+  mayDecideForBrand,
   mergeAnalystReviewStateStores,
 } from '../monitoring/analyst-review-state-store.mts';
 import {
@@ -375,6 +377,22 @@ function compatibilitySchema(descriptor: Readonly<{ id: string; schema: string |
   return descriptor.schema;
 }
 
+/** The Brands of a backup, for checking identities: undefined when it has no such section, null when that section cannot be read. */
+export function archivedBrandProfiles(sections: readonly Pick<WorkspaceArchivePreviewSection, 'id' | 'data' | 'status'>[]): unknown {
+  const section = sections.find(item => item.id === 'brandProfiles');
+  if (!section) return undefined;
+  return section.status !== 'unsupported' && Array.isArray(record(section.data)?.profiles) ? section.data : null;
+}
+
+/** These records refer to a Brand by ID alone, so an ID they share with a saved Brand must be shown to name the same one. */
+function assertSameBrands(local: NormalizedWorkspaceInput, refersTo: (ids: ReadonlySet<string>) => boolean, label: string, collision: string): void {
+  const unconfirmed = conflictingBrandProfileIds(local.brandProfiles, local.archivedBrandProfiles);
+  if (!unconfirmed.size || !refersTo(unconfirmed)) return;
+  throw new TypeError(`${label} were not selected because ${local.archivedBrandProfiles === null
+    ? 'this version cannot read the Brand Profiles in this backup, so a Brand they refer to may not be the saved Brand with the same identifier. Update the app and review the backup again.'
+    : collision}`);
+}
+
 const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
   {
     id: WORKSPACE_ARCHIVE_CASE_SECTION.id,
@@ -384,6 +402,9 @@ const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
     supportedVersions: WORKSPACE_ARCHIVE_CASE_SECTION.supportedVersions,
     count: (data) => arrayCount(data, 'cases'),
     merge: (local, data) => {
+      const cases = record(data)?.cases;
+      assertSameBrands(local, ids => Array.isArray(cases) && cases.some(item => normalizeCaseBrandProfileIds(record(item)?.brandProfileIds).some(id => ids.has(id))),
+        'Cases', 'a Brand Profile identifier collision must be resolved before their opaque references can be imported safely.');
       const result = mergeCases(local.cases, data);
       const bounded = enforceStoreBudget(result.cases);
       return { ...result, document: bounded.cases, pruned: bounded.pruned };
@@ -492,6 +513,8 @@ const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
     count: (data) => arrayCount(data, 'records'),
     merge: (local, data) => {
       const result = mergeAnalystReviewStateStores(local.analystReviewState, data);
+      assertSameBrands(local, () => mayDecideForBrand(data),
+        'Review decisions', 'some may be about a Brand whose identifier names a different saved Brand. Resolve the Brand Profile identifier collision first.');
       return { ...result, document: result.store };
     },
   },
@@ -522,13 +545,13 @@ export function mergeReadyWorkspaceArchiveData(
   localInput: unknown,
   sections: readonly Pick<WorkspaceArchivePreviewSection, 'id' | 'data' | 'status'>[],
   generatedAt: string | null,
-  archivedBrandProfiles: unknown = sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data,
+  archivedBrands: unknown = archivedBrandProfiles(sections),
 ): readonly Readonly<WorkspaceMergeResult & { id: string; document: unknown }>[] {
   if (sections.length > MAX_WORKSPACE_ARCHIVE_SECTIONS || new Set(sections.map(section => section.id)).size !== sections.length) {
     throw new Error('Workspace data sections exceed their count or contain duplicate identities.');
   }
   const local = normalizedInput(localInput);
-  local.archivedBrandProfiles = archivedBrandProfiles;
+  local.archivedBrandProfiles = archivedBrands;
   return sections.map(section => {
     const definition = DEFINITION_BY_ID.get(section.id);
     if (section.status !== 'ready' || !definition?.merge) throw new Error('Only verified, supported workspace data sections can be merged.');
@@ -779,6 +802,8 @@ function settingsPreview(
   const rawActiveProfileId = value.activeProfileId;
   const intentionalClear = rawActiveProfileId === '';
   const normalizedActiveProfileId = normalizeBrandProfileId(rawActiveProfileId);
+  assertSameBrands(local, ids => ids.has(normalizedActiveProfileId ?? ''),
+    'Workspace settings', 'an active Brand Profile preference could otherwise bind to a different local profile that reuses the same identifier.');
   const validActiveProfileId = typeof rawActiveProfileId === 'string'
     && rawActiveProfileId.length > 0
     && normalizedActiveProfileId === rawActiveProfileId;
@@ -812,7 +837,7 @@ export async function prepareWorkspaceArchive(raw: unknown, options: WorkspaceAr
       previewVerifiedWorkspaceArchive(clone(archive), localInput, selection),
     preparePreview(localInput: unknown) {
       const local = normalizedInput(localInput);
-      local.archivedBrandProfiles = archive.sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data;
+      local.archivedBrandProfiles = archivedBrandProfiles(archive.sections);
       const estimates = new Map<string, WorkspaceSectionEstimate>();
       for (const section of archive.sections) {
         if (section.status !== 'ready' || section.id === 'settings') continue;
@@ -867,7 +892,7 @@ function previewVerifiedWorkspaceArchive(
   estimates?: ReadonlyMap<string, WorkspaceSectionEstimate>,
 ) {
   const local = normalizedInput(localInput);
-  local.archivedBrandProfiles = archive.sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data;
+  local.archivedBrandProfiles = archivedBrandProfiles(archive.sections);
   const results: WorkspaceArchivePreviewSection[] = [];
   let mergedProfiles = local.brandProfiles;
   const selectedIds = options.selectedSectionIds
@@ -893,6 +918,7 @@ function previewVerifiedWorkspaceArchive(
         skipped: section.recordCount,
         pruned: 0,
         selected: false,
+        normalizedSettings: null,
       });
       continue;
     }
@@ -917,35 +943,6 @@ function previewVerifiedWorkspaceArchive(
       selected,
       normalizedSettings: result.settings || null,
     });
-  }
-
-  const profileCollision = results.find((section) =>
-    section.id === 'brandProfiles'
-    && section.status === 'blocked'
-    && /reuses one exact identifier for different normalised profile names/iu.test(section.reason)
-  );
-  if (profileCollision) {
-    for (const dependentId of ['cases', 'settings'] as const) {
-      const dependentIndex = results.findIndex((section) => section.id === dependentId && section.status === 'ready');
-      const dependentSection = results[dependentIndex];
-      if (dependentIndex < 0 || !dependentSection) continue;
-      results[dependentIndex] = {
-        ...dependentSection,
-        status: 'blocked',
-        reason: dependentId === 'cases'
-          ? 'Cases were not selected because a Brand Profile identifier collision must be resolved before their opaque references can be imported safely.'
-          : 'Workspace settings were not selected because an active Brand Profile preference could otherwise bind to a different local profile that reuses the same identifier.',
-        added: 0,
-        updated: 0,
-        skipped: dependentSection.recordCount,
-        pruned: 0,
-        brandProfileReferencesOmitted: 0,
-        authoredHistoryOmitted: 0,
-        evidenceHistoryOmitted: 0,
-        selected: false,
-        normalizedSettings: dependentId === 'settings' ? null : dependentSection.normalizedSettings ?? null,
-      };
-    }
   }
 
   return {

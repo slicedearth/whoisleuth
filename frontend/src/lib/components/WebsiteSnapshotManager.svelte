@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import ComparisonFrame from './ComparisonFrame.svelte';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
+  import { LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
   import { websiteSnapshotTimeline, websiteSnapshotComparisonEvidenceComplete } from '#lib/analysis/website-snapshot-model.ts';
   import {
     compareWebsiteSnapshots,
@@ -113,14 +114,15 @@
       if (owns(generation, expectedDomain)) operation = 'ready';
     }
   }
-  async function remove(id: string) {
+  async function remove(shown: WebsiteProfileSnapshot) {
+    const { id } = shown;
     if (operation !== 'ready' || !confirm('Delete this compact website-profile snapshot?')) return;
     const expectedDomain = domain;
     const generation = ++operationGeneration;
     operation = 'busy';
     message = '';
     try {
-      const next = await deleteWebsiteSnapshot(id);
+      const next = await deleteWebsiteSnapshot(shown);
       if (!owns(generation, expectedDomain)) return;
       snapshots = next;
       if (beforeId === id || afterId === id) selectLatest();
@@ -128,6 +130,16 @@
     } catch (cause) {
       if (!owns(generation, expectedDomain)) return;
       message = cause instanceof Error ? cause.message : 'Could not delete the website snapshot.';
+      if (!(cause instanceof LocalRecordConflictError)) return;
+      // Show what is saved now, so the next confirmation is for that snapshot.
+      try {
+        const next = await loadWebsiteSnapshots();
+        if (!owns(generation, expectedDomain)) return;
+        snapshots = next;
+        if (![beforeId, afterId].every((selected) => !selected || next.some((item) => item.id === selected))) selectLatest();
+      } catch {
+        if (owns(generation, expectedDomain)) message += ' Reload to read the current snapshots.';
+      }
     } finally {
       if (owns(generation, expectedDomain)) operation = 'ready';
     }
@@ -288,7 +300,7 @@
           <li>
             <span>{when(item.observedAt)} · {collectionLabel(item)} · <code>{item.id}</code></span>
             <button class="btn small danger" type="button" aria-label={`Delete snapshot observed ${when(item.observedAt)} · ${item.id}`}
-              onclick={() => remove(item.id)} disabled={operation !== 'ready'}>Delete</button>
+              onclick={() => remove(item)} disabled={operation !== 'ready'}>Delete</button>
           </li>
         {/each}
       </ul>

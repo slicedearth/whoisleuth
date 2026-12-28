@@ -36,7 +36,6 @@ import type {
   CaseConclusionInput,
   CasePatch,
   CaseRecord,
-  ReviewedCaseDisposition,
 } from './analysis/case-model.ts';
 
 import { readBrowserLocalData, updateBrowserLocalData, updateBrowserLocalDataCollections } from './browser-local-data-service.ts';
@@ -305,7 +304,7 @@ export async function recordCaseConclusion(
 
 export async function recordCaseInvestigationContext(
   id: string,
-  input: Readonly<{ objective: string; incidentUrl: string; retainExactUrl: boolean }>,
+  input: Readonly<{ objective: string; incidentUrl: string | null; retainExactUrl: boolean }>,
 ): Promise<{ record: CaseRecord; cases: CaseRecord[]; pruned: number }> {
   return updateBrowserLocalData('cases', (current) => {
     const result = recordCaseInvestigationContextModel(current, id, input);
@@ -323,10 +322,12 @@ export async function recordCaseRecheckOutcome(
   });
 }
 
+/** Classify Cases as they were shown. If one of them was classified again in the meantime, none is changed. */
 export async function setCaseDispositions(
-  ids: readonly string[],
+  shown: readonly Pick<CaseRecord, 'id' | 'disposition'>[],
   disposition: string,
 ): Promise<{ cases: CaseRecord[]; changed: number; pruned: number }> {
+  const ids = shown.map(record => record.id), expected = shown.map(record => record.disposition);
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_CASE_BATCH_MUTATIONS) {
     throw new Error(`A Case disposition batch must contain between 1 and ${MAX_CASE_BATCH_MUTATIONS} records.`);
   }
@@ -339,7 +340,12 @@ export async function setCaseDispositions(
 
   return updateBrowserLocalData('cases', (current) => {
     let next = current;
-    for (const id of ids) next = updateCase(next, id, { disposition }).cases;
+    for (const [index, id] of ids.entries()) {
+      try { next = updateCase(next, id, { disposition, expectedDisposition: expected[index]! }).cases; }
+      catch (cause) {
+        throw new Error(`No selected Case was changed. ${current.find(record => record.id === id)?.domain ?? 'One selection'}: ${cause instanceof Error ? cause.message : 'it could not be changed.'}`, { cause });
+      }
+    }
     const { cases, pruned } = boundedCases(next);
     return {
       document: cases,

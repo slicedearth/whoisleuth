@@ -9,6 +9,20 @@ import type { LookupProgressUpdate } from '../../../../lib/lookup-progress-http.
 import type { LookupWorkflowState } from '../console-workflow-state.ts';
 import { createLookupResultState, restoreLookupResultState } from './lookup-view-state.ts';
 import { retainedListInput } from '../analysis/utils.ts';
+import { prepareLookupCollectionTarget } from '../../../../packages/evidence/lookup-target.mts';
+import { normalizeOpaqueReferenceId } from '../../../../packages/cases/opaque-reference-id.mts';
+
+/** The Case that a link named, and the target it was named for. An unusable reference is kept as '', because it is not the same as none. */
+export type LinkedLookupCase = Readonly<{ id: string; target: string | null }>;
+
+function linkedLookupCase(params: URLSearchParams, current: LinkedLookupCase | null): LinkedLookupCase | null {
+  const reference = params.get('case'), query = params.get('q');
+  if (reference === null) return query === null ? current : null;
+  let target = null;
+  try { if (query) target = prepareLookupCollectionTarget(query); }
+  catch { return null; }
+  return { id: normalizeOpaqueReferenceId(reference) ?? '', target };
+}
 
 export function createLookupSessionState() {
   return {
@@ -22,6 +36,7 @@ export function createLookupSessionState() {
     task: 'general' as LookupTaskView,
     preferredTask: 'general' as LookupTaskView,
     visualView: 'sources' as 'sources' | 'relationships' | 'timeline',
+    linkedCase: null as LinkedLookupCase | null,
     urlReady: false,
     lastUrl: '',
   };
@@ -53,6 +68,23 @@ export class LookupSession {
   clearCompleted(preserveWatchlistDraft = false): void {
     this.state.observation = createLookupResultState();
     this.effects.resetSavedContext(preserveWatchlistDraft);
+  }
+
+  /** A link without a target names a Case for the first target that is looked up. */
+  bindLinkedCase(target: string): void {
+    const { linkedCase } = this.state;
+    if (linkedCase?.target === null) this.state.linkedCase = { ...linkedCase, target };
+  }
+
+  /** The Case named for the completed target, or null when none was named. */
+  get linkedCaseId(): string | null {
+    const { linkedCase, observation } = this.state;
+    return linkedCase && linkedCase.target === observation.target ? linkedCase.id : null;
+  }
+
+  /** An explicit choice replaces the link that named another Case. */
+  chooseCase(id: string): void {
+    if (this.linkedCaseId !== null) this.state.linkedCase = { id, target: this.state.observation.target };
   }
 
   changeQuery(value: string): void {
@@ -96,6 +128,7 @@ export class LookupSession {
     observation.target = next.completedTarget;
     this.state.error = next.error;
     if (clearedResult) this.clearCompleted();
+    this.state.linkedCase = linkedLookupCase(url.searchParams, this.state.linkedCase);
     this.state.lastUrl = LookupSession.urlSignature(url);
   }
 
@@ -109,13 +142,14 @@ export class LookupSession {
       }
       this.state.observation = restoreLookupResultState(saved);
       this.state.error = saved.result && !this.state.observation.response ? '' : saved.error;
+      this.state.linkedCase = saved.linkedCase ?? null;
     }
     this.reconcileUrl(url);
     this.state.urlReady = true;
   }
 
   snapshot(): LookupWorkflowState {
-    const { request, observation, error } = this.state;
+    const { request, observation, error, linkedCase } = this.state;
     return {
       ...request,
       query: retainedListInput(request.query, 'lookup'),
@@ -123,6 +157,7 @@ export class LookupSession {
       completedIncidentUrl: observation.incidentUrl,
       completedLookupDepth: observation.depth,
       ...(observation.receivedAtMs === null ? {} : { receivedAtMs: observation.receivedAtMs }),
+      ...(linkedCase ? { linkedCase } : {}),
       error,
       result: observation.response,
     };

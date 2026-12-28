@@ -3,7 +3,9 @@
   import { tick } from 'svelte';
   import Pagination from './Pagination.svelte';
   import CasePicker from './CasePicker.svelte';
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { casesForDomain, selectedCasesByDomain } from '../../../../packages/cases/case-selection.mts';
+  import { caseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
   import type { CaseRecord } from '#lib/cases.ts';
   import {
     filterWebsiteProfileClusters,
@@ -102,7 +104,8 @@
                 <a href={`/lookup?q=${encodeURIComponent(observation.domain)}`}>{observation.domain}</a>
                 <small>{observation.complete && !observation.truncated ? 'Complete saved evidence' : 'Partial saved evidence'} · {formatEvidenceDate(observation.firstObservedAt)} to {formatEvidenceDate(observation.lastObservedAt)}</small>
                 {#if onpin}
-                  {#if incidents.length > 1}<CasePicker id={`website-case-${cluster.id}-${observation.domain}`} records={incidents} selectedId={selectedCase?.id ?? ''} disabled={Boolean(pinning)} select={(id) => { caseSelections = new Map(caseSelections).set(observation.domain, id); }} />{/if}
+                  {#if incidents.length > 1}<CasePicker id={`website-case-${cluster.id}-${observation.domain}`} records={incidents} selectedId={selectedCase?.id ?? ''} disabled={Boolean(pinning)} select={(id) => { caseSelections = new Map(caseSelections).set(observation.domain, id); }} />
+                  {:else if selectedCase}<small>Adds to: <a href={caseWorkspaceHref(selectedCase.id)}>{selectedCase.title || selectedCase.domain} · Case …{caseNumber(selectedCase.id).slice(-8)}</a></small>{/if}
                   <button class="btn small" type="button" disabled={Boolean(pinning) || (incidents.length > 1 && !selectedCase)} onclick={() => void pin(cluster, observation.domain)}>{pinning === `${cluster.id}:${observation.domain}` ? 'Recording…' : 'Record review lead'}</button>
                 {/if}
               </li>

@@ -1091,6 +1091,92 @@ describe('case response record normalization', () => {
   });
 });
 
+describe('merging two copies of one response action', () => {
+  type Copy = caseModel.CaseRecord;
+  const at = (minute: number) => new Date(Date.parse(NOW) + minute * 60_000).toISOString();
+  const page = 'https://incident.example/offer';
+  const base = caseModel.createCase({ domain: 'incident.example', incidentTarget: page }, at(0));
+  const object = { kind: 'page', identifier: page, incidentTargetId: requiredValue(base.workflowMetadata?.incidentTargets[0]).id };
+  const draft = caseModel.updateCase([base], base.id, { action: { type: 'network_hosting_report', recipient: 'Original desk', responseObjects: [object] } }, at(0)).record;
+  const action = (copy: Copy) => requiredValue(copy.actions[0]);
+  const edit = (copy: Copy, patch: Record<string, unknown>, minute: number) =>
+    caseModel.updateCase([copy], copy.id, { actionUpdate: { id: action(copy).id, ...patch } }, at(minute)).record;
+  /** Take the action to a state, one minute after another. */
+  const progress = (copy: Copy, to: string, from: number) => {
+    const states = ['ready_for_review', 'reviewed', 'authorised', 'submitted'], first = states.indexOf(action(copy).state) + 1;
+    return states.slice(first, states.indexOf(to) + 1).reduce((next, nextState, index) => edit(next, { transition: { nextState, sourceClass: 'analyst' } }, from + index), copy);
+  };
+  /** What a reader has after the import was saved and opened again. */
+  const merge = (local: Copy, imported: Copy) => {
+    const { cases } = caseModel.mergeCases([local], JSON.parse(JSON.stringify(caseModel.buildCaseExport([imported], LATEST))));
+    const reopened = requiredValue(caseModel.mergeCases([], JSON.parse(JSON.stringify(caseModel.buildCaseExport(cases, LATEST)))).cases[0]);
+    assert.deepEqual(reopened.actions, requiredValue(cases[0]).actions);
+    return action(reopened);
+  };
+  const bothOrders = (left: Copy, right: Copy) => [[left, right], [right, left]] as const;
+  const material = ({ recipient, responseObjects }: ReturnType<typeof action>) => ({ recipient, responseObjects });
+
+  test('never moves a review or a delivery to a recipient or scope that was not reviewed', () => {
+    const edits: Record<string, unknown>[] = [{ recipient: 'Replacement desk' }, { responseObjects: [] }];
+    for (const state of ['ready_for_review', 'reviewed', 'authorised', 'submitted']) {
+      const reviewed = progress(draft, state, 1);
+      for (const change of edits) {
+        for (const [local, imported] of bothOrders(reviewed, edit(draft, change, 8))) {
+          assert.throws(() => merge(local, imported), /not moved to the other version/u, `${state} ${Object.keys(change).join()}`);
+        }
+        // With equal times, the copy that was reviewed keeps its own material.
+        for (const [local, imported] of bothOrders(reviewed, edit(draft, change, 0))) {
+          const merged = merge(local, imported);
+          assert.deepEqual([merged.state, material(merged)], [state, material(action(reviewed))]);
+        }
+      }
+    }
+    // One copy was sent while the other was changed, before or after that delivery.
+    const authorised = progress(draft, 'authorised', 1);
+    for (const minute of [4, 9]) {
+      const sent = progress(authorised, 'submitted', minute), changed = edit(authorised, { recipient: 'Replacement desk' }, 6);
+      assert.equal(action(changed).state, 'drafting');
+      for (const [local, imported] of bothOrders(sent, changed)) assert.throws(() => merge(local, imported), /not moved to the other version/u);
+    }
+    // A copy cannot claim the same review for somebody else.
+    const contradicted = structuredClone(authorised);
+    Object.assign(action(contradicted), { recipient: 'Replacement desk', metadataUpdatedAt: at(8) });
+    for (const [local, imported] of bothOrders(authorised, contradicted)) assert.throws(() => merge(local, imported), /not moved to the other version/u);
+  });
+
+  test('still accepts a later version of the same work, in both orders', () => {
+    const authorised = progress(draft, 'authorised', 1), changed = edit(authorised, { recipient: 'Replacement desk', responseObjects: [] }, 5);
+    const renewed = progress(changed, 'submitted', 6);
+    for (const [older, newer, state] of [[draft, changed, 'drafting'], [authorised, changed, 'drafting'], [authorised, renewed, 'submitted'], [changed, renewed, 'submitted']] as const) {
+      for (const [local, imported] of bothOrders(older, newer)) {
+        const merged = merge(local, imported);
+        assert.deepEqual([merged.state, merged.recipient, merged.responseObjects], [state, 'Replacement desk', []]);
+        assert.deepEqual(merged.history, action(newer).history, 'each recorded event keeps its own objects');
+      }
+    }
+    // An edit of the draft that was replaced before the review does not rename what was reviewed.
+    const reviewedLater = progress(edit(draft, { recipient: 'Final desk' }, 2), 'authorised', 3);
+    for (const [local, imported] of bothOrders(reviewedLater, edit(draft, { recipient: 'Replacement desk' }, 1))) {
+      assert.deepEqual([merge(local, imported).state, merge(local, imported).recipient], ['authorised', 'Final desk']);
+    }
+  });
+
+  test('combines a date with concurrent progress and keeps every receipt for the same material', () => {
+    const authorised = progress(draft, 'authorised', 1), dated = edit(draft, { dueAt: LATER, followUpAt: NEXT }, 8);
+    for (const [local, imported] of bothOrders(authorised, dated)) {
+      const merged = merge(local, imported);
+      assert.deepEqual([merged.state, merged.dueAt, merged.followUpAt, material(merged)], ['authorised', LATER, NEXT, material(action(draft))]);
+    }
+    const receipt = (reference: string, minute: number) => edit(authorised, { transition: { nextState: 'submitted', sourceClass: 'analyst', reference } }, minute);
+    for (const [local, imported] of bothOrders(receipt('FIRST-1', 5), receipt('SECOND-1', 6))) {
+      const merged = merge(local, imported);
+      assert.deepEqual(merged.history.filter(event => event.nextState === 'submitted').map(event => [event.reference, event.applied]), [['FIRST-1', true], ['SECOND-1', false]]);
+      assert.deepEqual(merged.recipient, 'Original desk');
+    }
+    assert.deepEqual(merge(authorised, authorised), action(authorised));
+  });
+});
+
 describe('case store integration', () => {
   test('new response records survive normalization, export, and import', () => {
     const created = caseModel.createCase({

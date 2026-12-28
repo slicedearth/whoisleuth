@@ -1,4 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { collectDnsIntelligence } from '../lib/dns-intelligence.mts';
@@ -676,6 +677,98 @@ test('selected Case dispositions commit atomically and ignore a rapid overlappin
   expect(committed.manifest.revision).toBe(before.manifest.revision + 1);
   expect(committed.records.map((item) => item.value.disposition)).toEqual(['suspicious', 'suspicious']);
 });
+
+for (const view of ['table', 'cockpit', 'batch'] as const) {
+  test(`a stale Bulk ${view} cannot replace a classification saved in another tab`, async ({ context, page }) => {
+    const domain = 'two-tab.example';
+    const open = async (tab: Page) => {
+      await tab.route('**/api/lookup?*', route => route.fulfill({ json: {
+        availability: { applicable: true, domain, state: 'registered', confidence: 'high' },
+        diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+      } }));
+      await tab.goto('/bulk');
+      await runBulkScan(tab, [domain]);
+      await selectBulkResultView(tab, 'List');
+      return tab.getByRole('combobox', { name: `Disposition for ${domain}`, exact: true });
+    };
+    const shown = await open(page);
+    await page.getByRole('button', { name: `Create case for ${domain}`, exact: true }).click();
+    await expect(shown).toHaveValue('unreviewed');
+    const created = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+    const peer = await context.newPage();
+    try {
+      await (await open(peer)).selectOption('confirmed_abuse');
+      const reviewed = await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 1, minimumRevision: created.manifest.revision + 1 });
+      await page.bringToFront();
+      let control = shown;
+      if (view === 'cockpit') {
+        await selectBulkResultView(page, 'Review');
+        control = page.getByRole('combobox', { name: 'Case disposition', exact: true });
+      } else if (view === 'batch') {
+        await page.getByRole('button', { name: `Add ${domain} to shortlist` }).click();
+        await openBulkFilters(page);
+        control = page.getByLabel('Set case state');
+      }
+      if (view !== 'batch') await expect(control).toHaveValue('unreviewed');
+      await control.selectOption('false_positive');
+      await expect(page.getByRole('status').filter({ hasText: 'current values are now shown' }).first()).toBeVisible();
+      if (view !== 'batch') await expect(control).toHaveValue('confirmed_abuse');
+      const unchanged = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+      expect(unchanged.manifest.revision).toBe(reviewed.manifest.revision);
+      expect(unchanged.records[0]!.value.disposition).toBe('confirmed_abuse');
+      // The next choice is made with the newer classification on screen.
+      await control.selectOption('false_positive');
+      const changed = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1, minimumRevision: reviewed.manifest.revision + 1 });
+      expect(changed.records[0]!.value.disposition).toBe('false_positive');
+    } finally {
+      await peer.close();
+    }
+  });
+}
+
+for (const view of ['table', 'cockpit', 'batch'] as const) {
+  test(`a stale Bulk ${view} does not add its observation to a Case created in another tab`, async ({ context, page }) => {
+    const domain = 'two-tab-create.example';
+    const open = async (tab: Page, registrar: string, fetchedAt: string) => {
+      await tab.route('**/api/lookup?*', route => route.fulfill({ json: {
+        availability: { applicable: true, domain, state: 'registered', confidence: 'high', registrarName: registrar },
+        diagnostics: { version: 7, rdap: { status: 'success', fetchedAt }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+      } }));
+      await tab.goto('/bulk');
+      await runBulkScan(tab, [domain]);
+      await selectBulkResultView(tab, 'List');
+    };
+    const createInTable = (tab: Page) => tab.getByRole('button', { name: `Create case for ${domain}`, exact: true });
+    await open(page, 'First registrar', '2026-08-02T00:00:00.000Z');
+    await expect(createInTable(page)).toBeVisible();
+    const peer = await context.newPage();
+    try {
+      await open(peer, 'Second registrar', '2026-08-01T00:00:00.000Z');
+      await createInTable(peer).click();
+      const created = await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 1 });
+      await page.bringToFront();
+      if (view === 'table') await createInTable(page).click();
+      else if (view === 'cockpit') {
+        await selectBulkResultView(page, 'Review');
+        await page.getByRole('button', { name: 'Create case', exact: true }).click();
+      } else {
+        await page.getByRole('button', { name: `Add ${domain} to shortlist` }).click();
+        await openBulkFilters(page);
+        page.once('dialog', dialog => dialog.accept());
+        await page.getByRole('button', { name: 'Create cases', exact: true }).click();
+      }
+      await expect(page.getByRole('status').filter({ hasText: view === 'batch' ? '1 rejected' : 'saved after this view was read' }).first()).toBeVisible();
+      const unchanged = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+      expect(unchanged.manifest.revision).toBe(created.manifest.revision);
+      expect(unchanged.records).toEqual(created.records);
+      // The Case from the other tab is now listed here instead of the offer to create one.
+      if (view === 'cockpit') await expect(page.getByRole('combobox', { name: 'Case disposition', exact: true })).toHaveValue('unreviewed');
+      else await expect(createInTable(page)).toHaveCount(0);
+    } finally {
+      await peer.close();
+    }
+  });
+}
 
 test('keeps mobile Bulk review focused while making secondary tools discoverable', {
   tag: ['@analyst-journey', '@journey-bulk-peer-triage'],

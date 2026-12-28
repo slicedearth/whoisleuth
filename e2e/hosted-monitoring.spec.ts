@@ -7,6 +7,8 @@ import { savedWatchlist, manageWatchlists, deleteWatchlist } from './console-nav
 import type { Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+import { projectHostedWatchlistEntry } from '../packages/monitoring/scheduled-monitor-model.mts';
+import { appendWatchlistScan, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
 import { SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitoring-portability.mts';
 
@@ -172,12 +174,16 @@ async function installManagementMock(
     }
     const command = route.request().postDataJSON() as Record<string, unknown>;
     commands.push(structuredClone(command));
-    // Mirrors the hosted rule: a supplied reviewed-content precondition must match the stored watchlist.
+    // Mirrors the hosted rule: a deletion must name the reviewed content, an update may omit it, and named content must match the stored watchlist.
     const target = watchlists.find(item => item.id === command.id);
-    if (command.action === 'update' && Object.hasOwn(command, 'expectedContent')
+    const named = Object.hasOwn(command, 'expectedContent');
+    if ((named || command.action === 'delete')
       && (!target || scheduledWatchlistContentPrecondition(target) !== command.expectedContent)) {
       await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({
-        error: 'The hosted watchlist changed after review. Preview the replacement again; nothing was changed.',
+        error: command.action === 'delete'
+          ? named ? 'The hosted copy changed after it was shown. Nothing was deleted. Review the current copy before deleting it.'
+            : 'The request did not say which version of the hosted copy was confirmed. Nothing was deleted. Reload the page to refresh hosted monitoring, review the current copy, then confirm the deletion again.'
+          : 'The hosted watchlist changed after review. Preview the replacement again; nothing was changed.',
         errorCode: 'SCHEDULED_MONITOR_PRECONDITION_FAILED',
       }) });
       return;
@@ -306,6 +312,46 @@ test('a signed-in user explicitly schedules, pauses, resumes, replaces, restores
   const retained = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1, minimumRevision: 3 });
   const retainedWatchlist = requiredValue(retained.records[0], 'The retained watchlist fixture is missing.').value;
   expect(requiredValue(retainedWatchlist.results[0], 'The retained watchlist result is missing.').domain).toBe('alpha.invalid');
+});
+
+test.describe('a hosted copy that changed after it was shown', () => {
+  test.use({ allowExpectedScheduledMonitor409Noise: true });
+
+  test('is not deleted until its new changes have been confirmed', async ({ page }) => {
+    await seedLocalWatchlist(page);
+    await mockCapability(page, 'supported');
+    const scan = (previous: WatchlistEntry | null, day: number, registrarName: string) => appendWatchlistScan(previous, [{ domain: 'alpha.invalid', scanDepth: 'fast',
+      availability: 'registered', registrationSource: 'rdap', registrarName, observedAt: `2026-07-0${day}T00:00:00.000Z`, mutationTypes: [] }],
+      { checkedAt: `2026-07-0${day}T00:00:00.000Z`, mode: 'fast' }).entry;
+    const first = scan(null, 1, 'First Registrar');
+    const hostedCopy = (entry: WatchlistEntry) => hostedWatchlist(projectHostedWatchlistEntry(entry) as unknown as ReturnType<typeof localEntry>);
+    const mock = await installManagementMock(page, [hostedCopy(first)]);
+    const questions: string[] = [];
+    page.on('dialog', dialog => { questions.push(dialog.message()); return dialog.accept(); });
+    await page.goto('/monitor?view=watchlists');
+    await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+    const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
+    const remove = hosted.getByRole('button', { name: 'Delete hosted copy' });
+    await expect(remove).toBeEnabled();
+
+    // A scheduled check records a change while the earlier copy is still on screen.
+    mock.setWatchlists([hostedCopy(scan(first, 2, 'Second Registrar'))]);
+    const kept = mock.watchlists(), reads = mock.reads();
+    await remove.click();
+    await expect(hosted.getByRole('alert')).toContainText('Nothing was deleted');
+    await expect.poll(mock.reads).toBe(reads + 1);
+    expect(mock.watchlists()).toEqual(kept);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).not.toContain('Unreviewed changes');
+
+    // The next confirmation counts the change, and accepting it deletes the copy.
+    await expect(remove).toBeEnabled();
+    await remove.click();
+    await expect(hosted).toContainText('No watchlists are scheduled');
+    expect(questions[1]).toContain('Unreviewed changes to 1 domain');
+    expect(mock.watchlists()).toEqual([]);
+    expect(mock.commands.map(command => command.action)).toEqual(['delete', 'delete']);
+  });
 });
 
 test('hosted controls stay usable without horizontal overflow on a narrow mobile viewport', async ({ page }) => {

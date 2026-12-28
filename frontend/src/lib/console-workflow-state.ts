@@ -1,6 +1,7 @@
 import type { BulkPacing } from './analysis/bulk-pacing.ts';
 import type { BulkReviewPresetView } from '../../../packages/workspace/bulk-review-model.mts';
 import type { LookupHttpResponse } from './analysis/lookup-response.ts';
+import type { LinkedLookupCase } from './controllers/lookup-session.ts';
 import type { LookupRequestDraft } from './analysis/lookup-presentation.ts';
 import type { BulkProfileContextProvenance } from './analysis/bulk-session-model.ts';
 import type { CandidateHandoff } from './candidate-handoff-core.ts';
@@ -20,6 +21,7 @@ export type LookupWorkflowState = LookupRequestDraft & {
   completedTarget: string;
   /** Exact Incident URL retained only in this in-memory navigation state. */
   completedIncidentUrl?: string;
+  linkedCase?: LinkedLookupCase;
   /** Optional only for compatibility with workflow state created before exact completed depth was retained. */
   completedLookupDepth?: LookupMode | null;
   /** Device time at receipt of this live result. Only used for elapsed time within the tab. */

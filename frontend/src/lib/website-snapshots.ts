@@ -7,6 +7,7 @@ import {
   serializeWebsiteSnapshotStore,
   type WebsiteProfileSnapshot,
 } from './analysis/website-snapshot-model.ts';
+import { reviewedDeletion } from './local-mutation-outcome.ts';
 import { readBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
 import { serialiseWorkspacePortableJson } from '../../../packages/contracts/workspace-portability.mts';
 
@@ -30,8 +31,11 @@ export async function retainWebsiteSnapshot(raw: unknown): Promise<WebsiteProfil
     return { document: snapshots, result: snapshots };
   });
 }
-export async function deleteWebsiteSnapshot(id: string): Promise<WebsiteProfileSnapshot[]> {
+/** Delete the snapshot that was shown, never a refreshed one that took its ID. */
+export async function deleteWebsiteSnapshot(expected: WebsiteProfileSnapshot): Promise<WebsiteProfileSnapshot[]> {
+  const { id } = expected, verify = reviewedDeletion(expected, 'website snapshot');
   return updateBrowserLocalData('website_snapshots', (current) => {
+    verify(current.find((item) => item.id === id));
     const snapshots = bounded(removeSnapshot(current, id));
     return { document: snapshots, result: snapshots };
   });

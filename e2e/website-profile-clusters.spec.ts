@@ -1,4 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow,
@@ -49,6 +50,41 @@ test('website relationship leads require a deliberate same-domain incident selec
     await expectNoHorizontalOverflow(page);
     await expect(target.getByRole('combobox', { name: 'Incident Case', exact: true })).toHaveValue('second-incident');
   }
+});
+
+test('a review lead does not join a Case that another tab saved after the relationships were shown', async ({ context, page }) => {
+  await migrateLegacyBrowserData(page, {
+    'whoisleuth-website-snapshots-v1': currentBrowserLocalDocument('website_snapshots', { snapshots: [savedProfile(0), savedProfile(1)] }),
+  }, { clearStorage: true, destination: '/monitor?view=relationships' });
+  const workspaceIn = (tab: Page) => tab.getByRole('region', { name: 'Cross-domain website pivots' });
+  const record = async (tab: Page) => {
+    await workspaceIn(tab).getByRole('combobox', { name: 'Relationship type' }).selectOption('technology');
+    const cluster = workspaceIn(tab).getByRole('list', { name: 'Saved website relationship results' }).locator(':scope > li').first();
+    return cluster.locator(':scope > ul > li').filter({ has: tab.getByRole('link', { name: 'target-00.example', exact: true }) })
+      .getByRole('button', { name: 'Record review lead', exact: true });
+  };
+  const button = await record(page);
+  await expect(button).toBeEnabled();
+  const peer = await context.newPage();
+  try {
+    await peer.goto('/monitor?view=relationships');
+    await (await record(peer)).click();
+    await expect(workspaceIn(peer).getByRole('status').last()).toContainText('Recorded');
+    const saved = await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 1 });
+    expect(saved.records[0]!.value.assertions).toHaveLength(1);
+    await page.bringToFront();
+    await button.click();
+    await expect(workspaceIn(page).getByRole('status').last()).toContainText('saved after this view was read');
+    const unchanged = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+    expect(unchanged.manifest.revision).toBe(saved.manifest.revision);
+    expect(unchanged.records).toEqual(saved.records);
+    // The row now names the Case that the next click is about, and links to it.
+    const id = saved.records[0]!.value.id;
+    await expect(workspaceIn(page).locator(`a[href="/cases?case=${id}"]`).first()).toContainText('target-00.example');
+    await button.click();
+    await expect(workspaceIn(page).getByRole('status').last()).toContainText('already open');
+    expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(saved.records);
+  } finally { await peer.close(); }
 });
 
 test('saved website relationships retain complete membership and reach the last result page', async ({ page }) => {

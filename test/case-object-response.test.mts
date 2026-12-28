@@ -13,7 +13,9 @@ import { buildCaseResponseReviewInputs, validateCaseResponseReviewInputs } from 
 import { normalizeSnapshot, compareCaseEvidence } from '../packages/cases/case-evidence-model.mts';
 import { caseClosureProviderBlocker, caseClosureActionBlocker, caseClosureHistoryQualification, caseObjectReturnReview, caseRecheckEvidenceWindow } from '../packages/cases/case-response-outcomes.mts';
 import { prepareCaseAdvertisementPin } from '../packages/cases/case-advertisement-context.mts';
+import { buildCaseObjectResults } from '../packages/cases/case-object-results.mts';
 import { postClosureFixture } from './post-closure-fixture.mts';
+import { correctionFixture } from './case-delivery-correction-fixture.mts';
 const NOW = '2026-09-01T10:00:00.000Z', AFTER = '2026-09-02T10:00:00.000Z';
 function scoped() {
   let record = createCase({ domain: 'incident.example', incidentTarget: 'https://incident.example/one' }, NOW);
@@ -44,6 +46,63 @@ test('post-closure return requires a later comparable observation of the exact o
   }
   const conflicted = review(returned, returnAt, 'not_reproduced');
   assert.equal(caseObjectReturnReview(conflicted)[0]?.returned, null);
+});
+
+test('an imported closure cannot rest on a review of a different object', () => {
+  const { closed, responseObject } = postClosureFixture();
+  const other = { ...responseObject, identifier: 'https://incident.example/other',
+    incidentTargetId: closed.workflowMetadata!.incidentTargets.find(target => target.url === 'https://incident.example/other')!.id };
+  type Scope = typeof responseObject | null;
+  function reopened(reason: string, closureScope: Scope, reviewScope: Scope = responseObject, target: typeof closed[] = []) {
+    const file = structuredClone(buildCaseExport([closed], closed.updatedAt));
+    const record = file.cases[0]!;
+    record.status = 'resolved';
+    const review: Record<string, unknown> = record.observedEffects.reviews[0]!, closure: Record<string, unknown> = record.closures.records[0]!;
+    if (reason === 'infrastructure_changed') review.state = 'changed';
+    closure.reason = reason;
+    if (closureScope) closure.responseObject = closureScope; else delete closure.responseObject;
+    if (!reviewScope) { delete review.responseObject; delete review.recheck; }
+    const merged = mergeCases(target, file);
+    const store = normalizeCaseStore(JSON.parse(serializeCaseStore(merged.cases))).cases;
+    // The same answer survives saving, exporting and importing it again.
+    const again = mergeCases([], buildCaseExport(store, closed.updatedAt)).cases;
+    assert.deepEqual(again[0]!.closures.records, store[0]!.closures.records);
+    return { omitted: merged.authoredHistoryOmitted, record: store[0]! };
+  }
+  for (const reason of ['independently_not_reproduced', 'infrastructure_changed']) {
+    for (const [label, scope] of [['another page', other], ['another link to the same page', { ...responseObject, incidentTargetId: 'added-again' }], ['the whole Case', null]] as const) {
+      const { record, omitted } = reopened(reason, scope);
+      assert.equal(record.closures.records.length, 0, `${reason}: ${label}`);
+      assert.equal(record.closures.omitted, 1, label);
+      assert.equal(omitted, 1, label);
+      assert.notEqual(record.status, 'resolved', label);
+      assert.equal(record.observedEffects.reviews.length, 1, label);
+      const rows = buildCaseObjectResults(record, closed.updatedAt).objects;
+      assert.equal(rows.find(row => row.object.identifier === other.identifier)?.next.kind, 'first_check', label);
+    }
+    const kept = reopened(reason, responseObject);
+    assert.equal(kept.omitted, 0);
+    assert.deepEqual(kept.record.closures.records[0]?.responseObject, responseObject);
+    assert.equal(kept.record.closures.records[0]?.observedEffectReviewId, closed.observedEffects.reviews[0]!.id);
+    // A review from before object scope existed says nothing about scope, so the decision made on it stays.
+    for (const scope of [null, responseObject]) {
+      const legacy = reopened(reason, scope, null);
+      assert.equal(legacy.omitted, 0);
+      assert.equal(legacy.record.closures.records[0]?.observedEffectReviewId, closed.observedEffects.reviews[0]!.id);
+      assert.equal(legacy.record.status === 'resolved', scope === null);
+    }
+  }
+  // A decision that does not depend on a recheck is kept, without the unrelated review as its support.
+  const accepted = reopened('risk_accepted', other);
+  assert.equal(accepted.omitted, 0);
+  assert.equal(accepted.record.closures.records[0]?.observedEffectReviewId, null);
+  assert.match(accepted.record.closures.records[0]!.limitations.join(' '), /review of a different object/u);
+  // An import that contradicts the local closure leaves that closure as it was.
+  assert.deepEqual(mergeCases([closed], (() => {
+    const file = structuredClone(buildCaseExport([closed], closed.updatedAt));
+    Object.assign(file.cases[0]!.closures.records[0]!, { id: 'other-page-closure', responseObject: other });
+    return file;
+  })()).cases[0]!.closures.records, closed.closures.records);
 });
 
 test('evidence windows retain exact dated endpoints and show only checks of the same question between them', () => {
@@ -176,6 +235,37 @@ test('retained historical URL snapshots stay visible without binding to changed 
   assert.equal(replacement.providerEvents.length, 0);
   assert.equal(replacement.actionCoverage, 'unknown');
   assert.equal(buildCaseIncidentCoverage({ ...record, workflowMetadata: { ...record.workflowMetadata!, incidentTargets: [] } }).length, 2);
+});
+test('links to one URL that was resolved and added again can be told apart in every choice', () => {
+  const url = 'https://incident.example/one';
+  let record = createCase({ domain: 'incident.example', incidentTarget: url }, NOW);
+  const page = () => caseResponseObjectChoices(record).filter(choice => choice.object.kind === 'page');
+  assert.deepEqual(page().map(choice => choice.label), [`page · ${url}`]);
+  const ids = ['4c5f1a22-0000-4000-8000-00000000000a', '4c5f1a22-0000-4000-8000-00000000000b', '9d5f1a22-0000-4000-8000-00000000000b'];
+  // Two resolved links and an open one, all recorded at the same moment.
+  record = { ...record, workflowMetadata: { ...record.workflowMetadata!, incidentTargets: ids.map((id, index) =>
+    ({ id, url, state: index < 2 ? 'resolved' as const : 'open' as const, createdAt: NOW, updatedAt: NOW })) } };
+  record = normalizeCaseStore(JSON.parse(serializeCaseStore([record]))).cases[0]!;
+  const choices = caseResponseObjectChoices(record);
+  assert.equal(new Set(choices.map(choice => choice.label)).size, choices.length);
+  assert.equal(page().length, 3);
+  for (const choice of page()) {
+    const target = record.workflowMetadata!.incidentTargets.find(item => item.id === choice.object.incidentTargetId)!;
+    assert.match(choice.label, new RegExp(`${target.state} link added 2026-09-01`, 'u'));
+    assert.deepEqual(JSON.parse(choice.value), { kind: 'page', identifier: url, incidentTargetId: target.id });
+    assert.deepEqual(selectedCaseResponseObject(record, choice.value), choice.object);
+  }
+  // A reference in use stays the same when the links are listed in another order.
+  const labels = new Map(page().map(choice => [choice.value, choice.label]));
+  record = { ...record, workflowMetadata: { ...record.workflowMetadata!, incidentTargets: [...record.workflowMetadata!.incidentTargets].reverse() } };
+  for (const choice of page()) assert.equal(choice.label, labels.get(choice.value));
+  // A link kept only by an earlier action is still separate from the one that replaced it.
+  const { record: sent, objects } = submitted();
+  const replaced = { ...sent, workflowMetadata: { ...sent.workflowMetadata!, incidentTargets: [{ ...sent.workflowMetadata!.incidentTargets[0]!, id: 'added-again' }] } };
+  const pages = caseResponseObjectChoices(replaced).filter(choice => choice.object.kind === 'page' && choice.object.identifier === objects[0]!.identifier);
+  assert.equal(pages.length, 2);
+  assert.equal(pages.filter(choice => /historical/u.test(choice.label)).length, 1);
+  assert.equal(new Set(pages.map(choice => choice.label)).size, 2);
 });
 test('scoped closures preserve the Case and other objects, and partial provider claims cannot close another object', () => {
   const { record: sent, objects } = submitted();
@@ -426,6 +516,38 @@ test('external password destination scalar preserves historical fingerprints and
   assert.equal(compareCaseEvidence(old, attributed).some(change => change.field === 'hasExternalPasswordForm'), false);
   const exportValue = buildCaseExport([createCase({ domain: 'incident.example', evidence: { ...input, hasExternalPasswordForm: true } }, NOW)], NOW);
   assert.throws(() => normalizeCaseStore({ ...exportValue, version: 17 }), /schema 18/);
+});
+
+test('follow-up windows count each delivery that recorded its own objects', async () => {
+  const fixture = correctionFixture();
+  const { event: first } = await fixture.deliver();
+  const { event: repeat } = await fixture.deliver();
+  const day = 24 * 3_600_000, cohort = (record: typeof fixture.record, startTime: number | null, endTime: number) => followUpCohort([record], { startTime, endTime }, 24);
+  const firstAt = Date.parse(first.occurredAt), repeatAt = Date.parse(repeat.occurredAt);
+  // The window opens at the moment of the second delivery.
+  const later = cohort(fixture.record, repeatAt, repeatAt + day);
+  assert.deepEqual([later.eligible, later.due, later.unscoped], [2, 2, 0]);
+  assert.equal(cohort(fixture.record, repeatAt + 1, repeatAt + day).eligible, 0);
+  // Both deliveries in one window are one entry per object, measured from the earlier one.
+  assert.ok(firstAt < repeatAt);
+  assert.deepEqual([cohort(fixture.record, firstAt, firstAt + day)].map(value => [value.eligible, value.due]), [[2, 2]]);
+  assert.deepEqual([cohort(fixture.record, repeatAt, firstAt + day)].map(value => [value.eligible, value.due]), [[2, 0]]);
+  // A status note after the delivery is not another delivery.
+  fixture.transition(fixture.originalId, 'submitted', { reference: 'Chased by telephone' });
+  const noteAt = Date.parse(fixture.record.actions[0]!.history.at(-1)!.occurredAt);
+  assert.deepEqual([cohort(fixture.record, noteAt, noteAt + day)].map(value => [value.eligible, value.unscoped]), [[0, 0]]);
+
+  // A submission that recorded no objects is not counted against the ones the action names now.
+  const { record: ordinary } = submitted();
+  assert.equal(cohort(ordinary, null, Date.parse(AFTER) + day).eligible, 2);
+  const file = structuredClone(buildCaseExport([ordinary], AFTER));
+  const submission: Record<string, unknown> = file.cases[0]!.actions[0]!.history.find(event => event.nextState === 'submitted')!;
+  delete submission.responseObjects;
+  const unscoped = mergeCases([], file).cases[0]!;
+  assert.equal(unscoped.actions[0]!.responseObjects?.length, 2);
+  const result = cohort(unscoped, null, Date.parse(AFTER) + day);
+  assert.deepEqual([result.eligible, result.due, result.unscoped], [0, 0, 1]);
+  assert.ok(buildCaseIncidentCoverage(unscoped).every(row => row.responseContexts.every(context => !context.deliveryEvents.length)));
 });
 
 test('follow-up windows keep unresolved objects in scope, including a second page on the same host', () => {

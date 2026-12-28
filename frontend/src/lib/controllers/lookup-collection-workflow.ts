@@ -114,6 +114,7 @@ export class LookupCollectionWorkflow {
       return;
     }
 
+    this.session.bindLinkedCase(target);
     const preferredCase = context.preferredCase
       ? { id: context.preferredCase.id, domain: context.preferredCase.domain }
       : null;

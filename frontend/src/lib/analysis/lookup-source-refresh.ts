@@ -90,6 +90,7 @@ export type SourceRefreshCaseTarget = Readonly<{
   ready: boolean;
   busy: boolean;
   status: string;
+  selectionNotice: string;
   oncreate: () => Promise<void>;
   onsave: (facts: readonly CheckpointFact[], fields: string[]) => Promise<LocalMutationOutcome>;
 }>;

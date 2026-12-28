@@ -1,4 +1,5 @@
 import { observedObjectAtHorizon } from '../../../../packages/cases/case-response-outcomes.mts';
+import { isCaseDeliveryEvent } from '../../../../packages/cases/case-packet-correction.mts';
 import type { CaseRecord } from '../../../../packages/cases/case-record-contracts.mts';
 import type { CaseResponseObject } from '../../../../packages/cases/case-response-object.mts';
 
@@ -9,10 +10,11 @@ export function followUpCohort(records:readonly CaseRecord[], window:{startTime:
   for (const record of records) {
     const objects = new Map<string,{object:CaseResponseObject; start:number; limited:boolean}>();
     for (const action of record.actions) for (const event of action.history) {
-      if (!event.applied || event.previousState !== 'authorised' || event.nextState !== 'submitted') continue;
+      if (!event.applied || !isCaseDeliveryEvent(event)) continue;
       const start = Date.parse(event.occurredAt);
       if (!Number.isFinite(start) || start > window.endTime || window.startTime !== null && start < window.startTime) continue;
-      const selected = (event.responseObjects ?? action.responseObjects ?? []).filter(item => !!item.incidentTargetId);
+      // The action's objects can change after a submission, so they never stand in for a scope it did not record.
+      const selected = (event.responseObjects ?? []).filter(item => !!item.incidentTargetId);
       if (!selected.length) unscoped++;
       for (const object of selected) {
         const id = JSON.stringify([object.kind,object.identifier,object.incidentTargetId]);

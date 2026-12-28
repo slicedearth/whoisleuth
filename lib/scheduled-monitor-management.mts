@@ -85,9 +85,9 @@ const ADMITTED_LOOKUPS_PER_WEEK = Math.floor(
 );
 const INTERVALS = new Set(ALLOWED_SCHEDULE_INTERVAL_HOURS);
 const CREATE_KEYS = new Set(['action', 'name', 'entry', 'intervalHours']);
-// expectedContent is an optional reviewed-content precondition; clients that omit it keep the original update behaviour.
+// expectedContent names the reviewed copy. An update may omit it and keeps its original behaviour; a deletion may not.
 const UPDATE_KEYS = new Set(['action', 'id', 'name', 'entry', 'intervalHours', 'enabled', 'expectedContent']);
-const DELETE_KEYS = new Set(['action', 'id']);
+const DELETE_KEYS = new Set(['action', 'id', 'expectedContent']);
 const REVIEW_KEYS = new Set(['action', 'id', 'reviews']);
 const REVIEW_ITEM_KEYS = new Set(['domain', 'token']);
 
@@ -223,6 +223,21 @@ function normalizeCommand(value: unknown): ScheduledMonitorCommand {
   managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'The scheduled monitoring action is unsupported.');
 }
 
+/**
+ * Checked against the stored state inside the repository's atomic update, so a
+ * scheduler write between review and save is detected even without a revision change.
+ */
+function assertReviewedContent(state: ScheduledMonitorState, command: ScheduledMonitorCommand, id: string, changed: string): void {
+  if (!Object.hasOwn(command, 'expectedContent')) return;
+  if (!isScheduledWatchlistContentPrecondition(command.expectedContent)) {
+    managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'The reviewed-content precondition is unsupported.');
+  }
+  const reviewed = scheduledMonitorPublicState(state).watchlists.find((watchlist) => watchlist.id === id);
+  if (!reviewed || scheduledWatchlistContentPrecondition(reviewed) !== command.expectedContent) {
+    managementError(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED, changed);
+  }
+}
+
 function assertUniqueName(
   state: ScheduledMonitorState,
   name: string,
@@ -341,20 +356,8 @@ function applyUpdate(
   if (!current) {
     managementError(MANAGEMENT_ERROR_CODES.NOT_FOUND, 'The scheduled watchlist was not found.');
   }
-  if (Object.hasOwn(command, 'expectedContent')) {
-    // Checked against the stored state inside the repository's atomic update, so a
-    // scheduler write between review and save is detected even without a revision change.
-    if (!isScheduledWatchlistContentPrecondition(command.expectedContent)) {
-      managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'The reviewed-content precondition is unsupported.');
-    }
-    const reviewed = scheduledMonitorPublicState(state).watchlists.find((watchlist) => watchlist.id === current.id);
-    if (!reviewed || scheduledWatchlistContentPrecondition(reviewed) !== command.expectedContent) {
-      managementError(
-        MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED,
-        'The hosted watchlist changed after review. Preview the replacement again; nothing was changed.',
-      );
-    }
-  }
+  assertReviewedContent(state, command, current.id,
+    'The hosted watchlist changed after review. Preview the replacement again; nothing was changed.');
   const name = Object.hasOwn(command, 'name')
     ? normalizeScheduledWatchlistName(command.name)
     : current.name;
@@ -461,6 +464,12 @@ function applyDelete(
   if (!existing) {
     managementError(MANAGEMENT_ERROR_CODES.NOT_FOUND, 'The scheduled watchlist was not found.');
   }
+  if (!Object.hasOwn(command, 'expectedContent')) {
+    managementError(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED,
+      'The request did not say which version of the hosted copy was confirmed. Nothing was deleted. Reload the page to refresh hosted monitoring, review the current copy, then confirm the deletion again.');
+  }
+  assertReviewedContent(state, command, existing.id,
+    'The hosted copy changed after it was shown. Nothing was deleted. Review the current copy before deleting it.');
   return {
     state: normalizeScheduledMonitorState({
       ...state,

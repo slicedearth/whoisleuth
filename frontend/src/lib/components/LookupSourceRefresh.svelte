@@ -178,7 +178,7 @@
                 </div>
                 {#if original.type === 'domain'}
                   <LookupSourceCheckpoint label={plan.items.find(item => item.id === result.id)?.label ?? 'Source'} facts={result.facts}
-                    record={caseTarget.record} ready={caseTarget.ready} busy={caseTarget.busy} status={caseTarget.status}
+                    record={caseTarget.record} ready={caseTarget.ready} busy={caseTarget.busy} status={caseTarget.status} selectionNotice={caseTarget.selectionNotice}
                     oncreate={caseTarget.oncreate} onsave={fields => caseTarget.onsave(result.facts, fields)} />
                 {/if}
               {/if}

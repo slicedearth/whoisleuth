@@ -79,7 +79,8 @@ export type ScheduledMonitoringCommand =
   | { action: 'update'; id: string; name?: string; entry?: WatchlistEntry | Omit<WatchlistEntry, 'domainMetadata'>; intervalHours?: number; enabled?: boolean;
     /** Optional reviewed-content precondition from planHostedWatchlistReplacement. */
     expectedContent?: string }
-  | { action: 'delete'; id: string }
+  /** The content key of the copy whose deletion was confirmed, so a later check is never deleted unseen. */
+  | { action: 'delete'; id: string; expectedContent: string }
   /** One review shared by everyone signed in to this deployment. Each token names exactly the changes that were shown. */
   | { action: 'review'; id: string; reviews: readonly { domain: string; token: string }[] };
 

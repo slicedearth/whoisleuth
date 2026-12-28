@@ -338,6 +338,14 @@ export function normalizeRelationshipObservation(raw: unknown, sourceStoreVersio
   };
 }
 
+/**
+ * Order two observations of one relationship. Later evidence is newer, and evidence without a known time never is.
+ * The time it was saved only separates observations made at the same time.
+ */
+function compareRecency(left: RelationshipObservation, right: RelationshipObservation): number {
+  return (left.observedAt ?? '').localeCompare(right.observedAt ?? '') || left.retainedAt.localeCompare(right.retainedAt);
+}
+
 export function normalizeRelationshipObservationStore(raw: unknown): RelationshipObservationStore {
   assertWorkspaceInputGraph(raw, 'Relationship-observation store');
   assertWorkspaceDeclaredVersion(raw, 'Relationship-observation store');
@@ -350,7 +358,7 @@ export function normalizeRelationshipObservationStore(raw: unknown): Relationshi
     const observation = normalizeRelationshipObservation(candidate, sourceStoreVersion);
     if (!observation) continue;
     const existing = byId.get(observation.id);
-    if (!existing || observation.retainedAt > existing.retainedAt) byId.set(observation.id, observation);
+    if (!existing || compareRecency(observation, existing) > 0) byId.set(observation.id, observation);
   }
   return {
     version: RELATIONSHIP_OBSERVATION_SCHEMA_VERSION,
@@ -443,7 +451,14 @@ export function upsertRelationshipObservation(
   const observation = normalizeRelationshipObservation(observationRaw);
   if (!observation) throw new Error('That retained relationship observation is malformed.');
   const current = normalizeRelationshipObservationStore(rawStore).observations;
-  const added = !current.some((item) => item.id === observation.id);
+  const existing = current.find((item) => item.id === observation.id);
+  // The ID covers the shared value and its members, not when they were seen, so a delayed save can arrive after a newer one.
+  if (existing && compareRecency(observation, existing) < 0) {
+    throw new Error(`${observation.observedAt === null && existing.observedAt !== null
+      ? 'This observation has no known time, and a dated observation of this relationship is already saved.'
+      : 'A newer observation of this relationship is already saved.'} Nothing was replaced. If the saved time is wrong, delete that observation before saving this one.`);
+  }
+  const added = !existing;
   const merged = [observation, ...current.filter((item) => item.id !== observation.id)];
   const normalized = normalizeRelationshipObservationStore(merged).observations;
   let pruned = Math.max(0, merged.length - normalized.length);
@@ -497,7 +512,7 @@ export function mergeRelationshipObservations(
     const observation = normalizeRelationshipObservation(candidate, importedVersion ?? RELATIONSHIP_OBSERVATION_SCHEMA_VERSION);
     if (!observation) { skipped += 1; continue; }
     const existing = byId.get(observation.id);
-    if (existing && existing.retainedAt >= observation.retainedAt) {
+    if (existing && compareRecency(observation, existing) <= 0) {
       skipped += 1;
       continue;
     }

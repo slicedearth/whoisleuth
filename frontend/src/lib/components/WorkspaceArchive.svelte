@@ -28,6 +28,7 @@
     prepareLocalWorkspaceArchive,
     WorkspaceCaseReviewChangedError,
     WorkspaceRecordReviewChangedError,
+    WorkspaceSectionChangedError,
   } from '#lib/workspace-archive.ts';
   import type { WorkspaceImportSummary } from '#lib/workspace-archive.ts';
   import { restoreLegacyBrowserData } from '#lib/browser-local-data-service.ts';
@@ -71,6 +72,12 @@
   function clearRecordReview(){
     recordReview=null;recordReviewOpen=false;recordReviewStale=false;recordReviewError='';
   }
+  async function previewSelection(review:ArchiveReview,ids:readonly string[]){
+    preview=await review.preview(ids);
+    selectedIds=preview.sections.filter((section)=>section.status==='ready'&&section.selected).map((section)=>section.id);
+    if(!selectedIds.includes('cases'))clearCaseReview();
+    if(!recordSectionsSelected)clearRecordReview();
+  }
   async function toggle(id:string,checked:boolean){
     const nextIds=checked?[...new Set([...selectedIds,id])]:selectedIds.filter((item)=>item!==id);
     selectedIds=nextIds;
@@ -78,11 +85,8 @@
     if(!archiveReview)return;
     busy=true;
     try{
-      preview=await archiveReview.preview(nextIds);
-      selectedIds=preview.sections.filter((section)=>section.status==='ready'&&section.selected).map((section)=>section.id);
-      if(!selectedIds.includes('cases'))clearCaseReview();
-      if(!recordSectionsSelected)clearRecordReview();
-      else if(isWorkspaceRecordReviewSection(id)&&(recordReview||recordReviewStale)){
+      await previewSelection(archiveReview,nextIds);
+      if(isWorkspaceRecordReviewSection(id)&&(recordReview||recordReviewStale)){
         recordReview=null;recordReviewStale=true;
       }
     }catch(cause){message=cause instanceof Error?cause.message:'Could not update the workspace selection preview.';}
@@ -260,6 +264,8 @@
       if(cause instanceof WorkspaceCaseReviewChangedError){caseReview=null;caseReviewStale=true;caseReviewOpen=true;}
       if(cause instanceof WorkspaceRecordReviewChangedError){recordReview=null;recordReviewStale=true;recordReviewOpen=true;}
       message=cause instanceof Error?cause.message:'Workspace archive import failed.';
+      // Show which section stopped being ready, and why, before another choice.
+      if(cause instanceof WorkspaceSectionChangedError&&archiveReview)await previewSelection(archiveReview,selectedIds).catch(()=>{});
     }
     finally{busy=false;await tick();importStatus?.focus();}
   }

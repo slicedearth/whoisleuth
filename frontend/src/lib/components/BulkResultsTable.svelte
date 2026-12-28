@@ -78,7 +78,7 @@
     setSort: (value: SortKey) => void;
     toggleSaved: (resultIndex: number) => void;
     caseOptions: readonly CaseOption[];
-    setDisposition: (resultIndex: number, value: string) => void;
+    setDisposition: (resultIndex: number, value: string) => Promise<void>;
     trackCase: (resultIndex: number) => void | Promise<unknown>;
     inspectDomain: (resultIndex: number) => void | Promise<void>;
     disclosures: BulkListDisclosures;
@@ -406,7 +406,11 @@
               <span class="fact case-fact">{row.caseRecord ? caseOptions.find(option => option.value === row.caseRecord?.disposition)?.label ?? row.caseRecord.disposition : incidents.length ? `${incidents.length} Cases` : 'No Case'}</span>
               <div class="control">
               {#if incidents.length>1||(incidents.length===1&&!row.caseRecord)}<CasePicker id={`bulk-incident-${row.resultIndex}`} records={incidents} selectedId={row.caseRecord?.id??''} select={(id)=>selectIncident(row.domain,id)} />{/if}
-              {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={(event) => setDisposition(row.resultIndex, event.currentTarget.value)}>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select><a class="case-open" onclick={event => { if (handlesLocalLink(event)) rememberCase(row.domain); }} href={caseWorkspaceHref(row.caseRecord.id)} aria-label={`Open case for ${row.domain}`}>Open</a></div>
+              {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={async ({ currentTarget }) => {
+                await setDisposition(row.resultIndex, currentTarget.value);
+                // A refused change must not stay on screen as if it had been saved.
+                currentTarget.value = row.caseRecord?.disposition ?? '';
+              }}>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select><a class="case-open" onclick={event => { if (handlesLocalLink(event)) rememberCase(row.domain); }} href={caseWorkspaceHref(row.caseRecord.id)} aria-label={`Open case for ${row.domain}`}>Open</a></div>
               {:else if row.errorRow && row.error === LOOKUP_INVALID_QUERY_MESSAGE}<span class="source-unavailable">Rejected as not a lookup target</span>
               {:else if !incidents.length}<button class="btn small case-track" aria-label={`Create case for ${row.domain}`} onclick={(event) => void createCase(row.resultIndex, row.domain, event.currentTarget)}><IntelligenceIcon name="plus" size={14} /> Create case</button>{/if}
               </div>

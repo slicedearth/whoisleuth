@@ -1227,6 +1227,53 @@ test('workspace Settings preview and application preserve the active profile whe
   expect(storedProfiles.records.map((record) => record.value.name)).toEqual(['Local retained profile']);
 });
 
+test('a section that another tab blocks after the preview is reported, shown as blocked and not applied', async ({ page }) => {
+  await page.goto('/dashboard');
+  await seedArchiveWorkspace(page);
+  const { content } = await downloadWorkspaceArchive(page);
+  const { id, name } = (JSON.parse(content) as WorkspaceArchiveDocument).sections.brandProfiles.profiles[0]!;
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile(id, name), profile('second-profile', 'Second profile')]),
+    'whois-rdap-active-brand-profile-v1': 'second-profile',
+  }, { clearStorage: true });
+  await reviewWorkspaceBackup(page, { name: 'workspace-settings.json', mimeType: 'application/json', buffer: Buffer.from(content) });
+  const preview = workspaceArchivePreview(page);
+  const settings = preview.getByRole('checkbox', { name: /^Workspace settings/iu });
+  await expect(settings).toBeEnabled();
+  for (const checkbox of await preview.getByRole('checkbox').all()) {
+    const label = await checkbox.evaluate(element => element.closest('label')?.querySelector('strong')?.textContent);
+    if (label !== 'Workspace settings' && await checkbox.isChecked()) await checkbox.uncheck();
+  }
+  await expect(preview.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  const before = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 2 });
+  const activeProfile = () => page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1'));
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto('/brands');
+    await openBrandProfileList(peer);
+    await peer.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await peer.getByLabel('Brand name', { exact: true }).fill('Renamed elsewhere');
+    await peer.getByRole('button', { name: 'Save profile', exact: true }).click();
+    const renamed = await readBrowserLocalCollection(peer, 'brand_profiles', { minimumRevision: before.manifest.revision + 1 });
+    expect(renamed.records.find(item => item.value.id === id)?.value.name).toBe('Renamed elsewhere');
+    // Saving a Brand also makes it active, so choose the other one again before the import.
+    await openBrandProfileList(peer);
+    await peer.getByRole('radio', { name: 'Set Second profile active', exact: true }).check();
+    await expect.poll(activeProfile).toBe('second-profile');
+    await page.bringToFront();
+    const add = preview.getByRole('button', { name: 'Add selected data' });
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('no longer ready');
+    await expect(settings).not.toBeChecked();
+    await expect(settings).toBeDisabled();
+    await expect(workspaceArchiveSections(page).filter({ hasText: 'Workspace settings' })).toContainText('Blocked');
+    await expect(add).toBeDisabled();
+    expect(await activeProfile()).toBe('second-profile');
+    await page.reload();
+    expect(await activeProfile()).toBe('second-profile');
+  } finally { await peer.close(); }
+});
+
 test('workspace Settings application leaves a skipped preference unwritten and honours an exact clear', async ({ page }) => {
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);

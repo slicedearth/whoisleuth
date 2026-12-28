@@ -440,7 +440,8 @@ test('a semantically empty update avoids a repository write and revision change'
   assert.equal(harness.repository.writes, 0);
 });
 
-test('deletes an existing watchlist, cancels its active run, and rejects missing records', async () => {
+test('deletes a confirmed watchlist, cancels its active run, and rejects missing records', async () => {
+  const { scheduledWatchlistContentPrecondition } = await import('../packages/monitoring/scheduled-watchlist-replacement.mts');
   const item = watchlist();
   const activeRun = {
     id: 'active-run-000001',
@@ -455,7 +456,19 @@ test('deletes an existing watchlist, cancels its active run, and rejects missing
     lease: null,
   };
   const harness = manager(state([item], activeRun));
-  const result = await harness.manager.execute({ action: 'delete', id: item.id });
+  const before = await harness.repository.read();
+  // An identifier alone does not say which copy was confirmed, so neither the list nor its run is touched.
+  await assert.rejects(harness.manager.execute({ action: 'delete', id: item.id }), (error: unknown) => {
+    assert.ok(error instanceof ScheduledMonitorManagementError);
+    assert.equal(error.code, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED);
+    assert.match(error.message, /nothing was deleted.*refresh.*confirm/iu);
+    return true;
+  });
+  assert.equal(harness.repository.writes, 0);
+  assert.deepEqual(await harness.repository.read(), before);
+
+  const shown = required((await harness.manager.read()).state.watchlists[0]);
+  const result = await harness.manager.execute({ action: 'delete', id: item.id, expectedContent: scheduledWatchlistContentPrecondition(shown) });
 
   assert.equal(result.action, 'deleted');
   assert.deepEqual(result.state.watchlists, []);
@@ -464,6 +477,49 @@ test('deletes an existing watchlist, cancels its active run, and rejects missing
     harness.manager.execute({ action: 'delete', id: item.id }),
     managementCode(MANAGEMENT_ERROR_CODES.NOT_FOUND),
   );
+});
+
+test('a deletion removes only the hosted copy that was confirmed', async () => {
+  const { scheduledWatchlistContentPrecondition } = await import('../packages/monitoring/scheduled-watchlist-replacement.mts');
+  const { normalizeScheduledMonitoringResponse } = await import('../frontend/src/lib/scheduled-monitoring.ts');
+  const { appendWatchlistScan } = await import('../packages/workspace/watchlist-history.mts');
+  const { waitingWatchlistRows } = await import('../frontend/src/lib/analysis/watchlist-review-rows.ts');
+  const at = (day: number) => new Date(NOW_MS + day * 86_400_000).toISOString();
+  const check = (current: ScheduledWatchlist, day: number, registrarName: string): ScheduledWatchlist => ({ ...current, lastRunAt: at(day),
+    entry: appendWatchlistScan(current.entry, [{ domain: 'alpha.invalid', scanDepth: 'fast', availability: 'registered', registrationSource: 'rdap', registrarName, observedAt: at(day), mutationTypes: [] }],
+      { checkedAt: at(day), mode: 'fast' }).entry as never });
+  const shown = check(watchlist({ domains: ['alpha.invalid'] }), 1, 'First Registrar'), other = watchlist({ id: 'watchlist-00000002', name: 'Unrelated', domains: ['beta.invalid'] });
+  const harness = manager(state([shown, other]));
+  // What the console holds after its own reading of the response.
+  const view = async () => {
+    const read = await harness.manager.read();
+    return required(required(normalizeScheduledMonitoringResponse({ action: 'unchanged', id: shown.id, ...read })).state.watchlists.find(item => item.id === shown.id));
+  };
+  const waiting = (item: Awaited<ReturnType<typeof view>>) => waitingWatchlistRows({ [item.name]: { ...item.entry, domainMetadata: [] } }, at(4)).lists.get(item.name)?.length ?? 0;
+  const confirmed = await view();
+  const remove = (item: typeof confirmed) => harness.manager.execute({ action: 'delete', id: item.id, expectedContent: scheduledWatchlistContentPrecondition(item) });
+  assert.equal(waiting(confirmed), 0);
+
+  // A scheduled check finds a change after the confirmation opened.
+  const stored = await harness.repository.read();
+  harness.repository.state = normalizeScheduledMonitorState({ ...stored, watchlists: stored.watchlists.map(item => item.id === shown.id ? check(item, 2, 'Second Registrar') : item) });
+  const kept = structuredClone(await harness.repository.read()), writes = harness.repository.writes;
+  await assert.rejects(remove(confirmed), managementCode(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED));
+  for (const expectedContent of ['revision:1', '', null, undefined]) {
+    await assert.rejects(harness.manager.execute({ action: 'delete', id: shown.id, expectedContent }), managementCode(MANAGEMENT_ERROR_CODES.INVALID_REQUEST));
+  }
+  assert.equal(harness.repository.writes, writes);
+  assert.deepEqual(await harness.repository.read(), kept);
+
+  // The refreshed copy shows the change, and confirming that copy deletes it alone.
+  const current = await view();
+  assert.deepEqual([current.revision, waiting(current)], [confirmed.revision, 1]);
+  // A change to another list does not stop it.
+  await harness.manager.execute({ action: 'update', id: other.id, enabled: false });
+  const result = await remove(current);
+  assert.equal(result.action, 'deleted');
+  assert.deepEqual((await harness.repository.read()).watchlists.map(item => item.id), [other.id]);
+  await assert.rejects(remove(current), managementCode(MANAGEMENT_ERROR_CODES.NOT_FOUND));
 });
 
 test('pure command application does not mutate the input state or command', () => {

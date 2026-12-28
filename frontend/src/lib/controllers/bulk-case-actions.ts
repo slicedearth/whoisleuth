@@ -1,6 +1,7 @@
 import type { CaseInput, CaseRecord } from '../cases.ts';
 import type { ScanResult } from '../analysis/bulk-result-model.ts';
 import { normalizeHttpSummary } from '../analysis/http-summary.ts';
+import { CaseSelectionError } from '../../../../packages/cases/case-selection.mts';
 import { caseCaptureTime } from '../../../../packages/cases/case-evidence-quality.mts';
 import { suppliedObservationTime } from '../../../../packages/evidence/observation.mts';
 import { casePruningNotice } from '../analysis/case-mutation-feedback.ts';
@@ -8,7 +9,7 @@ import { failedLocalMutationOutcome, summarizeLocalMutationOutcomes, type LocalM
 
 type CasesApi = Pick<typeof import('../cases.ts'), 'openCase' | 'editCase' | 'loadCases' | 'setCaseDispositions' | 'dispositionLabel'>
   & Readonly<{ MAX_CASE_BATCH_MUTATIONS: number }>;
-export type BulkCaseContext = Readonly<{ api: CasesApi; selected: ReadonlyMap<string, CaseRecord> }>;
+export type BulkCaseContext = Readonly<{ api: CasesApi }>;
 export type BulkCaseActionState = Readonly<{ busy: boolean; status: string }>;
 type Dependencies = Readonly<{
   context: () => Promise<BulkCaseContext | null>;
@@ -61,6 +62,7 @@ export class BulkCaseActions {
   #refreshFailed = false;
   #pruned = 0;
   #omittedRanks = 0;
+  #changedCases = 0;
   private readonly dependencies: Dependencies;
   constructor(dependencies: Dependencies) { this.dependencies = dependencies; }
 
@@ -74,6 +76,7 @@ export class BulkCaseActions {
     this.#refreshFailed = false;
     this.#pruned = 0;
     this.#omittedRanks = 0;
+    this.#changedCases = 0;
     this.#set('', true);
     try {
       const context = await this.dependencies.context();
@@ -95,11 +98,11 @@ export class BulkCaseActions {
     this.dependencies.publish(records);
   }
 
-  async #open(context: BulkCaseContext, row: ScanResult): Promise<LocalMutationOutcome | 'unchanged'> {
+  /** Without a Case on screen this may only create one. A Case saved since then has not been reviewed here. */
+  async #open(context: BulkCaseContext, row: ScanResult, shown: CaseRecord | undefined): Promise<LocalMutationOutcome | 'unchanged'> {
     try {
-      const selected = context.selected.get(row.domain);
       const input = bulkCaseInput(row);
-      const opened = await context.api.openCase(input, selected ? { caseId: selected.id } : {});
+      const opened = await context.api.openCase(input, shown ? { caseId: shown.id } : { onlyIfNone: true });
       const rank = input.popularityRank;
       const changed = opened.created || Boolean(input.evidence || rank);
       const committed = opened.created || !changed ? opened : await context.api.editCase(opened.record.id, {
@@ -115,32 +118,49 @@ export class BulkCaseActions {
         + (!input.evidence ? ' No dated snapshot was added.' : ''));
       return changed ? 'committed' : 'unchanged';
     } catch (cause) {
-      this.#set(cause instanceof Error ? cause.message : 'Could not open the case.');
+      if (cause instanceof CaseSelectionError) this.#changedCases += 1;
+      this.#set(await this.#refused(context.api, cause, 'Could not open the case.'));
       return failedLocalMutationOutcome(cause);
     }
   }
 
-  open(row: ScanResult) { return this.#run(async context => { await this.#open(context, row); }); }
+  /** A refused change brings back the Cases as they are now, so that trying again is a new review of them. */
+  async #refused(api: CasesApi, cause: unknown, fallback: string): Promise<string> {
+    const reason = cause instanceof Error ? cause.message : fallback;
+    let records: CaseRecord[];
+    try { records = await api.loadCases(); }
+    catch { return `${reason} The current Cases could not be read; reload before trying again.`; }
+    this.dependencies.publish(records);
+    return `${reason} The current values are now shown.`;
+  }
 
-  setDisposition(row: ScanResult, disposition: string) {
+  async #classify<T extends { cases: CaseRecord[]; pruned: number }>(api: CasesApi, write: () => Promise<T>): Promise<T> {
+    try { return await write(); }
+    catch (cause) { throw new Error(await this.#refused(api, cause, 'Could not update the selected cases.'), { cause }); }
+  }
+
+  /** The record is the Case that the row showed, or nothing when it offered to create one. */
+  open(row: ScanResult, record: CaseRecord | undefined) { return this.#run(async context => { await this.#open(context, row, record); }); }
+
+  /** The record is the Case as it was on screen when the analyst chose, not as it is by the time this runs. */
+  setDisposition(row: ScanResult, record: CaseRecord | undefined, disposition: string) {
     return this.#run(async context => {
-      const record = context.selected.get(row.domain);
       if (!record) { this.#set('Select an incident case for this target before changing its disposition.'); return; }
-      const committed = await context.api.editCase(record.id, { disposition });
+      const committed = await this.#classify(context.api, () => context.api.editCase(record.id, { disposition, expectedDisposition: record.disposition }));
       this.#pruned += committed.pruned;
       await this.#reconcile(context.api, committed);
       this.#set(`Marked ${row.domain} as ${context.api.dispositionLabel(disposition)}.`);
     });
   }
 
-  createSelected(selection: readonly ScanResult[]) {
+  createSelected(selection: readonly ScanResult[], shown: ReadonlyMap<string, CaseRecord>) {
     const rows = selection.slice(0, MAX_CASE_CREATIONS);
     return this.#run(async context => {
       if (!rows.length || !this.dependencies.confirm(`Create or refresh cases for ${rows.length} selected domain${rows.length === 1 ? '' : 's'}?`)) return;
       const outcomes: LocalMutationOutcome[] = [];
       let unchanged = 0;
       for (const row of rows) {
-        const outcome = await this.#open(context, row);
+        const outcome = await this.#open(context, row, shown.get(row.domain));
         if (outcome === 'unchanged') unchanged += 1;
         else outcomes.push(outcome);
         if (outcome === 'unknown') break;
@@ -148,17 +168,17 @@ export class BulkCaseActions {
       const summary = summarizeLocalMutationOutcomes(outcomes);
       const attempted = outcomes.length + unchanged;
       const unattempted = rows.length - attempted;
-      this.#set(`Reviewed ${attempted} selected domain${attempted === 1 ? '' : 's'} for case creation: ${summary.committed} committed, ${summary.rejected} rejected${unchanged ? `, ${unchanged} unchanged (no dated evidence to add)` : ''}${summary.unknown ? `, ${summary.unknown} with unknown commit state; reload before retrying` : ''}${unattempted ? `; ${unattempted} not attempted` : ''}${selection.length > rows.length ? `; the action was capped at ${MAX_CASE_CREATIONS}` : ''}.`);
+      this.#set(`Reviewed ${attempted} selected domain${attempted === 1 ? '' : 's'} for case creation: ${summary.committed} committed, ${summary.rejected} rejected${this.#changedCases ? ` (${this.#changedCases} because the saved Cases changed after this list was read; review them before trying again)` : ''}${unchanged ? `, ${unchanged} unchanged (no dated evidence to add)` : ''}${summary.unknown ? `, ${summary.unknown} with unknown commit state; reload before retrying` : ''}${unattempted ? `; ${unattempted} not attempted` : ''}${selection.length > rows.length ? `; the action was capped at ${MAX_CASE_CREATIONS}` : ''}.`);
     });
   }
 
-  setSelectedDisposition(selection: readonly ScanResult[], disposition: string) {
+  setSelectedDisposition(selection: readonly ScanResult[], shown: ReadonlyMap<string, CaseRecord>, disposition: string) {
     const rows = [...selection];
     return this.#run(async context => {
       const limit = context.api.MAX_CASE_BATCH_MUTATIONS;
-      const records = rows.map(row => context.selected.get(row.domain)).filter((record): record is CaseRecord => Boolean(record)).slice(0, limit);
+      const records = rows.map(row => shown.get(row.domain)).filter((record): record is CaseRecord => Boolean(record)).slice(0, limit);
       if (!records.length) { this.#set('Select an incident Case for each target before changing its disposition.'); return; }
-      const committed = await context.api.setCaseDispositions(records.map(record => record.id), disposition);
+      const committed = await this.#classify(context.api, () => context.api.setCaseDispositions(records, disposition));
       this.#pruned += committed.pruned;
       await this.#reconcile(context.api, committed);
       const omitted = rows.length - records.length;

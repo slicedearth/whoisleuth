@@ -7,7 +7,8 @@ import {
   buildLookupEvidence,
 } from '../frontend/src/lib/analysis/evidence-export';
 import { ctInclusionFixture, staticCtProofFixture, timestampTokenFixture } from '../fixtures/cryptographic-proofs.mts';
-import { boundingBox, expectNoHorizontalOverflow, useTheme } from './helpers';
+import { boundingBox, currentBrowserLocalDocument, expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, holdBrowserLocalTransaction, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { caseRecord } from './case-test-fixtures';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { deferred } from '../test/deferred.mts';
@@ -357,6 +358,45 @@ test('a replay Case handoff separates the requested host from the inspected page
   await expect(handoff.getByRole('button', { name: 'Add replay evidence to Case' })).toHaveCount(0);
   expect(requests).toBe(0);
 });
+
+for (const read of ['slow', 'failed']) {
+  test(`replay evidence is not saved before the saved Cases are known: ${read} read`, async ({ page }) => {
+    const domain = 'retained-replay.example', id = 'retained-replay-case';
+    await migrateLegacyBrowserData(page, {
+      'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [caseRecord({ id, domain })] }),
+    }, { destination: '/lookup' });
+    const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+    const replay = page.locator('details.replay');
+    await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
+    const evidence = buildLookupEvidence({
+      type: 'domain', query: domain, registrableDomain: domain,
+      diagnostics: {
+        rdap: { status: 'success', complete: true, fetchedAt: '2026-08-06T00:00:00.000Z' },
+        whois: { status: 'unsupported' }, availability: { status: 'complete' },
+      },
+      rdap: { parsed: { domain, registrar: { name: 'Example registrar' } } },
+      availability: { domain, observationHostname: domain, state: 'registered', confidence: 'high' },
+    }, { generatedAt: '2026-08-06T01:00:00.000Z' });
+    const handoff = replay.getByRole('region', { name: 'Continue this historical review in a Case' });
+    let release = async () => {};
+    if (read === 'slow') release = await holdBrowserLocalTransaction(page);
+    else await failNextBrowserLocalCollectionRead(page, 'cases');
+    try {
+      await replay.getByLabel('Choose evidence JSON', { exact: true }).setInputFiles({
+        name: 'retained.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(evidence)),
+      });
+      await expect(handoff).toContainText(read === 'slow' ? 'Reading saved Cases' : 'Saved Case context is unavailable');
+      await expect(handoff.getByRole('button', { name: 'Create Case', exact: true })).toHaveCount(0);
+    } finally {
+      await release();
+    }
+    if (read === 'failed') await handoff.getByRole('button', { name: 'Retry Case read', exact: true }).click();
+    await handoff.getByRole('button', { name: 'Add replay evidence to Case', exact: true }).click();
+    await expect(handoff.getByRole('status')).toContainText('Added the historical replay evidence');
+    const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1, minimumRevision: before.manifest.revision + 1 });
+    expect(saved.records.map(record => [record.value.id, record.value.evidenceHistory.length])).toEqual([[id, 1]]);
+  });
+}
 
 test('backwards keyboard focus keeps the replay picker below the fixed header', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 320, height: 480 });

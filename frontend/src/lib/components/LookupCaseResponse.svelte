@@ -40,6 +40,8 @@
     createLookupCaseDraft,
     resetLookupCaseDraft,
     hasLookupCaseDraftEdits,
+    lookupCaseContextDefaults,
+    recheckDiscardsLookupCaseEdits,
   } from '#lib/controllers/lookup-case-form.ts';
 
   type DraftAction = { email: string; body: string; mailto: string };
@@ -60,6 +62,7 @@
       lookupDepth: 'fast' | 'deep';
       task: LookupTaskView;
       incidentUrl: string;
+      selectedUrlCollected: boolean;
       checkpointFacts: readonly CheckpointFact[];
     }>;
     caseState: LookupCaseState;
@@ -94,7 +97,7 @@
     recheckCase: () => void;
   } = $props();
 
-  const { domain, lookupTarget, lookupDepth, task, incidentUrl, checkpointFacts } =
+  const { domain, lookupTarget, lookupDepth, task, incidentUrl, selectedUrlCollected, checkpointFacts } =
     $derived(observation);
   const {
     record,
@@ -145,10 +148,11 @@
   const ROUTE_CHANNEL_LABELS: Readonly<Record<ResolvedAbuseRecipient['channel'], string>> = { email: 'Email', phone: 'Phone', url: 'Reporting page' };
   let draft = $state(createLookupCaseDraft());
   const retainedContext = $derived(caseInvestigationContext(record));
-  const currentIncidentUrl = $derived(incidentUrl || retainedContext?.incidentUrl || '');
-  const incidentUrlDetails = $derived(parseIncidentUrlContext(currentIncidentUrl));
-  const responseHandoff = $derived(task === 'incident' && record && incidentUrlDetails
-    ? caseExactResponseHandoff(record, incidentUrlDetails.exactUrl) : null);
+  // The URL entered for this Lookup. A URL saved in the Case earlier is shown as saved, never as this one.
+  const incidentUrlDetails = $derived(parseIncidentUrlContext(incidentUrl));
+  const responseUrl = $derived(incidentUrlDetails ?? parseIncidentUrlContext(retainedContext?.incidentUrl));
+  const responseHandoff = $derived(task === 'incident' && record && responseUrl
+    ? caseExactResponseHandoff(record, responseUrl.exactUrl) : null);
   const selectableConclusionFacts = $derived(
     checkpointFacts.filter((fact) => fact.value !== null && fact.observedAt !== null),
   );
@@ -161,16 +165,14 @@
 
   $effect(() => {
     const key =
-      record && retainedContext ? `${record.id}:${retainedContext.updatedAt}` : (record?.id ?? '');
+      record ? JSON.stringify([record.id, retainedContext?.updatedAt, incidentUrl]) : '';
     if (!record || draft.appliedContextKey === key) return;
-    draft.contextObjective = retainedContext?.objective ?? '';
-    draft.retainExactIncidentUrl = retainedContext?.urlRetention === 'exact';
-    draft.appliedContextKey = key;
+    Object.assign(draft, lookupCaseContextDefaults(retainedContext, incidentUrl), { appliedContextKey: key });
   });
 
   function confirmCaseChange(): boolean {
     return (
-      !hasLookupCaseDraftEdits(draft, caseState, retainedContext) ||
+      !hasLookupCaseDraftEdits(draft, caseState, retainedContext, incidentUrl) ||
       window.confirm(
         'Change incident and discard unsaved Lookup Case form edits? Saved Case evidence and decisions will not change.',
       )
@@ -197,9 +199,9 @@
 
   function startRecheck() {
     if (
-      draft.recheckDraftEdited &&
+      recheckDiscardsLookupCaseEdits(draft, caseState, retainedContext, incidentUrl) &&
       !window.confirm(
-        'Recheck and discard the unsaved outcome draft? Saved answers will not change.',
+        'Recheck and discard unsaved Lookup Case form edits? Saved Case evidence, decisions and answers will not change.',
       )
     )
       return;
@@ -340,7 +342,7 @@
           >
         </form>
         <div class="case-tools independent-grid">
-          {#if task === 'incident' && incidentUrlDetails}
+          {#if task === 'incident' && (incidentUrlDetails || retainedContext)}
             <form
               class="case-tool incident-context-tool"
               onsubmit={(event) => {
@@ -353,14 +355,22 @@
             >
               <div
                 ><strong>Incident context</strong><p
-                  >Lookup sent only <code>{incidentUrlDetails.hostname}</code>. Decide what this
-                  saved Case should retain before the URL can enter an export.</p
+                  >{#if !incidentUrlDetails}This Lookup had no Incident URL. You can change the objective; the
+                    URL saved earlier stays as it is.{:else}{#if selectedUrlCollected}The website check requested the exact
+                      URL below{incidentUrlDetails.hasFragment ? ', without its fragment' : ''}.{:else}Lookup sent only <code
+                        >{incidentUrlDetails.hostname}</code
+                      >.{/if} Decide what this saved Case should retain before the URL can enter an export.{/if}</p
                 ></div
               >
-              <p class="incident-url"
-                ><span>Current URL</span><code>{incidentUrlDetails.exactUrl}</code></p
-              >
-              {#if incidentUrlDetails.hasQuery || incidentUrlDetails.hasFragment}
+              {#if incidentUrlDetails}<p class="incident-url"
+                  ><span>Current URL</span><code>{incidentUrlDetails.exactUrl}</code></p
+                >{/if}
+              {#if retainedContext && retainedContext.incidentUrl !== incidentUrlDetails?.exactUrl}<p class="incident-url"
+                  ><span>Saved in this Case · {retainedContext.urlRetention === 'exact' ? 'exact URL' : 'origin only'}{incidentUrlDetails
+                      ? ' · replaced when you save'
+                      : ''}</span><code>{retainedContext.incidentUrl}</code></p
+                >{/if}
+              {#if incidentUrlDetails?.hasQuery || incidentUrlDetails?.hasFragment}
                 <p class="privacy-warning"
                   >This URL contains {incidentUrlDetails.hasQuery
                     ? 'a query'
@@ -379,7 +389,7 @@
                   placeholder="Determine whether the observed page is impersonating the affected service and preserve the evidence needed for review."
                   disabled={actionBusy}></textarea></label
               >
-              <label class="choice retain-url"
+              {#if incidentUrlDetails}<label class="choice retain-url"
                 ><input
                   type="checkbox"
                   bind:checked={draft.retainExactIncidentUrl}
@@ -390,7 +400,7 @@
                     this Lookup view.</small
                   ></span
                 ></label
-              >
+              >{/if}
               <button
                 class="btn small"
                 type="submit"
@@ -606,6 +616,7 @@
       <div class="case-body"
         >{#if cases.length}<p class="case-hint"
             >Choose an incident Case above to retain this evidence.</p
+          >{:else if caseState.selectionNotice}<p class="case-hint">Use “Create a separate incident” above to keep this evidence.</p
           >{:else}<p class="case-hint">No case for {domain} yet.</p><button
             class="primary"
             onclick={createCase}

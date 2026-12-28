@@ -43,7 +43,7 @@
         <legend class="sr-only">Platform-reported details</legend>
         <label>Exact advertisement link
           <select bind:value={selected} required><option value="">Choose an incident link</option>
-            {#each adObjects as choice (choice.value)}<option value={choice.value}>{choice.object.identifier}</option>{/each}
+            {#each adObjects as choice (choice.value)}<option value={choice.value}>{choice.object.identifier}{choice.note}</option>{/each}
           </select>
         </label>
         <div class="fields">

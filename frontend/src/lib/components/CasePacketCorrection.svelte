@@ -4,7 +4,7 @@
   import type { PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
   import { readCasePacketCorrection, correctionDelivery, CASE_DELIVERY_RECEIPT_LIMITATION } from '../../../../packages/cases/case-packet-correction.mts';
-  import { readCaseResponseObjects } from '../../../../packages/cases/case-response-object.mts';
+  import { caseResponseObjectNotes, readCaseResponseObjects } from '../../../../packages/cases/case-response-object.mts';
   import { submittedPacketReceipts } from '../../../../packages/cases/case-requested-evidence.mts';
   import { MAX_RESPONSE_RATIONALE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
   import { isoFromUtcInput, utcDateTimeInputAttributes } from '#lib/analysis/case-response-form-values.ts';
@@ -15,6 +15,7 @@
     delivery: '', purpose: 'correction', reason: '', previousStatement: '', correctedStatement: '', pinIds: [] as string[],
     objects: [] as string[], routeSource: '', routeObservedAt: '', routeReviewAfter: '',
   });
+  const note = $derived(caseResponseObjectNotes(record));
   const deliveries = $derived(record.actions.flatMap(action => action.history.filter(event => event.applied && event.packetReceipt)
     .map(event => ({ action, event, receipt: event.packetReceipt!, key: `${action.id}|${event.id}` }))));
   const selected = $derived(deliveries.find(delivery => delivery.key === draft.value.delivery));
@@ -92,7 +93,7 @@
         <label>Analyst reason<textarea bind:value={draft.value.reason} maxlength={MAX_RESPONSE_RATIONALE_LENGTH} required rows="2"></textarea></label>
         <label>Precise previous statement<textarea bind:value={draft.value.previousStatement} maxlength={MAX_RESPONSE_RATIONALE_LENGTH} required rows="2"></textarea></label>
         <label>Corrected statement<textarea bind:value={draft.value.correctedStatement} maxlength={MAX_RESPONSE_RATIONALE_LENGTH} required={draft.value.purpose === 'correction'} rows="2"></textarea></label>
-        <fieldset><legend>Affected subset of the delivered objects</legend>{#each selected.receipt.responseObjects as object}<label class="choice"><input type="checkbox" bind:group={draft.value.objects} value={JSON.stringify(object)}>{object.kind} · {object.identifier}</label>{/each}</fieldset>
+        <fieldset><legend>Affected subset of the delivered objects</legend>{#each selected.receipt.responseObjects as object}<label class="choice"><input type="checkbox" bind:group={draft.value.objects} value={JSON.stringify(object)}>{object.kind} · {object.identifier}{note(object)}</label>{/each}</fieldset>
         <fieldset><legend>Corrected retained evidence references</legend>{#each record.evidencePins as pin}<label class="choice"><input type="checkbox" bind:group={draft.value.pinIds} value={pin.id}>{pin.label} · {pin.source}</label>{/each}</fieldset>
         <details><summary>Current recipient route review</summary><p>The recipient stays bound to this delivery. Route freshness, authority, privacy, contradictions and packet readiness must be reviewed anew in the existing packet workflow; old permission is not inherited.</p><label>Current route source<input bind:value={draft.value.routeSource} maxlength="120"></label><label>Current route observed at (UTC)<input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={draft.value.routeObservedAt}></label><label>Current route review after (UTC)<input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={draft.value.routeReviewAfter}></label></details>
         <button class="btn" type="submit" disabled={mutationBusy || draft.state.busy}>Preview linked correction</button>

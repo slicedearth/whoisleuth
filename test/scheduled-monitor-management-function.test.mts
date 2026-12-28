@@ -12,6 +12,7 @@ import {
 import { MANAGEMENT_ERROR_CODES } from '../lib/scheduled-monitor-management.mts';
 import { encryptScheduledMonitorState } from '../lib/scheduled-monitor-crypto.mts';
 import { SCHEDULED_MONITOR_UNAVAILABLE_CODE } from '../lib/scheduled-monitor-runtime.mts';
+import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
 import {
   createScheduledWatchlist,
   emptyScheduledMonitorState,
@@ -29,6 +30,7 @@ import type { EnvironmentInput } from '../lib/scheduled-monitor-configuration.mt
 import type { NetlifyFunctionEvent } from '../lib/netlify-function-types.mts';
 import type { NetlifyBlobStore } from '../lib/scheduled-monitor-netlify-store.mts';
 import type { ManagementFunctionOptions } from '../netlify/functions/scheduled-monitor-management.mts';
+import type { HostedWatchlistReviewBasis } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
 
 process.env.SITE_PASSWORD = process.env.SITE_PASSWORD || 'scheduled-management-test-password';
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'scheduled-management-test-session-secret';
@@ -424,11 +426,76 @@ test('creates, reads, pauses, resumes, replaces, and deletes through one encrypt
   assert.equal(current.capacity.projectedLookupsPerWeek, 7);
 
   const removed = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify({
-    action: 'delete', id,
+    action: 'delete', id, expectedContent: scheduledWatchlistContentPrecondition(current.state.watchlists[0]),
   })), options);
   assert.equal(removed.statusCode, 200);
   assert.deepEqual(JSON.parse(removed.body || '').state.watchlists, []);
   assert.ok(names.every((name) => name === SCHEDULED_MONITOR_STORE_NAME));
+});
+
+test('a deletion needs the content that was confirmed, even when another write lands first', async () => {
+  const store = new FakeBlobStore();
+  let sequence = 0;
+  let beforeWrite: (() => Promise<unknown>) | null = null;
+  const options: ManagementFunctionOptions = {
+    env: readyEnv(),
+    now: () => Date.parse(NOW),
+    randomUUID: () => `generated-${String(++sequence).padStart(8, '0')}`,
+    blobStoreFactory: () => ({
+      getWithMetadata: store.getWithMetadata.bind(store),
+      async set(...args) {
+        const first = beforeWrite;
+        beforeWrite = null;
+        if (first) await first();
+        return store.set(...args);
+      },
+    }),
+  };
+  const send = async (command: Record<string, unknown>, headers = authenticatedHeaders()) => {
+    const response = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify(command), headers), options);
+    return { status: response.statusCode, body: JSON.parse(response.body || '') };
+  };
+  const lists = async (): Promise<HostedWatchlistReviewBasis[]> => (
+    JSON.parse((await runScheduledMonitorManagementFunction(event(), options)).body || '').state.watchlists
+  );
+  const contentOf = async (id: string) => scheduledWatchlistContentPrecondition(requiredValue((await lists()).find(item => item.id === id)));
+  const id: string = (await send({ action: 'create', name: 'Priority domains', entry: fixtureEntry(), intervalHours: 24 })).body.id;
+  const other: string = (await send({ action: 'create', name: 'Unrelated', entry: fixtureEntry(['beta.invalid']), intervalHours: 24 })).body.id;
+  const earlier = await contentOf(id);
+  // An update that names no reviewed content is still accepted.
+  assert.equal((await send({ action: 'update', id, enabled: false })).body.action, 'updated');
+
+  const writes = store.writes, stored = store.entry?.data;
+  const unguarded = await send({ action: 'delete', id });
+  assert.deepEqual([unguarded.status, unguarded.body.errorCode], [409, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED]);
+  assert.match(unguarded.body.error, /nothing was deleted.*refresh.*confirm/iu);
+  const stale = await send({ action: 'delete', id, expectedContent: earlier });
+  assert.deepEqual([stale.status, stale.body.errorCode], [409, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED]);
+  for (const expectedContent of ['', null, 1, {}, 'revision:2', `${earlier}0`]) {
+    const malformed = await send({ action: 'delete', id, expectedContent });
+    assert.deepEqual([malformed.status, malformed.body.errorCode], [400, MANAGEMENT_ERROR_CODES.INVALID_REQUEST]);
+  }
+  // The earlier refusals still come first.
+  assert.equal((await send({ action: 'delete', id }, {})).status, 401);
+  assert.equal((await send({ action: 'delete', id: 'short' })).status, 400);
+  assert.equal((await send({ action: 'delete', id, extra: true })).status, 400);
+  assert.equal((await send({ action: 'delete', id: 'watchlist-missing1' })).status, 404);
+  assert.equal(store.writes, writes);
+  assert.equal(store.entry?.data, stored);
+
+  // The confirmed copy changes between the read and the write, so the retried deletion is refused.
+  const confirmed = await contentOf(id);
+  beforeWrite = () => send({ action: 'update', id, enabled: true });
+  const overtaken = await send({ action: 'delete', id, expectedContent: confirmed });
+  assert.deepEqual([overtaken.status, overtaken.body.errorCode], [409, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED]);
+  assert.deepEqual((await lists()).map(item => [item.id, item.enabled]), [[id, true], [other, true]]);
+
+  // A write to another list only causes the retry. The confirmed copy alone is deleted.
+  const current = await contentOf(id);
+  beforeWrite = () => send({ action: 'update', id: other, enabled: false });
+  const removed = await send({ action: 'delete', id, expectedContent: current });
+  assert.deepEqual([removed.status, removed.body.action], [200, 'deleted']);
+  assert.deepEqual((await lists()).map(item => [item.id, item.enabled]), [[other, false]]);
 });
 
 test('surfaces count-only recovery before and during the write that cleans encrypted state', async () => {

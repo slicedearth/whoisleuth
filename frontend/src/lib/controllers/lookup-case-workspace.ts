@@ -5,6 +5,7 @@ import type { LookupCaseActionResult, LookupCaseController, LookupConclusionEvid
 import type { CheckpointFact } from '../analysis/case-evidence-checkpoint.ts';
 import { latestCaseEvidence } from '../../../../packages/cases/case-evidence-model.mts';
 import { compareLookupRecheck } from '../analysis/lookup-recheck-comparison.ts';
+import type { CaseOpenSelection } from '../../../../packages/cases/case-selection.mts';
 import type { LookupOperation } from './lookup-request-controller.ts';
 import { parseLookupCollectionReceipt } from '../../../../packages/evidence/lookup-collection-receipt.mts';
 
@@ -12,6 +13,8 @@ type LookupCaseState = Readonly<{
   record: CaseRecord | null;
   candidates: readonly CaseRecord[];
   sourceState: 'loading' | 'ready' | 'unavailable';
+  /** Why a Case has to be chosen before anything is saved, or empty. */
+  selectionNotice: string;
   note: string;
   status: string;
   disposition: string;
@@ -25,6 +28,7 @@ function emptyCaseState(): LookupCaseState {
     record: null,
     candidates: [],
     sourceState: 'loading',
+    selectionNotice: '',
     note: '',
     status: '',
     disposition: DEFAULT_DISPOSITION,
@@ -102,7 +106,7 @@ export class LookupCaseWorkspace {
     this.#update({ disposition: record?.disposition ?? DEFAULT_DISPOSITION, reviewReason: record?.reviewReasonCode ?? '' });
   }
 
-  async refresh(selectedId = ''): Promise<void> {
+  async refresh(selectedId: string | null = null): Promise<void> {
     if (this.#disposed || this.#state.busy) return;
     const context = this.#options.context();
     const read = ++this.#readGeneration;
@@ -117,6 +121,7 @@ export class LookupCaseWorkspace {
       candidates: next.records,
       status: next.status,
       sourceState: next.sourceState,
+      selectionNotice: next.record || next.sourceState !== 'ready' ? '' : next.status,
       disposition: next.record?.disposition ?? DEFAULT_DISPOSITION,
       reviewReason: next.record?.reviewReasonCode ?? '',
     });
@@ -129,6 +134,7 @@ export class LookupCaseWorkspace {
     this.invalidate();
     this.#update({
       record,
+      selectionNotice: '',
       note: '',
       status: '',
       comparison: null,
@@ -160,11 +166,12 @@ export class LookupCaseWorkspace {
       this.#update({
         ...(next.record ? {
           record: next.record,
+          selectionNotice: '',
           candidates: [
             ...this.#state.candidates.filter(record => record.id !== next.record!.id),
             next.record,
           ],
-        } : {}),
+        } : next.candidates && !recordId ? { candidates: next.candidates, selectionNotice: next.status } : {}),
         status: next.status,
         sourceState: next.sourceState ?? (next.record ? 'ready' : this.#state.sourceState),
       });
@@ -174,6 +181,17 @@ export class LookupCaseWorkspace {
     } finally {
       if (generation === this.#actionGeneration) this.#update({ busy: false });
     }
+  }
+
+  /** Save to the Case on screen. Without one, only a new Case can be created, and only when no choice is outstanding. */
+  open(
+    action: (selection: CaseOpenSelection) => Promise<LookupCaseActionResult>,
+    afterPublish?: (next: LookupCaseActionResult) => void,
+  ): Promise<LocalMutationOutcome> {
+    const { record, selectionNotice } = this.#state;
+    return this.perform(async () => !record && selectionNotice
+      ? { record: null, status: selectionNotice, mutationOutcome: 'rejected' }
+      : action(record ? { caseId: record.id } : { onlyIfNone: true }), afterPublish);
   }
 }
 
@@ -202,8 +220,7 @@ export function lookupCaseActions(
     setReviewReason: (value: string) => workspace.setReviewReason(value),
     async open() {
       const { domain, evidence, depth } = observation();
-      const selection = workspace.state.record ? { caseId: workspace.state.record.id } : {};
-      await workspace.perform(() => controller.open(domain, evidence, depth, selection),
+      await workspace.open(selection => controller.open(domain, evidence, depth, selection),
         next => workspace.synchroniseDecision(next.record));
     },
     createIncident(title: string) {
@@ -230,7 +247,7 @@ export function lookupCaseActions(
     recordInvestigationContext(objective: string, retainExactUrl: boolean) {
       const { record } = workspace.state;
       const { incidentUrl } = observation();
-      return workspace.perform(() => controller.recordInvestigationContext(record, { objective, incidentUrl, retainExactUrl }));
+      return workspace.perform(() => controller.recordInvestigationContext(record, { objective, incidentUrl: incidentUrl || null, retainExactUrl }));
     },
     async recordRecheckOutcome(input: LookupRecheckOutcomeInput): Promise<LocalMutationOutcome> {
       const { record, comparison } = workspace.state;

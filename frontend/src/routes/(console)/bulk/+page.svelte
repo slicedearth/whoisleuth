@@ -1263,7 +1263,7 @@
     context: async () => {
       await ensurePrimaryResultContext();
       return casesSourceState === 'ready' && casesApi
-        ? { api: casesApi, selected: new Map(caseByDomain) }
+        ? { api: casesApi }
         : null;
     },
     publish: (records) => {
@@ -1279,9 +1279,9 @@
   const monitorActions = new BulkMonitorActions({ previewSnapshot: previewWatchlistUpdate, saveSnapshot: saveReviewedWatchlistUpdate, saveSingle: saveSingleDomainWatchlist }, state => {
     monitorReview = state.review; monitorBusy = state.busy;
   });
-  const trackCase = (row: ScanResult) => caseActions.open(row);
+  const trackCase = (row: ScanResult) => caseActions.open(row, caseByDomain.get(row.domain));
   const setRowDisposition = (row: ScanResult, value: string) =>
-    caseActions.setDisposition(row, value);
+    caseActions.setDisposition(row, caseByDomain.get(row.domain), value);
 
   function provenance(domain: string): Candidate | undefined {
     return provenanceByDomain.get(domain.toLowerCase());
@@ -1827,9 +1827,9 @@
     downloadText(exported.content, exported.filename, 'application/json');
     bulkReviewStatus = 'Exported the filtered mail-exposure review with an integrity digest.';
   }
-  const createCasesSelected = () => caseActions.createSelected(selectedRows);
+  const createCasesSelected = () => caseActions.createSelected(selectedRows, caseByDomain);
   const setSelectedDisposition = (value: string) =>
-    caseActions.setSelectedDisposition(selectedRows, value);
+    caseActions.setSelectedDisposition(selectedRows, caseByDomain, value);
   function downloadText(content: string, filename: string, mimeType: string) {
     downloadLocalFile(new Blob([content], { type: mimeType }), filename);
   }
