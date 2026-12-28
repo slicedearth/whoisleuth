@@ -2,6 +2,8 @@ import type { TestEvent } from 'node:test/reporters';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** Events that a test produces. Diagnostics, coverage and captured output may still follow the final summary of a run. */
+const TEST_ACTIVITY = new Set(['test:start', 'test:complete', 'test:pass', 'test:fail', 'test:summary']);
 const DEFAULT_LIMIT = 20;
 const MAX_REPORTED_NAME_LENGTH = 180;
 const UNKNOWN_FILE = '(unknown file)';
@@ -147,10 +149,12 @@ function countLabel(value: number, singular: string): string {
   return `${value} ${singular}${value === 1 ? '' : 's'}`;
 }
 
+/** `unaccepted` says why a run cannot be used as timing data. Its measurements are still shown, without the machine data. */
 export function createTestDurationReport(
   records: readonly TestDurationRecord[],
   limit = DEFAULT_LIMIT,
   runTotals?: TestRunTotals,
+  unaccepted?: string,
 ): string {
   const safeLimit = Number.isSafeInteger(limit) && limit > 0
     ? Math.min(limit, 100)
@@ -199,8 +203,8 @@ export function createTestDurationReport(
   const lines = [
     'Test duration profile',
     `Measured ${countLabel(ordered.length, 'test')} across ${countLabel(byFile.size, 'file')}; ${failures} failed.`,
-    `Accepted totals: ${totals.passed} passed, ${totals.failed} failed, ${totals.cancelled} cancelled, ${totals.skipped} skipped, ${totals.todo} todo.`,
-    `Unit lane duration: ${duration(totals.durationMs)}.`,
+    `${unaccepted ? 'Observed' : 'Accepted'} totals: ${totals.passed} passed, ${totals.failed} failed, ${totals.cancelled} cancelled, ${totals.skipped} skipped, ${totals.todo} todo.`,
+    unaccepted && !runTotals ? 'Unit lane duration: unavailable.' : `Unit lane duration: ${duration(totals.durationMs)}.`,
     '',
     `Slowest files (top ${Math.min(safeLimit, files.length)}):`,
     ...files.map(([file, summary], index) => (
@@ -214,9 +218,7 @@ export function createTestDurationReport(
       + (record.failed ? ' [failed]' : '')
     )),
     '',
-    TEST_DURATION_DATA_BEGIN,
-    JSON.stringify(data),
-    TEST_DURATION_DATA_END,
+    ...(unaccepted ? [`No timing data was retained: ${unaccepted}`] : [TEST_DURATION_DATA_BEGIN, JSON.stringify(data), TEST_DURATION_DATA_END]),
   ];
   return `${lines.join('\n')}\n`;
 }
@@ -226,13 +228,23 @@ export default async function* testDurationReporter(
 ): AsyncGenerator<string> {
   const records: TestDurationRecord[] = [];
   let runTotals: TestRunTotals | undefined;
+  let summaries = 0;
+  let successful = true;
+  let continued = false;
   for await (const event of source) {
+    // Each file has a summary of its own. Only the one without a file speaks for the whole run, and it comes last.
+    if (summaries > 0 && TEST_ACTIVITY.has(event.type)) continued = true;
+    if (event.type === 'test:summary') successful &&= event.data.success === true;
     if (event.type === 'test:summary' && event.data.file === undefined) {
-      const counts = event.data.counts;
-      const failed = Math.max(0, counts.tests - counts.passed - counts.cancelled - counts.skipped - counts.todo);
+      // The runner also counts failures itself, which its published types leave out.
+      const counts: typeof event.data.counts & { failed?: number } = event.data.counts;
+      const unexplained = counts.tests - counts.passed - counts.cancelled - counts.skipped - counts.todo;
+      const failed = counts.failed ?? unexplained;
+      summaries += 1;
+      successful &&= failed === 0 && unexplained === 0;
       runTotals = Object.freeze({
         passed: counts.passed,
-        failed,
+        failed: Math.max(0, failed, unexplained),
         cancelled: counts.cancelled,
         skipped: counts.skipped,
         todo: counts.todo,
@@ -249,5 +261,9 @@ export default async function* testDurationReporter(
       failed: event.type === 'test:fail',
     }));
   }
-  yield createTestDurationReport(records, DEFAULT_LIMIT, runTotals);
+  const unaccepted = summaries === 0 ? 'the run ended without its final summary.'
+    : summaries > 1 ? 'the run reported more than one final summary.'
+    : continued ? 'the run went on after its final summary.'
+    : !successful ? 'the run did not finish successfully.' : undefined;
+  yield createTestDurationReport(records, DEFAULT_LIMIT, runTotals, unaccepted);
 }

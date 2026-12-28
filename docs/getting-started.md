@@ -427,7 +427,11 @@ A message that work has started is never counted as a result. If a result stays
 outside the window, the report counts it
 as off screen and uses its first draw time instead. The end of the rendering
 step stands in for the moment the screen changes, which a page cannot observe.
-The first visit is listed apart from the others. The times
+The first visit is listed apart from the others, and never fills in for them: an
+action without a later visit has no time in the other columns. If a run stops
+early, an action could not be measured or the page reported an error, the report
+says that it is incomplete, with the visits that finished, the times that are
+missing and the number of page errors. It never keeps the text of an error. The times
 describe one computer at one moment, so compare two builds on the same computer.
 They are not a test.
 

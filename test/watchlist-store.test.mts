@@ -22,6 +22,7 @@ import {
   applyReviewedHostedWatchlistRestore,
 } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import { mergeHostedWatchlist, resolveWatchlistMutationTarget } from '../frontend/src/lib/watchlists.ts';
+import { sameData } from '../frontend/src/lib/same-data.ts';
 import { registrationFieldSource } from '../packages/evidence/registration-nameservers.mts';
 import { appendWatchlistScan, watchlistActiveDomains, MAX_WATCHLIST_DOMAINS } from '../packages/workspace/watchlist-history.mts';
 import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
@@ -100,6 +101,41 @@ test('a member is ordered by its own check, so another member checked at the sam
   }
   const only = (row: Row) => serializeWatchlistStore(saveRows(initial, [{ ...row, observedAt: T1 }]).watchlists);
   assert.notEqual(only(MEMBER_A), only(MEMBER_B));
+});
+
+test('a saved list is the same data after a reload, and any change to its history is a difference', () => {
+  const first = saveRows({}, [{ ...MEMBER_A, observedAt: NOW }, { ...MEMBER_B, observedAt: NOW }]).watchlists;
+  const saved = saveRows(first, [{ ...MEMBER_A, registrarName: 'Second', observedAt: T1 }]).watchlists;
+  const entryOf = (current: Store) => current.Review!;
+  assert.notEqual(entryOf(reload(saved)), entryOf(saved));
+  assert.equal(sameData(entryOf(reload(saved)), entryOf(saved)), true);
+  assert.equal(sameData(entryOf(first), entryOf(saved)), false);
+  assert.equal(sameData(entryOf(first).history, entryOf(saved).history), false);
+  // A later check that finds no change still moves the row that it read.
+  const checked = saveRows(saved, [{ ...MEMBER_A, registrarName: 'Second', observedAt: T2 }]).watchlists;
+  assert.equal(sameData(entryOf(checked).results, entryOf(saved).results), false);
+  const nested = structuredClone(entryOf(saved).history);
+  assert.equal(sameData(nested, entryOf(saved).history), true);
+  nested.at(-1)!.changes[0]!.after = 'Third';
+  assert.equal(sameData(nested, entryOf(saved).history), false);
+  assert.equal(sameData(entryOf(saved).history.slice(1), entryOf(saved).history), false);
+});
+
+test('plain data keeps its types, order and missing values apart', () => {
+  type Pairs = readonly (readonly [left: unknown, right: unknown])[];
+  const same: Pairs = [
+    [{ a: 1, b: { c: [1, 2] } }, { a: 1, b: { c: [1, 2] } }], [[], []], [null, null], [undefined, undefined], [Number.NaN, Number.NaN], ['', ''],
+  ];
+  for (const [left, right] of same) assert.equal(sameData(left, right), true, JSON.stringify(left));
+  const different: Pairs = [
+    [{ a: 1, b: 2 }, { b: 2, a: 1 }], [[1, 2], [2, 1]], [[1], [1, undefined]], [{ a: 1 }, { a: 1, b: undefined }],
+    [{ a: null }, { a: undefined }], [{ a: undefined }, { b: undefined }], [{ a: null }, { a: Number.NaN }], [[null], [undefined]], [{ a: null }, { a: () => null }],
+    [[], {}], [['x'], { 0: 'x' }], [null, {}], [{}, null], [0, -0], [1, '1'], [0, false], ['', null], [{ a: { b: 1 } }, { a: { b: 2 } }],
+  ];
+  for (const [left, right] of different) {
+    assert.equal(sameData(left, right), false, `${JSON.stringify(left)} and ${JSON.stringify(right)}`);
+    assert.equal(sameData(right, left), false, `${JSON.stringify(right)} and ${JSON.stringify(left)}`);
+  }
 });
 
 test('mixed member times are kept apart, and repeating them adds nothing after a later check', () => {

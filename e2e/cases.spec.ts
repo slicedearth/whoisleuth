@@ -1082,22 +1082,74 @@ test('timeline family coverage preserves source clocks, same-time records and un
 test('the timeline renders every supported Case snapshot after storage admission', async ({ page }) => {
   await page.goto('/monitor?view=timeline');
   const start = Date.parse('2026-07-22T00:00:00.000Z');
-  const history = Array.from({ length: 25 }, (_, index) => snapshot({
+  const historyOf = (length: number) => Array.from({ length }, (_, index) => snapshot({
     registrar: `Fixture registrar ${index}`,
     capturedAt: new Date(start + index * 60_000).toISOString(),
   }));
+  const newestFirst = (history: ReturnType<typeof historyOf>) => history.map(item => item.capturedAt).reverse();
+  const history = historyOf(25);
   await migrateLegacyBrowserData(page, {
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord({ evidenceHistory: history })] },
   });
   const stored = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   expect(stored.records[0]?.value.evidenceHistory).toHaveLength(25);
   const timeline = page.getByRole('region', { name: 'Investigation timeline' });
-  await expect(timeline.locator('.timeline-list article')).toHaveCount(25);
-  await expect(timeline.locator('.partial')).toHaveCount(0);
-  const observed = await timeline.locator('article dl div', { has: page.getByText('Observed', { exact: true }) }).locator('time').evaluateAll((elements) => elements.map((element) => element.getAttribute('datetime')));
-  expect(new Set(observed)).toEqual(new Set(history.map((item) => item.capturedAt)));
+  const list = timeline.locator('.timeline-list');
+  const pages = page.getByRole('navigation', { name: 'Investigation timeline pages', exact: true });
+  const turn = (direction: 'Previous' | 'Next') => pages.getByRole('button', { name: direction, exact: true });
+  /** Reads the page on screen and every further one that the pager offers. The page size is whatever the first page holds. */
+  const readPages = async (direction: 'Previous' | 'Next') => {
+    const read: { start: number; observed: (string | null)[] }[] = [];
+    for (;;) {
+      await expect(timeline.locator('.partial')).toHaveCount(0);
+      await expectNoHorizontalOverflow(page);
+      const shown = await list.evaluate((element: HTMLOListElement) => ({
+        start: element.start,
+        observed: [...element.querySelectorAll('article')].map(article => [...article.querySelectorAll('dl div')]
+          .find(part => part.querySelector('dt')?.textContent === 'Observed')?.querySelector('time')?.getAttribute('datetime') ?? null),
+      }));
+      read.push(shown);
+      if (!await pages.count() || !await turn(direction).isEnabled()) return read;
+      expect(read.length, 'the pager must come to an end').toBeLessThan(history.length);
+      await turn(direction).click();
+      await expect(list).not.toHaveJSProperty('start', shown.start);
+    }
+  };
+  /** Each page continues where the one before it stopped, and together they hold every snapshot once, newest first. */
+  const expectComplete = (read: Awaited<ReturnType<typeof readPages>>, expected: ReturnType<typeof historyOf>) => {
+    expect(read.flatMap(item => item.observed)).toEqual(newestFirst(expected));
+    let position = 1;
+    for (const item of read) {
+      expect(item.start).toBe(position);
+      position += item.observed.length;
+    }
+  };
+
+  await expect(list.locator('article')).not.toHaveCount(0);
+  await expect(turn('Previous')).toBeDisabled();
+  const forward = await readPages('Next');
+  expect(forward.length).toBeGreaterThan(1);
+  expectComplete(forward, history);
+  await expect(turn('Next')).toBeDisabled();
   await page.setViewportSize({ width: 320, height: 700 });
-  await expectNoHorizontalOverflow(page);
+  const backward = await readPages('Previous');
+  expect(backward.reverse()).toEqual(forward);
+  await expect(turn('Previous')).toBeDisabled();
+
+  // A full page needs no second one, and one more snapshot must not be lost behind it.
+  const pageSize = forward[0]!.observed.length;
+  const boundary = [{ id: 'full-page', length: pageSize }, { id: 'one-more', length: pageSize + 1 }];
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: boundary.map(({ id, length }) =>
+      caseRecord({ id, domain: `${id}.invalid`, evidenceHistory: historyOf(length) })) },
+  });
+  for (const { id, length } of boundary) {
+    await timeline.getByRole('combobox', { name: 'Case', exact: true }).selectOption(id);
+    await expect(timeline.locator('.result-count')).toContainText(String(length));
+    const read = await readPages('Next');
+    expect(read.map(item => item.observed.length)).toEqual(length > pageSize ? [pageSize, 1] : [pageSize]);
+    expectComplete(read, historyOf(length));
+  }
 });
 
 test('saved website profiles form searchable cross-domain pivots without another request', async ({ page }, testInfo) => {

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Browser, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import type { WatchlistComparableRecord } from '../packages/workspace/watchlist-history.mts';
 import {
@@ -30,7 +30,7 @@ const LIST_NAME = 'Busy';
 const WIDTH = 1280, HEIGHT = 1200, MIN_HEIGHT = 600, MAX_HEIGHT = 2_160;
 /** Waiting domains on one page of a list. */
 const WAITING_PAGE = 25;
-const ACTION_TIMEOUT_MS = 30_000;
+const ACTION_TIMEOUT_MS = 30_000, CLOSE_TIMEOUT_MS = 10_000;
 export const MONITOR_BENCHMARK_TARGET_MS = 100;
 export const MAX_MONITOR_BENCHMARK_SAMPLES = 200;
 export const MONITOR_BENCHMARK_BROWSERS = Object.freeze(['chromium', 'firefox', 'webkit'] as const);
@@ -59,8 +59,16 @@ type Measured = Readonly<{
 export type MonitorBenchmarkSample = Measured & Readonly<{ action: string; cold: boolean }>;
 type Spread = Readonly<{ p50: number; p95: number; max: number }>;
 export type MonitorBenchmarkSummary = Readonly<{
-  action: string; samples: number; acknowledged: Spread | null; result: Spread; overTarget: number; offScreen: number;
-  saved: Spread | null; settled: Spread; gap: Spread; cold: number | null;
+  action: string; samples: number; acknowledged: Spread | null; result: Spread | null; overTarget: number | null; offScreen: number | null;
+  saved: Spread | null; settled: Spread | null; gap: Spread | null; cold: number | null;
+}>;
+/**
+ * What a run measured, whether or not it came to its end. `missing` names the actions that this build has no control for.
+ * `pageErrors` is only a count, because the text of an error can hold what the page was showing. For the same reason, `stopped` only
+ * names the place where a run ended early.
+ */
+export type MonitorBenchmarkObservations = Readonly<{
+  samples: readonly MonitorBenchmarkSample[]; completedVisits: number; missing: readonly string[]; pageErrors: number; stopped: string | null;
 }>;
 
 /** Every visit reviews one domain, and still needs a second page of waiting ones with a domain that follows the reviewed one. */
@@ -114,17 +122,28 @@ export function nearestRank(values: readonly number[], percentile: number): numb
 const spread = (values: readonly number[]): Spread | null =>
   values.length ? { p50: nearestRank(values, 0.5), p95: nearestRank(values, 0.95), max: Math.max(...values) } : null;
 
-/** Warm samples only. The first visit has cold code and caches, so its time is listed by itself. */
+/** Warm samples only. The first visit has cold code and caches, so its time is listed by itself and never stands in for a warm one. */
 export function summarizeMonitorBenchmark(samples: readonly MonitorBenchmarkSample[]): MonitorBenchmarkSummary[] {
   return [...new Set(samples.map(sample => sample.action))].map(action => {
-    const all = samples.filter(sample => sample.action === action), warm = all.filter(sample => !sample.cold), used = warm.length ? warm : all;
-    const recorded = (part: 'acknowledged' | 'saved') => used.flatMap(sample => sample[part] === null ? [] : [sample[part]]);
+    const all = samples.filter(sample => sample.action === action), warm = all.filter(sample => !sample.cold);
+    const recorded = (part: 'acknowledged' | 'saved') => warm.flatMap(sample => sample[part] === null ? [] : [sample[part]]);
     return {
-      action, samples: used.length, acknowledged: spread(recorded('acknowledged')), result: spread(used.map(sample => sample.result))!,
-      overTarget: used.filter(sample => sample.result > MONITOR_BENCHMARK_TARGET_MS).length, offScreen: used.filter(sample => sample.offScreen).length,
-      saved: spread(recorded('saved')), settled: spread(used.map(sample => sample.settled))!, gap: spread(used.map(sample => sample.longestGap))!, cold: all.find(sample => sample.cold)?.result ?? null,
+      action, samples: warm.length, acknowledged: spread(recorded('acknowledged')), result: spread(warm.map(sample => sample.result)),
+      overTarget: warm.length ? warm.filter(sample => sample.result > MONITOR_BENCHMARK_TARGET_MS).length : null,
+      offScreen: warm.length ? warm.filter(sample => sample.offScreen).length : null,
+      saved: spread(recorded('saved')), settled: spread(warm.map(sample => sample.settled)), gap: spread(warm.map(sample => sample.longestGap)), cold: all.find(sample => sample.cold)?.result ?? null,
     };
   });
+}
+
+/** Whether every visit was finished without a page error, and how many counted times each action lacks. One uncounted visit comes before the counted ones. */
+function completion(requestedSamples: number, { samples, completedVisits, missing, pageErrors, stopped }: MonitorBenchmarkObservations) {
+  const lacking = new Map([...missing, ...samples.map(sample => sample.action)].map(action => [action, requestedSamples]));
+  for (const { action, cold } of samples) if (!cold) lacking.set(action, lacking.get(action)! - 1);
+  const missingSamples = [...lacking].filter(([, count]) => count > 0).map(([action, count]) => ({ action, count }));
+  const requestedVisits = requestedSamples + 1;
+  const complete = completedVisits === requestedVisits && !missing.length && !missingSamples.length && pageErrors === 0 && !stopped;
+  return { complete, requestedSamples, requestedVisits, completedVisits, missingSamples, pageErrors, stopped };
 }
 
 /** Every domain changes three mail values at every check, so a small saved list opens into many records. */
@@ -144,13 +163,19 @@ export function monitorBenchmarkWatchlists(domains: number, checks: number): Wat
 /** Content that must be drawn. `not` is the text that the same place had before the input. */
 type Shown = Readonly<{ selector: string; text?: string; not?: string }>;
 type Watched = Readonly<{ acknowledged?: Shown; result: Shown; saved?: Shown }>;
-type BenchmarkWindow = typeof globalThis & { monitorBenchmark: (watched: Watched, typed: boolean) => Promise<Measured> };
+type BenchmarkWindow = typeof globalThis & {
+  monitorBenchmark: (watched: Watched, typed: boolean) => Promise<Measured>;
+  monitorBenchmarkContent: (element: Element) => string;
+};
 
 /** Runs in the page. It reads the page once a frame and adds nothing to it. */
-function installMeasurement(): void {
+export function installMeasurement(): void {
   const QUIET_MS = 250;
+  /** The only reading of a place, both for its text before the input and for every later look at it. */
+  const contentOf = (element: Element) => element.textContent?.trim() ?? '';
+  (globalThis as BenchmarkWindow).monitorBenchmarkContent = contentOf;
   const matching = ({ selector, text, not }: Shown) => [...document.querySelectorAll(selector)].filter(element => {
-    const content = element.textContent?.trim() ?? '';
+    const content = contentOf(element);
     return content !== '' && (text === undefined || content.includes(text)) && content !== not;
   });
   /** Whether the content is drawn, and whether that is inside the window. */
@@ -171,13 +196,18 @@ function installMeasurement(): void {
     addEventListener(typed ? 'keydown' : 'click', event => {
       // The page has not handled the click yet. Whatever matches now would not be a result of it, on screen or not.
       const early = wanted.find(([, value]) => matching(value).length > 0);
-      if (early || !event.isTrusted) { reject(new Error(early ? `The ${early[0]} content was there before the input: ${JSON.stringify(early[1])}` : 'The input was not a real one.')); return; }
+      if (early || !event.isTrusted) {
+        done = true;
+        reject(new Error(early ? `The ${early[0]} content was there before the input.` : 'The input was not a real one.'));
+        return;
+      }
       input = event.timeStamp;
       last = Math.max(last, input);
       busyUntil = performance.now();
     }, { capture: true, once: true });
     const complete = () => wanted.every(([name]) => name === 'acknowledged' || seen.has(name));
     const beat = () => {
+      if (done) return;
       const now = performance.now();
       if (input !== null) {
         longestGap = Math.max(longestGap, now - last);
@@ -217,19 +247,47 @@ function installMeasurement(): void {
 
 const PASSPHRASE = 'local synthetic benchmark only';
 
-async function measure(page: Page, watched: Watched, act: () => Promise<void>, typed = false): Promise<Measured> {
-  const result = page.evaluate(([value, key]) => (globalThis as BenchmarkWindow).monitorBenchmark(value, key), [watched, typed] as const);
-  await act();
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`Not shown in ${ACTION_TIMEOUT_MS} ms: ${JSON.stringify(watched)}`)), ACTION_TIMEOUT_MS); });
-  try { return await Promise.race([result, late]); } finally { clearTimeout(timer); }
+const firstLine = (error: unknown) => (error instanceof Error ? error.message : 'The Monitor measurement failed.').split('\n', 1)[0]!;
+
+/** An action that was not measured. The rest of its cause can quote the page, so only the first line is kept. */
+class UnmeasuredAction extends Error {
+  readonly action: string;
+  constructor(action: string, cause: unknown) {
+    super(`${action}: ${firstLine(cause)}`);
+    this.action = action;
+  }
 }
+
+/**
+ * Measure one action. The page can refuse the input while the action is still at work, and the action can fail while the page still
+ * waits for it. Both are therefore followed from the start, and the first failure ends the measurement. Each has the usual time.
+ */
+export async function measure(page: Pick<Page, 'evaluate'>, action: string, watched: Watched, act: () => Promise<void>, typed = false): Promise<readonly [string, Measured]> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The result was not shown in time.')), 2 * ACTION_TIMEOUT_MS); });
+  try {
+    const result = page.evaluate(([value, key]) => (globalThis as BenchmarkWindow).monitorBenchmark(value, key), [watched, typed] as const);
+    const [measured] = await Promise.race([Promise.all([result, Promise.resolve().then(act)]), late]);
+    return [action, measured];
+  } catch (error) {
+    throw new UnmeasuredAction(action, error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The text of one place before an input, read exactly as the measurement reads it afterwards. More than one such place is an error. */
+export const contentBefore = (page: Pick<Page, 'locator'>, selector: string): Promise<string> =>
+  page.locator(selector).evaluate(element => (globalThis as BenchmarkWindow).monitorBenchmarkContent(element));
 
 const consoleLink = (page: Page, name: string) => page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name, exact: true });
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) });
 /** The first useful row: a saved list with the number of domains that are waiting. */
 const LISTS: Shown = { selector: '.list.card', text: 'to review' };
-const FIRST_ROW = '.waiting-row:first-child h4';
+const FIRST_ROW = '.waiting-rows > .waiting-row:first-child > header > h4';
+/** The latest check, and the domain of the first change that it shows. A change also holds a closed menu with text of its own. */
+const LATEST_CHECK = '.history > .events > article:first-child', FIRST_CHANGE = `${LATEST_CHECK} > details > ul > li:first-child > strong`;
+const DOMAIN_MATCHES = '#watchlist-history-matches', REVIEW_STATUS = '.outstanding > .feedback > [role="status"]';
 
 async function prepareWorkspace(page: Page, options: MonitorBenchmarkOptions, lists: WatchlistCollection): Promise<void> {
   if (options.storage === 'encrypted') {
@@ -256,64 +314,65 @@ async function prepareWorkspace(page: Page, options: MonitorBenchmarkOptions, li
 }
 
 /** One whole visit: a new document, one list, its changes and history, a review, the inbox and back. Null means that this build has no such control. */
-async function* visit(page: Page, options: MonitorBenchmarkOptions, reviewed: number): AsyncGenerator<readonly [string, Measured | null]> {
+async function* visit(page: Page, options: MonitorBenchmarkOptions, reviewed: number): AsyncGenerator<Taken> {
   if (options.storage === 'encrypted') {
     await page.goto('/monitor?view=watchlists');
     await page.getByLabel('Workspace passphrase', { exact: true }).fill(PASSPHRASE);
-    yield ['Reopen the encrypted workspace', await measure(page,
-      { acknowledged: { selector: '.workspace-unlock button', text: 'Unlocking' }, result: LISTS }, () => button(page, 'Unlock workspace').click())];
+    yield await measure(page, 'Reopen the encrypted workspace',
+      { acknowledged: { selector: '.workspace-unlock button', text: 'Unlocking' }, result: LISTS }, () => button(page, 'Unlock workspace').click());
   } else {
     await page.goto('/dashboard');
     await page.waitForLoadState('networkidle');
-    yield ['Open the lists', await measure(page, { acknowledged: { selector: 'h1', text: 'Monitoring' }, result: LISTS }, () => consoleLink(page, 'Monitoring').click())];
+    yield await measure(page, 'Open the lists', { acknowledged: { selector: 'h1', text: 'Monitoring' }, result: LISTS }, () => consoleLink(page, 'Monitoring').click());
   }
   // The reviews of the earlier visits were read back from storage by this new document.
   const list = page.getByRole('list', { name: 'Saved watchlists', exact: true }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: LIST_NAME, exact: true }) });
   const waitingDomains = (await list.getByText(/ to review$/u).textContent())?.replace(/\D/gu, '');
   if (Number(waitingDomains) !== MONITOR_BENCHMARK_SIZES[options.size].domains - reviewed) throw new Error(`Expected ${reviewed} saved reviews, but ${waitingDomains} domains are waiting.`);
   await list.evaluate(element => element.scrollIntoView({ block: 'start' }));
-  yield ['Select the list', await measure(page, { result: { selector: FIRST_ROW } },
-    () => list.getByRole('button', { name: 'Review changes', exact: true }).click())];
+  yield await measure(page, 'Select the list', { result: { selector: FIRST_ROW } },
+    () => list.getByRole('button', { name: 'Review changes', exact: true }).click());
 
-  const first = await page.locator(FIRST_ROW).textContent() ?? '';
+  const first = await contentBefore(page, FIRST_ROW);
   const waiting = page.getByRole('navigation', { name: 'Pages of changes awaiting review', exact: true });
-  yield ['Next page of waiting changes', await measure(page, { result: { selector: FIRST_ROW, not: first } },
-    () => waiting.getByRole('button', { name: /^Next/u }).click())];
+  yield await measure(page, 'Next page of waiting changes', { result: { selector: FIRST_ROW, not: first } },
+    () => waiting.getByRole('button', { name: /^Next/u }).click());
 
-  const check = page.locator('.history .events article').first(), toggle = check.locator('summary').first();
+  const check = page.locator(LATEST_CHECK), toggle = check.locator(':scope > details > summary');
   const expand = 'Expand the changes of a check', page2 = 'Next page of a check';
   if (await toggle.count()) {
     await toggle.scrollIntoViewIfNeeded();
-    yield [expand, await measure(page, { result: { selector: '.history .events article:first-child li:first-child' } }, () => toggle.click())];
+    yield await measure(page, expand, { result: { selector: FIRST_CHANGE } }, () => toggle.click());
   } else yield [expand, null];
   const next = check.getByRole('button', { name: /^Next/u });
   if (await next.count()) {
-    const change = await check.locator('li').first().textContent() ?? '';
-    yield [page2, await measure(page, { result: { selector: '.history .events article:first-child li:first-child', not: change } }, () => next.click())];
+    const change = await contentBefore(page, FIRST_CHANGE);
+    yield await measure(page, page2, { result: { selector: FIRST_CHANGE, not: change } }, () => next.click());
   } else yield [page2, null];
   // Only a list with more domains than its choices can show has a search.
   if (options.size === 'large') {
-    const search = page.getByLabel('Find a domain', { exact: true }), matches = '#watchlist-history-matches';
+    const search = page.getByLabel('Find a domain', { exact: true });
     // Type the prefix to place the caret. End scrolls the page on some platforms.
     await search.click();
     await search.pressSequentially('d1');
-    const before = await page.locator(matches).textContent() ?? '';
-    yield ['Type one letter in the domain search', await measure(page, { result: { selector: matches, not: before.trim() } }, () => search.press('9'), true)];
+    const before = await contentBefore(page, DOMAIN_MATCHES);
+    yield await measure(page, 'Type one letter in the domain search', { result: { selector: DOMAIN_MATCHES, not: before } }, () => search.press('9'), true);
     if (await search.inputValue() !== 'd19') throw new Error('The domain search did not append the measured character.');
     await search.fill('');
   }
-  const domain = await page.locator(FIRST_ROW).textContent() ?? '';
-  yield ['Open the history of one domain', await measure(page, { result: { selector: '#domain-history-heading', text: domain } },
-    () => button(page, `History of ${domain}`).click())];
+  const domain = await contentBefore(page, FIRST_ROW);
+  yield await measure(page, 'Open the history of one domain', { result: { selector: '#domain-history-heading', text: domain } },
+    () => button(page, `History of ${domain}`).click());
 
-  yield ['Mark one domain as reviewed', await measure(page, {
-    acknowledged: { selector: '.outstanding [role="status"]', text: 'Saving' },
+  yield await measure(page, 'Mark one domain as reviewed', {
+    acknowledged: { selector: REVIEW_STATUS, text: 'Saving' },
     result: { selector: FIRST_ROW, not: domain },
-    saved: { selector: '.outstanding [role="status"]', text: 'marked as reviewed' },
-  }, () => button(page, /^Mark as reviewed: /u).first().click())];
+    saved: { selector: REVIEW_STATUS, text: 'marked as reviewed' },
+  }, () => button(page, `Mark as reviewed: changes to ${domain}`).click());
 
-  yield ['Open the review inbox', await measure(page, { result: { selector: '.review-inbox .items > li' } }, () => consoleLink(page, 'Review inbox').click())];
-  yield ['Return to the lists', await measure(page, { result: LISTS }, () => consoleLink(page, 'Monitoring').click())];
+  // Only the item that is open has a size. The others are in the document as well, but hidden.
+  yield await measure(page, 'Open the review inbox', { result: { selector: '.review-inbox .items > li:not([hidden])' } }, () => consoleLink(page, 'Review inbox').click());
+  yield await measure(page, 'Return to the lists', { result: LISTS }, () => consoleLink(page, 'Monitoring').click());
 }
 
 const load = () => os.loadavg().map(value => value.toFixed(1)).join(' ');
@@ -322,10 +381,80 @@ const ms = (value: number | null | undefined) => typeof value === 'number' ? val
 export function formatMonitorBenchmark(rows: readonly MonitorBenchmarkSummary[]): string {
   const heading = ['Action', 'n', 'started p95', 'result p50', 'p95', 'max', `>${MONITOR_BENCHMARK_TARGET_MS}`, 'off screen', 'cold', 'saved p50', 'p95', 'max', 'settled p50', 'p95', 'gap p50', 'p95', 'max'];
   const lines = rows.map(({ action, samples, acknowledged, result, overTarget, offScreen, cold, saved, settled, gap }) => [action, String(samples), ms(acknowledged?.p95),
-    ms(result.p50), ms(result.p95), ms(result.max), String(overTarget), String(offScreen), ms(cold), ms(saved?.p50), ms(saved?.p95), ms(saved?.max),
-    ms(settled.p50), ms(settled.p95), ms(gap.p50), ms(gap.p95), ms(gap.max)]);
+    ms(result?.p50), ms(result?.p95), ms(result?.max), ms(overTarget), ms(offScreen), ms(cold), ms(saved?.p50), ms(saved?.p95), ms(saved?.max),
+    ms(settled?.p50), ms(settled?.p95), ms(gap?.p50), ms(gap?.p95), ms(gap?.max)]);
   const widths = heading.map((_, column) => Math.max(...[heading, ...lines].map(line => line[column]!.length)));
   return [heading, ...lines].map(line => line.map((cell, column) => column ? cell.padStart(widths[column]!) : cell.padEnd(widths[column]!)).join('  ')).join('\n');
+}
+
+/** The report to keep and its text. Both say when the run is incomplete, because a saved report is read without its exit code. */
+export function monitorBenchmarkReport(options: MonitorBenchmarkOptions, observed: MonitorBenchmarkObservations, environment: Readonly<{
+  version: string | undefined; domains: number; checks: number; started: string; build: string; computer: string; load: Readonly<{ before: string; after: string }>;
+}>) {
+  const { samples: requestedSamples, ...settings } = options;
+  const { samples, missing } = observed, { version, domains, checks, build, load } = environment;
+  const status = completion(requestedSamples, observed), summary = summarizeMonitorBenchmark(samples);
+  const text = [
+    `${options.browser} ${version ?? ''}, ${options.storage}, ${domains} domains, ${checks} checks, build ${build.slice(0, 12)}, load ${load.before} then ${load.after}`,
+    ...(status.complete ? [] : [`Incomplete: ${status.completedVisits} of ${status.requestedVisits} visits finished${status.pageErrors ? `, and the page reported errors (${status.pageErrors})` : ''}. Do not compare these times with those of a complete run.`]),
+    ...(status.stopped ? [`The run ended early: ${status.stopped}.`] : []),
+    ...(status.missingSamples.length ? [`Counted times missing: ${status.missingSamples.map(({ action, count }) => `${action} ${count} of ${requestedSamples}`).join(', ')}.`] : []),
+    `Milliseconds from the input to the rendering step that brings the result into view. Window ${WIDTH} by ${options.height}. ${status.pageErrors} page errors.`,
+    '"Started" only says that the work has begun. "Off screen" counts results that stayed outside the window, timed at first draw.',
+    '"Cold" is the first visit, which the other columns leave out. "Saved" is durable completion. "Settled" is when the page stopped changing. "Gap" is the longest pause.',
+    formatMonitorBenchmark(summary), ...(missing.length ? [`Not measured, because this build has no such control: ${missing.join(', ')}.`] : []), ''].join('\n');
+  return { contents: { ...settings, ...environment, ...status, node: process.version, targetMs: MONITOR_BENCHMARK_TARGET_MS, summary, missing, samples }, text };
+}
+
+/** One action of a visit with its times, or null when this build has no such control. */
+type Taken = readonly [action: string, measured: Measured | null];
+/** What a run has opened and seen. It is kept outside the work, so that nothing of it is lost when the work fails. */
+export type MonitorBenchmarkSession = { version: string | undefined; pageErrors: number; closers: (() => unknown)[] };
+
+/** Close the latest first. Closing can fail or never finish, and neither may keep the report back. */
+async function closeAll({ closers }: MonitorBenchmarkSession): Promise<void> {
+  for (const close of closers.reverse()) {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>(resolve => { timer = setTimeout(resolve, CLOSE_TIMEOUT_MS); });
+    await Promise.race([Promise.resolve().then(close).catch(() => undefined), late]);
+    clearTimeout(timer);
+  }
+}
+
+/** Take every visit, close what was opened and finish the report. Whatever ends the run, the times until then are reported as a part of it. */
+export async function recordMonitorBenchmark(options: MonitorBenchmarkOptions, build: string, report: number | null,
+  open: (session: MonitorBenchmarkSession) => Promise<(cycle: number) => AsyncIterable<Taken>>, cancelled: AbortSignal): Promise<number> {
+  const { domains, checks } = MONITOR_BENCHMARK_SIZES[options.size], started = new Date().toISOString(), loadBefore = load();
+  const session: MonitorBenchmarkSession = { version: undefined, pageErrors: 0, closers: [] };
+  const samples: MonitorBenchmarkSample[] = [], missing = new Set<string>();
+  let completedVisits = 0, stopped: string | null = null, place = 'Preparation';
+  const work = async () => {
+    const visits = await open(session);
+    place = 'Between two actions';
+    for (let cycle = 0; cycle <= options.samples; cycle++) {
+      for await (const [action, measured] of visits(cycle)) {
+        if (measured) samples.push({ action, cold: cycle === 0, ...measured });
+        else missing.add(action);
+      }
+      completedVisits++;
+    }
+  };
+  const cancellation = new Promise<never>((_, reject) => { cancelled.addEventListener('abort', () => reject(new Error('The run was cancelled.')), { once: true }); });
+  try {
+    await Promise.race([work(), cancellation]);
+  } catch (error) {
+    stopped = cancelled.aborted ? 'Cancelled' : error instanceof UnmeasuredAction ? error.action : place;
+    process.stderr.write(`${firstLine(error)}\n`);
+  }
+  // Closing a page in the middle of its work can raise errors that belong to the end of the run.
+  const observed = { samples: [...samples], completedVisits, missing: [...missing], pageErrors: session.pageErrors, stopped };
+  await closeAll(session);
+  const { contents, text } = monitorBenchmarkReport(options, observed, {
+    version: session.version, domains, checks, started, build, computer: `${os.cpus()[0]?.model ?? 'unknown'}, ${os.platform()} ${os.release()}`, load: { before: loadBefore, after: load() },
+  });
+  process.stdout.write(text);
+  if (report !== null) { writeFileSync(report, `${JSON.stringify(contents, null, 2)}\n`); closeSync(report); }
+  return stopped ? 2 : contents.complete ? 0 : 1;
 }
 
 async function run(options: MonitorBenchmarkOptions): Promise<number> {
@@ -333,52 +462,36 @@ async function run(options: MonitorBenchmarkOptions): Promise<number> {
   const build = createHash('sha256').update(readFileSync(path.join(REPOSITORY_ROOT, FRONTEND_BUILD_INTEGRITY_MARKER))).digest('hex');
   const origin = `http://127.0.0.1:${options.port}`;
   if (await fetch(origin).then(() => true, () => false)) throw new Error(`Port ${options.port} is in use. Stop that program or choose another port.`);
-  const { domains, checks } = MONITOR_BENCHMARK_SIZES[options.size], started = new Date().toISOString(), loadBefore = load();
-  const lists = monitorBenchmarkWatchlists(domains, checks);
+  const { domains, checks } = MONITOR_BENCHMARK_SIZES[options.size], lists = monitorBenchmarkWatchlists(domains, checks);
   const report = options.output ? createMonitorBenchmarkReport(options.output) : null;
-  const password = randomUUID();
-  const server = spawn(process.execPath, ['--import', './tools/browser-server-egress-guard.mts', './tools/browser-fixture-server.mts'], {
-    cwd: REPOSITORY_ROOT, stdio: 'ignore',
-    env: { ...process.env, PORT: String(options.port), SITE_PASSWORD: password, SESSION_SECRET: randomUUID() },
-  });
-  const samples: MonitorBenchmarkSample[] = [], errors: string[] = [], missing = new Set<string>();
-  let browser: Browser | undefined;
-  try {
+  const cancelled = new AbortController();
+  // The first signal ends the measurement and keeps its report. A second one ends the program at once.
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => cancelled.abort());
+  return recordMonitorBenchmark(options, build, report, async session => {
+    const password = randomUUID();
+    const server = spawn(process.execPath, ['--import', './tools/browser-server-egress-guard.mts', './tools/browser-fixture-server.mts'], {
+      cwd: REPOSITORY_ROOT, stdio: 'ignore',
+      env: { ...process.env, PORT: String(options.port), SITE_PASSWORD: password, SESSION_SECRET: randomUUID() },
+    });
+    server.on('error', () => undefined);
+    session.closers.push(() => server.kill());
     for (let attempt = 0; !await fetch(origin).then(() => true, () => false); attempt++) {
-      if (attempt === 100 || server.exitCode !== null) throw new Error('The local server did not start.');
+      if (attempt === 100 || server.exitCode !== null || server.signalCode !== null) throw new Error('The local server did not start.');
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    browser = await (await import('@playwright/test'))[options.browser].launch();
+    const browser = await (await import('@playwright/test'))[options.browser].launch({ handleSIGINT: false, handleSIGTERM: false });
+    session.version = browser.version();
+    session.closers.push(() => browser.close());
     const context = await browser.newContext({ baseURL: origin, viewport: { width: WIDTH, height: options.height } });
     const login = await context.request.post('/api/login', { data: { password }, headers: { Origin: origin } });
     if (!login.ok()) throw new Error('Could not sign in to the local benchmark.');
     await context.addInitScript(installMeasurement);
     const page = await context.newPage();
-    page.on('pageerror', error => errors.push(error.message));
-    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+    page.on('pageerror', () => { session.pageErrors++; });
+    page.on('console', message => { if (message.type() === 'error') session.pageErrors++; });
     await prepareWorkspace(page, options, lists);
-    for (let cycle = 0; cycle <= options.samples; cycle++) {
-      for await (const [action, measured] of visit(page, options, cycle)) {
-        if (measured) samples.push({ action, cold: cycle === 0, ...measured });
-        else missing.add(action);
-      }
-    }
-  } finally {
-    const version = browser?.version();
-    await browser?.close();
-    server.kill();
-    const summary = summarizeMonitorBenchmark(samples);
-    const contents = { ...options, version, domains, checks, started, build, node: process.version, computer: `${os.cpus()[0]?.model ?? 'unknown'}, ${os.platform()} ${os.release()}`,
-      load: { before: loadBefore, after: load() }, targetMs: MONITOR_BENCHMARK_TARGET_MS, summary, missing: [...missing], errors, samples };
-    process.stdout.write([
-      `${options.browser} ${version ?? ''}, ${options.storage}, ${domains} domains, ${checks} checks, build ${build.slice(0, 12)}, load ${loadBefore} then ${load()}`,
-      `Milliseconds from the input to the rendering step that brings the result into view. Window ${WIDTH} by ${options.height}. ${errors.length} page errors.`,
-      '"Started" only says that the work has begun. "Off screen" counts results that stayed outside the window, timed at first draw.',
-      '"Cold" is the first visit, which the other columns leave out. "Saved" is durable completion. "Settled" is when the page stopped changing. "Gap" is the longest pause.',
-      formatMonitorBenchmark(summary), ...(missing.size ? [`Not measured, because this build has no such control: ${[...missing].join(', ')}.`] : []), ''].join('\n'));
-    if (report !== null) { writeFileSync(report, `${JSON.stringify(contents, null, 2)}\n`); closeSync(report); }
-  }
-  return errors.length || missing.size ? 1 : 0;
+    return cycle => visit(page, options, cycle);
+  }, cancelled.signal);
 }
 
 export async function main(args = process.argv.slice(2)): Promise<number> {
@@ -392,4 +505,6 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = await main();
+  // A browser that did not close must not keep the finished program. Ending it also ends that browser.
+  setTimeout(() => process.exit(), CLOSE_TIMEOUT_MS).unref();
 }

@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import {
+import testDurationReporter, {
   createTestDurationReport,
+  TEST_DURATION_DATA_BEGIN,
   type TestDurationRecord,
 } from '../tools/test-duration-reporter.mts';
 import {
@@ -11,6 +16,7 @@ import {
   parseTestDurationData,
 } from '../tools/test-duration-health.mts';
 import type { VerificationTimingProfile } from '../tools/verification-timing-profile.mts';
+import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 
 function record(
   name: string,
@@ -21,7 +27,83 @@ function record(
   return Object.freeze({ name, file, durationMs, failed });
 }
 
+const passed = (file: string, durationMs = 4) => ({ type: 'test:pass', data: { name: 'case', file, details: { duration_ms: durationMs } } });
+const summary = ({ success = true, tests = 1, durationMs = 9, ...rest }: { success?: boolean; tests?: number; durationMs?: number; file?: string; counts?: object } = {}) => ({
+  type: 'test:summary', data: { success, duration_ms: durationMs, file: rest.file, counts: { tests, passed: tests, cancelled: 0, skipped: 0, todo: 0, suites: 0, topLevel: tests, ...rest.counts } },
+});
+async function streamed(...events: object[]): Promise<string> {
+  let output = '';
+  for await (const part of testDurationReporter((async function* () { yield* events; })() as never)) output += part;
+  return output;
+}
+
 describe('test duration report', () => {
+  it('retains timing data only from a run that finished once and successfully', async () => {
+    const file = 'test/a.test.mts';
+    const accepted = await streamed(passed(file), summary({ file, durationMs: 5 }), summary());
+    assert.deepEqual(parseTestDurationData(accepted), {
+      version: 1,
+      totals: { passed: 1, failed: 0, cancelled: 0, skipped: 0, todo: 0, durationMs: 9 },
+      files: [{ file, durationMs: 4, tests: 1, failures: 0 }],
+    });
+    const diagnostic = { type: 'test:diagnostic', data: { message: 'duration_ms 9', nesting: 0, level: 'info' } };
+    const coverage = { type: 'test:coverage', data: { nesting: 0, summary: {} } };
+    assert.equal(await streamed(passed(file), summary({ file, durationMs: 5 }), summary(), diagnostic, coverage), accepted, 'reporting may follow the summary');
+    for (const [label, events] of Object.entries({
+      'no summary': [passed(file)],
+      'only the summary of a file': [passed(file), summary({ file })],
+      'two summaries': [passed(file), summary(), summary()],
+      'an unsuccessful summary with clean counts': [passed(file), summary({ success: false })],
+      'a failure followed by a success': [passed(file), summary({ success: false }), summary()],
+      'a success with an unexplained test': [passed(file), summary({ tests: 2, counts: { passed: 1 } })],
+      'more passes than tests': [passed(file), summary({ counts: { passed: 2 } })],
+      'a failure count beside matching passes': [passed(file), summary({ counts: { failed: 1 } })],
+      'a file that did not succeed': [passed(file), summary({ file, success: false }), summary()],
+      'a summary before the outcomes it counts': [summary(), passed(file), summary({ file })],
+      'a summary before only the summary of a file': [passed(file), summary(), diagnostic, summary({ file })],
+      'a failure after the summary': [passed(file), summary(), { ...passed(file), type: 'test:fail' }],
+      'a test that starts after the summary': [passed(file), summary(), { type: 'test:start', data: { name: 'late', file, nesting: 0 } }],
+    })) {
+      const output = await streamed(...events);
+      assert.ok(output.includes(`${file} :: case`), `${label} keeps its measurements`);
+      assert.ok(!output.includes(TEST_DURATION_DATA_BEGIN), label);
+      assert.doesNotMatch(output, /accepted totals/iu, label);
+      assert.throws(() => parseTestDurationData(output), /exactly one complete/u, label);
+    }
+  });
+
+  it('reads the stream of a real run, including one that fails only after every test passed', async (context) => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'whoisleuth-duration-stream-')));
+    context.after(() => rmSync(root, { recursive: true, force: true }));
+    for (const directory of ['tools', 'lib', 'test']) mkdirSync(path.join(root, directory));
+    copyFileSync(new URL('../tools/test-duration-reporter.mts', import.meta.url), path.join(root, 'tools/test-duration-reporter.mts'));
+    const plain = 'test/plain.test.mts', partial = 'test/partial.test.mts', broken = 'test/broken.test.mts';
+    for (const [file, source] of Object.entries({
+      'lib/choice.mts': 'export function choose(first: boolean): number {\n  if (first) {\n    return 1;\n  }\n  return 2;\n}\n',
+      [plain]: "import { describe, test } from 'node:test';\ntest('one', () => {});\ndescribe('group', () => { test('two', async (t) => { await t.test('inner', () => {}); }); });\n",
+      [partial]: "import { test } from 'node:test';\nimport { choose } from '../lib/choice.mts';\ntest('half', () => { choose(true); });\n",
+      [broken]: "import { test } from 'node:test';\ntest('fine', () => {});\nthrow new Error('controlled load failure');\n",
+    })) writeFileSync(path.join(root, file), source);
+    const environment = environmentWithoutV8Coverage();
+    delete environment.NODE_TEST_CONTEXT;
+    const run = (...args: string[]) => new Promise<{ code: unknown; output: string }>((resolve) => {
+      execFile(process.execPath, ['--test', '--test-reporter=./tools/test-duration-reporter.mts', '--test-reporter-destination=stdout', ...args],
+        { cwd: root, env: environment, timeout: 60_000 }, (error, stdout) => resolve({ code: error ? error.code : 0, output: stdout }));
+    });
+    const [complete, belowThreshold, unloaded] = await Promise.all([
+      run(plain, partial), run('--experimental-test-coverage', '--test-coverage-lines=100', partial), run(plain, broken),
+    ]);
+    assert.equal(complete.code, 0);
+    const data = parseTestDurationData(complete.output);
+    assert.deepEqual([data.totals.passed, data.files.map(({ file, tests }) => [file, tests])], [4, [[partial, 1], [plain, 3]]]);
+    for (const [refused, measured] of [[belowThreshold, `${partial} :: half`], [unloaded, `${plain} :: one`]] as const) {
+      assert.equal(refused.code, 1);
+      assert.ok(refused.output.includes(measured), measured);
+      assert.throws(() => parseTestDurationData(refused.output), /exactly one complete/u, measured);
+    }
+    assert.match(belowThreshold.output, /1 passed, 0 failed, 0 cancelled, 0 skipped, 0 todo/u, 'the counts alone look clean');
+  });
+
   it('orders files and tests by measured duration', () => {
     const report = createTestDurationReport([
       record('quick case', 'test/second.test.mts', 2),

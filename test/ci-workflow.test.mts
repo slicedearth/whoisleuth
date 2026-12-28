@@ -57,6 +57,7 @@ import {
   unitTestExecutableEnvironment,
 } from '../tools/toolchain-compatibility.mts';
 import { runFunctionalRuns, localBrowserJobs } from '../tools/playwright-balanced-suite.mts';
+import { criticalBrowserInventory } from '../tools/playwright-browser-requirements.mts';
 import { captureVisualEvidenceEnabled, browserBuildAssetPath } from '../tools/playwright-execution-contract.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 import { assertAppliedBrowserSafety } from '../tools/analyst-journey-assurance.mts';
@@ -773,7 +774,7 @@ describe('continuous integration workflow', () => {
     });
     assert.ifError(child.error);
     assert.equal(child.status, 0, child.stderr);
-    type Suite = { suites?: Suite[]; specs?: { title: string; tags: string[]; tests: { projectName: string; expectedStatus: string }[] }[] };
+    type Suite = { suites?: Suite[]; specs?: { title: string; file: string; tags: string[]; tests: { projectName: string; expectedStatus: string }[] }[] };
     const report = JSON.parse(child.stdout) as { suites: Suite[]; errors: unknown[] };
     assert.deepEqual(report.errors, []);
     const specifications = (suites: Suite[]): NonNullable<Suite['specs']> => suites.flatMap(suite => [
@@ -799,7 +800,11 @@ describe('continuous integration workflow', () => {
 
   test('discovers critical storage and native navigation behaviours in both secondary engines', () => {
     const specs = browserInventory('--config=e2e/cross-browser.config.ts', '--grep=@cross-browser-critical');
+    const declared = criticalBrowserInventory(path.join(__dirname, '..'));
     for (const engine of ['firefox', 'webkit']) {
+      // The runner requires exactly the files that this selection runs, for each engine.
+      const selected = specs.filter(spec => spec.tests.some(test => test.projectName === engine)).map(spec => `e2e/${spec.file}`);
+      assert.deepEqual([...new Set(selected)].sort(), declared[engine]);
       for (const behaviour of [
         /drafts recover.*clear atomically/u,
         /cancellation.*manual lock/u,

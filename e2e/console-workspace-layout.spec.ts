@@ -202,12 +202,18 @@ test('Monitor tabs keep names and counts together as they scroll without changin
     })).toBe(true);
     expect(page.url()).toBe(before);
     await expect(tabs.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+    // The strip marks only the side on which more views are out of sight.
+    const [firstSide, lastSide] = direction === 'ltr' ? ['left', 'right'] : ['right', 'left'];
+    await expect(tabs).toHaveAttribute(`data-more-${lastSide}`, '');
+    await expect(tabs).not.toHaveAttribute(`data-more-${firstSide}`);
     await tabs.getByRole('tab').first().focus();
     await page.keyboard.press('End');
     const last = tabs.getByRole('tab').last();
     await expect(last).toBeFocused();
     await expect(last).toHaveAttribute('aria-selected', 'true');
     await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(tabs).toHaveAttribute(`data-more-${firstSide}`, '');
+    await expect(tabs).not.toHaveAttribute(`data-more-${lastSide}`);
     await expectNoHorizontalOverflow(page);
     // Selection updates optimistically; reload only after navigation commits.
     await expect(page).toHaveURL(url => url.pathname === '/monitor' && url.searchParams.get('view') === 'rules');

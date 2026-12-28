@@ -202,6 +202,30 @@ test('Lookup section and mapped-evidence navigation settle at the requested anch
   }
 });
 
+test('Back and Forward restore the chosen result topic and the control that chose it without another lookup', async ({ page }) => {
+  const domain = 'topic-history.invalid';
+  let requests = 0;
+  await page.route('**/api/lookup?*', route => { requests += 1; return route.fulfill({ json: sectionedLookupFixture(domain) }); });
+  await page.goto('/lookup');
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Result sections' }).getByRole('link', { name: 'Web & DNS', exact: true }).click();
+  const topics = page.getByRole('group', { name: 'Web and DNS topics', exact: true });
+  const chosen = topics.locator('button[aria-pressed="true"]');
+  await expect(chosen).toHaveText('DNS records');
+  for (const [from, to] of [['DNS records', 'Website'], ['Website', 'Snapshots and comparisons']] as const) {
+    await topics.getByRole('button', { name: to, exact: true }).press('Enter');
+    await expect(chosen).toHaveText(to);
+    await page.goBack();
+    await expect(chosen).toHaveText(from);
+    await expect(topics.getByRole('button', { name: to, exact: true })).toBeFocused();
+    await page.goForward();
+    await expect(chosen).toHaveText(to);
+  }
+  await expect(page.getByRole('heading', { name: domain, exact: true })).toBeVisible();
+  expect(requests).toBe(1);
+});
+
 test('Lookup keeps a deferred mapped-evidence hash aligned through post-release layout changes @timing-sensitive', async ({ page }) => {
   test.slow();
   const dnsChunkPath = productionChunkPath('src/lib/components/LookupDnsEvidence.svelte');

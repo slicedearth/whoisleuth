@@ -3,6 +3,8 @@ import path from 'node:path';
 
 export const PLAYWRIGHT_FUNCTIONAL_PROJECT = 'chromium';
 export const PLAYWRIGHT_PERFORMANCE_AUTHORITY_PROJECT = 'performance-measurement';
+/** Every other project depends on this one, so a finished run always includes it. */
+export const PLAYWRIGHT_SETUP_PROJECT = 'setup';
 
 export const PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS = Object.freeze([
   'e2e/console-loading.spec.ts',
@@ -27,6 +29,15 @@ export function captureVisualEvidenceEnabled(environment: NodeJS.ProcessEnv = pr
     throw new TypeError('WHOISLEUTH_E2E_VISUAL_EVIDENCE must be 0 or 1.');
   }
   return value === '1';
+}
+
+/** Browsers lay out in fractions of a pixel. A box may report one sixty-fourth less than its declared size, and no more. */
+const LAYOUT_ROUNDING_PX = 1 / 64;
+
+/** How far a measured box falls short of its declared size, or 0 if only rounding separates them. A missing box is missing entirely. */
+export function layoutShortfall(measured: number | null | undefined, declared: number): number {
+  const shortfall = declared - (measured || 0);
+  return shortfall <= LAYOUT_ROUNDING_PX ? 0 : shortfall;
 }
 
 /** Diagnostics retain build-asset paths only, never target URLs or queries. */

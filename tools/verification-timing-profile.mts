@@ -117,7 +117,7 @@ function normaliseTestPath(value: unknown, label = 'Timing file'): string {
   return value;
 }
 
-function normalisePlaywrightTestPath(value: unknown): string {
+export function normalisePlaywrightTestPath(value: unknown): string {
   if (typeof value !== 'string') throw new TypeError('Playwright test file must be a string.');
   const normalized = value.replaceAll('\\', '/');
   const candidate = path.isAbsolute(value)

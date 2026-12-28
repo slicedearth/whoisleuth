@@ -519,6 +519,45 @@ test('Case sections retain reading position and keep the assessment evidence and
   await expect(draft).toContainText('Analyst confidence');
 });
 
+test('an observation and the decision that cites it open each other, and each return goes back to its record', async ({ page }) => {
+  const at = '2026-09-01T00:00:00.000Z', summary = 'Keep the cited page under review';
+  const pin = (id: string) => ({
+    id, checkpointId: null, field: null, category: null, label: `Observation ${id}`, value: `Retained value of ${id}`, source: 'Fixture observation',
+    sourceState: 'complete', sourceSchema: null, observedAt: at, collectionDepth: 'unknown', completeness: 'complete', truncated: false,
+    transitionExpectation: null, limitations: [], createdAt: at,
+  });
+  await page.goto('/cases');
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [caseRecord({
+      id: 'cited-case', domain: 'cited.invalid', evidencePins: [pin('cited'), pin('other')],
+      decisions: [{ id: 'citing', summary, rationale: 'The page needs a second look.', confidence: 'unknown', confidenceBasis: 'Not assessed.', evidencePinIds: ['cited'], createdAt: at }],
+    })] }),
+  }, { destination: '/cases?case=cited-case&section=evidence' });
+  const observation = page.locator('[data-pin="cited"]'), decision = page.locator('[data-decision="citing"]');
+  const current = page.getByRole('navigation', { name: 'Case sections', exact: true }).locator('[aria-current="page"]');
+  const holdsFocus = (record: typeof decision) => expect.poll(() => record.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  await expect(page.locator('[data-pin="other"]')).toBeVisible();
+  await expect(page.locator('[data-pin="other"]').getByRole('button', { name: summary })).toHaveCount(0);
+
+  await observation.getByRole('button', { name: summary }).press('Enter');
+  await expect(current).toHaveText('Assessment');
+  await expect(decision).toBeFocused();
+  await expect(decision).toBeInViewport();
+  await page.getByRole('button', { name: 'Return to pin', exact: true }).press('Enter');
+  await expect(current).toHaveText('Evidence');
+  await holdsFocus(observation);
+
+  await openCaseSection(page, 'Assessment');
+  await decision.getByText('Linked evidence (1)', { exact: true }).click();
+  await decision.getByRole('button', { name: 'View retained observation', exact: true }).press('Enter');
+  await expect(current).toHaveText('Evidence');
+  await expect(observation).toBeFocused();
+  await expect(observation).toBeInViewport();
+  await page.getByRole('button', { name: 'Return to decision', exact: true }).press('Enter');
+  await expect(current).toHaveText('Assessment');
+  await holdsFocus(decision);
+});
+
 test('a committed Case history write with a failed reread is not offered as a failed save', async ({ page }) => {
   await seedCases(page, '/cases?case=workspace-first&section=history');
   await expect(page.getByRole('textbox', { name: 'What did you do or decide?', exact: true })).toBeVisible();

@@ -511,6 +511,21 @@ describe('scoped CLI package contract', () => {
     await assert.rejects(checkReviewedCliInstallation(...args, '0'.repeat(64), unexpected), /digest/u);
     await assert.rejects(checkReviewedCliInstallation(...args, candidate.archiveSha256,
       async () => ({ installedChecks: ['version'] })), /installed commands/u);
+    // An earlier report can hold one name twice. One completed check of that name does not cover both.
+    const reportFile = path.join(directory, 'cli-package-report.json');
+    const repeated = ['help', 'version', 'help'];
+    await writeFile(reportFile, JSON.stringify({ ...candidate, installedChecks: repeated }));
+    const installed = (...installedChecks: string[]) => checkReviewedCliInstallation(...args, candidate.archiveSha256, async () => ({ installedChecks }));
+    // Checks that only the second platform has are extra, wherever they come and however many there are.
+    const native = ['cmd launcher version', 'cmd launcher UTF-8 handoff', 'cmd launcher version'];
+    for (const [index, missing] of repeated.entries()) {
+      const rest = repeated.filter((_, position) => position !== index);
+      for (const completed of [[...native, ...rest], [...rest, ...native], rest.flatMap((check, position) => [native[position]!, check])]) {
+        await assert.rejects(installed(...completed), /installed commands/u, `${missing} at ${index}`);
+      }
+    }
+    assert.equal(await installed(...native, 'help', 'help', 'version'), 6);
+    await writeFile(reportFile, JSON.stringify(candidate));
     assert.equal(await checkReviewedCliInstallation(...args, candidate.archiveSha256, async (file, input) => {
       await writeFile(original, 'b');
       assert.equal(await readFile(file, 'utf8'), 'a');

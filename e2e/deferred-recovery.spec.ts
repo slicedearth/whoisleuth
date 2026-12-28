@@ -1,4 +1,4 @@
-import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { captureVisualEvidenceEnabled, layoutShortfall } from '../tools/playwright-execution-contract.mts';
 import { openConsoleView } from './console-navigation';
 import type { Page, Route } from '@playwright/test';
 
@@ -406,7 +406,9 @@ test('a pending protected module reaches a terminal reload state and ignores lat
   await requested;
   const placeholder = page.locator('[data-deferred-placeholder="workspace"]').first();
   await expect(placeholder).toBeVisible();
-  expect((await placeholder.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(220);
+  // The reserved size and the box that the browser reports are separate facts. Only the second one can be rounded.
+  await expect(placeholder).toHaveCSS('min-block-size', '220px');
+  expect(layoutShortfall((await placeholder.boundingBox())?.height, 220), 'CSS pixels missing from the reserved height').toBe(0);
 
   const unavailable = page.getByRole('alert').filter({
     hasText: 'The retained gallery could not be displayed. Saved evidence has not changed.',

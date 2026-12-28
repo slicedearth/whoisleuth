@@ -40,6 +40,17 @@ export type VerificationRule = Readonly<{
   browserRequired: boolean;
 }>;
 
+/**
+ * Tests that scan source files from disk, which no import can reveal. Each one is added to the unit checks for the
+ * files that it reads. It is not an impact rule, so it cannot change which owner, route or browser check is selected.
+ */
+export const SOURCE_CONTRACT_TESTS: readonly Readonly<{ test: string; reads: (changedPath: string) => boolean }>[] = Object.freeze([
+  Object.freeze({
+    test: 'test/css-custom-properties.test.mts',
+    reads: (value: string) => /^frontend\/src\/.+\.(?:css|svelte)$/u.test(value),
+  }),
+]);
+
 const unit = (...values: string[]) => Object.freeze(values);
 const browser = (...values: string[]) => Object.freeze(values);
 const specialised = (...values: SpecialisedCheck[]) => Object.freeze(values);

@@ -108,7 +108,7 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   if (!Array.isArray(discoveryDocument.candidates) || discoveryDocument.candidates.length === 0) {
     throw new TypeError('Installed offline discover command returned no candidates.');
   }
-  const discoveryScanHelp = await run(['discover-scan', '--help'], 'discover-scan help');
+  const discoveryScanHelp = await run(['discover-scan', '--help'], 'discover-scan network disclosure');
   if (!discoveryScanHelp.includes('whoisleuth discover-scan') || !discoveryScanHelp.includes('This command performs network collection.')) {
     throw new TypeError('Installed discover-scan help did not preserve its explicit network boundary.');
   }

@@ -744,9 +744,12 @@ export async function checkReviewedCliInstallation(
     const snapshot = path.join(temporary, candidate.archiveFilename);
     await writeFile(snapshot, archiveBytes, { flag: 'wx', mode: 0o600 });
     const result = await install(snapshot, { repositoryRoot, manifest, publicationEnabled: true, reviewedLock: optionalPackageLock(manifest, lockfile) });
-    const passed = new Set(result.installedChecks);
-    if (!candidate.installedChecks.every(check => passed.has(check))) {
-      throw new Error('Not all reviewed installed commands completed on the second platform.');
+    // Two checks can share a name in an earlier report. Each recorded one needs a completed one of its own.
+    const unmatched = [...result.installedChecks];
+    for (const check of candidate.installedChecks) {
+      const index = unmatched.indexOf(check);
+      if (index < 0) throw new Error('Not all reviewed installed commands completed on the second platform.');
+      unmatched.splice(index, 1);
     }
     return result.installedChecks.length;
   } finally {

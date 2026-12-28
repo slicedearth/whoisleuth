@@ -14,6 +14,7 @@ import { createHostedBrowserWorkspace, runHostedBrowserWorkspace } from './hoste
 import { assertFrontendBuildIntegrity } from './frontend-build-integrity.mts';
 import { playwrightRunArtifacts } from './playwright-run-artifacts.mts';
 import {
+  assertPlaywrightExecution,
   readPlaywrightResultData,
   MAX_PLAYWRIGHT_RESULTS_BYTES,
   playwrightReportedSpecFiles,
@@ -46,6 +47,19 @@ type FocusedCommand = Readonly<{
   environment?: Readonly<Record<string, string>>;
 }>;
 
+type GeneratedOutput = 'unit' | 'browser';
+
+/** Commands that leave ignored output in this checkout, by cleanup group. Incremental compiler caches are kept on purpose. */
+const GENERATED_OUTPUT = new Map<string, GeneratedOutput>([
+  ['typecheck', 'browser'],
+  ['check', 'browser'],
+  ['architecture:check', 'browser'],
+  ['build', 'browser'],
+  ['frontend:loading-report', 'browser'],
+  ['local:package:check', 'browser'],
+  ['test:coverage', 'unit'],
+]);
+
 export type FocusedVerificationOptions = Readonly<{
   list: boolean;
   review?: true;
@@ -62,7 +76,6 @@ export type FocusedVerificationExecution = Readonly<{
   commands: readonly FocusedCommand[];
   browserSpecs: readonly string[];
   reuseBuild: boolean;
-  cleanupBrowserArtifacts: boolean;
   deferredSpecialisedChecks: readonly SpecialisedCheck[];
   deferredBrowserSpecs: readonly string[];
   deferredIntegrationChecks: readonly string[];
@@ -335,16 +348,11 @@ export function buildFocusedVerificationExecution(
   if (baseCommit !== 'HEAD' && !/^[a-f0-9]{40}$/u.test(baseCommit)) throw new TypeError('Use a resolved whitespace baseline.');
   commands.push(Object.freeze({ id: 'diff-whitespace', selectedBy: plan.changedPaths, executable: 'git', args: Object.freeze(['diff', '--check', baseCommit, '--']) }));
 
-  const producesBrowserArtifacts = frontendChanged
-    || browserSpecs.length > 0
-    || commands.some((command) => command.id === 'build' || command.id === 'frontend:loading-report');
-
   return Object.freeze({
     scope: options.iteration ? 'iteration' : requested ? 'browser-subset' : 'integration',
     commands: Object.freeze(commands),
     browserSpecs,
     reuseBuild,
-    cleanupBrowserArtifacts: producesBrowserArtifacts,
     deferredSpecialisedChecks: Object.freeze([...deferred].sort()),
     deferredBrowserSpecs: Object.freeze(plan.focusedBrowserChecks.filter(spec => !browserSpecs.includes(spec))),
     deferredIntegrationChecks: Object.freeze(options.iteration ? integrationChecks : []),
@@ -500,7 +508,6 @@ export async function runFocusedBrowserSpecs(specs: readonly string[]): Promise<
         const resultPath = path.join(workspace.root, playwrightRunArtifacts(laneEnvironment).jsonResults);
         if (!existsSync(resultPath)) throw new Error('Focused Playwright results were not written.');
         const report = readPlaywrightResultData(resultPath);
-        assertFocusedBrowserCoverage(lane.specs, report);
         const summary = summarizePlaywrightResults(report, `focused ${lane.kind}`);
         process.stdout.write(renderPlaywrightResultSummary(summary));
         if (exitCode !== 0 || !isCleanPlaywrightRun(summary)) {
@@ -508,6 +515,7 @@ export async function runFocusedBrowserSpecs(specs: readonly string[]): Promise<
             `Focused browser verification was not clean: ${summary.passed}/${summary.total} passed, ${summary.failed} failed, ${summary.flaky} flaky, ${summary.retried} retried, ${summary.skipped} skipped, ${summary.runErrors.length} run error classes; truncated: ${summary.truncated}.`,
           );
         }
+        assertPlaywrightExecution(report, { [lane.project]: lane.specs });
         if (!(await localPortIsFree(port))) throw new Error(`Focused Playwright left port ${port} occupied.`);
       }
       return 0;
@@ -518,10 +526,40 @@ export async function runFocusedBrowserSpecs(specs: readonly string[]): Promise<
   }
 }
 
-export async function main(args = process.argv.slice(2)): Promise<number> {
-  let cleanupBrowserArtifacts = false;
-  let existingArtifacts: readonly string[] = [];
+/** Runs the commands, then removes only the output that they generated, whether or not they all passed. */
+export async function runFocusedCommands(
+  commands: readonly FocusedCommand[],
+  run: (command: FocusedCommand) => void,
+  afterwards: () => Promise<void> = async () => {},
+  repositoryRoot = REPOSITORY_ROOT,
+): Promise<void> {
+  const preserve = (await inspectVerificationArtifacts('none', false, { repositoryRoot })).remaining;
+  const generated = new Set<GeneratedOutput>();
   let failure: unknown;
+  try {
+    for (const command of commands) {
+      // A command can write its output and then fail, so the output is claimed before the command starts.
+      const output = GENERATED_OUTPUT.get(command.id);
+      if (output) generated.add(output);
+      run(command);
+    }
+    await afterwards();
+  } catch (error) {
+    failure = error;
+  }
+  if (generated.size) {
+    try {
+      const [only] = generated;
+      const cleanup = await inspectVerificationArtifacts(generated.size > 1 ? 'all' : only, false, { preserve, repositoryRoot });
+      process.stdout.write(`Focused verification cleanup removed ${cleanup.removed.length} new generated path(s); pre-existing paths were preserved.\n`);
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (failure) throw failure;
+}
+
+export async function main(args = process.argv.slice(2)): Promise<number> {
   try {
     const options = parseFocusedVerificationOptions(args);
     if (options.review && (process.env.CI || !process.stdin.isTTY || !process.stdout.isTTY)) {
@@ -551,29 +589,11 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
       }
       assertFrontendBuildIntegrity(REPOSITORY_ROOT);
     }
-    existingArtifacts = (await inspectVerificationArtifacts('none', false)).remaining;
-    for (const command of execution.commands) {
-      if (execution.cleanupBrowserArtifacts
-        && (command.id === 'typecheck' || command.id === 'check' || command.id === 'build')) {
-        cleanupBrowserArtifacts = true;
-      }
-      runCommand(command);
-    }
-    if (execution.browserSpecs.length) await runFocusedBrowserSpecs(execution.browserSpecs);
+    await runFocusedCommands(execution.commands, runCommand, async () => {
+      if (execution.browserSpecs.length) await runFocusedBrowserSpecs(execution.browserSpecs);
+    });
   } catch (error) {
-    failure = error;
-  }
-
-  if (cleanupBrowserArtifacts) {
-    try {
-      const cleanup = await inspectVerificationArtifacts('browser', false, { preserve: existingArtifacts });
-      process.stdout.write(`Focused verification cleanup removed ${cleanup.removed.length} new generated path(s); pre-existing paths were preserved.\n`);
-    } catch (error) {
-      failure ??= error;
-    }
-  }
-  if (failure) {
-    process.stderr.write(`${failure instanceof Error ? failure.message : 'Focused verification failed.'}\n`);
+    process.stderr.write(`${error instanceof Error ? error.message : 'Focused verification failed.'}\n`);
     return 2;
   }
   process.stdout.write('\nFocused verification passed for the listed scope. Report any checks not run when opening a pull request; complete hosted verification remains required before merge.\n');
