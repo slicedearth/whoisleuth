@@ -19,7 +19,7 @@ import {
   projectLookupEvidenceWhoisSourcePublication,
   SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS,
 } from './evidence-export.mts';
-import { lookupInspectedPageOrigin, lookupObservationHostname, validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
+import { lookupInspectedPageOrigin, lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import {
   registrarStandingObservedBy,
   scopedRegistrarIanaId,
@@ -53,6 +53,7 @@ import { registrationReadings, type RegistrationReadings } from '../packages/evi
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { replayRegistrationTime, validPortableRegistrationTimes } from './lookup-registration-times.mts';
+import { lookupEvidenceScope, UNRELATED_DECISION_NOTE } from './lookup-evidence-scope.mts';
 import { clockIssueSummary, portableLookupObservations } from './lookup-observation-times.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
 import { normalizeDomain, normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
@@ -482,11 +483,14 @@ export async function parseLookupEvidenceReplay(
   }, analysis.registrarStanding, exportedAt);
   if (!clocks) throw new Error('Lookup evidence observation times contradict the export or its diagnostics.');
   const { sources, issues } = clocks;
-  const availability = record(clocks.availability);
-  if (((availability.observationHostname !== undefined || availability.webObservationMode !== undefined) && schemaVersion < HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION)
-    || !validLookupObservationScope(availability, query)) {
+  const retained = record(clocks.availability);
+  const scope = lookupEvidenceScope(schemaVersion, query, retained, sources);
+  if (scope === 'refused') {
     throw new Error('Lookup evidence observation hostname does not match its collection contract.');
   }
+  // Every later projection reads this record. An unrecorded domain establishes no scope.
+  const decisionWithheld = scope === 'withheld';
+  const availability: JsonRecord = decisionWithheld ? { domain: null } : retained;
   const rdap = record(sources.rdap);
   const whois = record(sources.whois);
   const rdapDiagnosticState = text(record(diagnostics.rdap).status, 40);
@@ -868,6 +872,7 @@ export async function parseLookupEvidenceReplay(
     structuredDataIdentity,
   });
   const limitations = unique([
+    ...(decisionWithheld ? [UNRELATED_DECISION_NOTE] : []),
     ...clockIssueSummary(issues),
     ...registrationNotes,
     ...replaySources.flatMap((item) => item.limitations),
@@ -947,7 +952,7 @@ export async function parseLookupEvidenceReplay(
       httpSummaryVersion: pageHttp.httpSummaryVersion, httpEvidenceStatus: pageHttp.httpEvidenceStatus,
       httpResponseStatus: pageHttp.httpResponseStatus, httpFinalOrigin: pageHttp.httpFinalOrigin,
     } } : {}),
-    observationHostname: lookupObservationHostname({
+    observationHostname: decisionWithheld ? null : lookupObservationHostname({
       ...availability, domain: availability.domain ?? query.registrableDomain,
     }),
     caseDomain: text(query.type, 40) === 'domain'

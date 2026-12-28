@@ -1,5 +1,6 @@
 import { registryAccessProfileLabel } from './registry-access.mts';
 import { replayRegistrationTime } from './lookup-registration-times.mts';
+import { lookupEvidenceScope, UNRELATED_DECISION_NOTE } from './lookup-evidence-scope.mts';
 import { clockIssueSummary, qualifyLookupObservations } from './lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence, dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
@@ -166,8 +167,10 @@ function buildLookupEvidenceReport(
   const registryAccess = objectOrEmpty(diagnostics.registryAccess);
   const exportedAt = typeof report.generatedAt === 'string' ? report.generatedAt : '';
   const analysis = objectOrEmpty(report.analysis);
+  const scope = lookupEvidenceScope(report.schemaVersion, query, objectOrEmpty(analysis.availability), objectOrEmpty(report.sources));
+  if (scope === 'refused') throw new Error('Lookup evidence observation hostname does not match its collection contract.');
   const { sources, availability, issues } = qualifyLookupObservations({
-    sources: objectOrEmpty(report.sources), diagnostics, availability: objectOrEmpty(analysis.availability),
+    sources: objectOrEmpty(report.sources), diagnostics, availability: objectOrEmpty(scope === 'withheld' ? null : analysis.availability),
   }, { exportedAt, portable: true });
   const rdap = objectOrEmpty(sources.rdap);
   const whois = objectOrEmpty(sources.whois);
@@ -517,6 +520,7 @@ function buildLookupEvidenceReport(
       ...registryAccessFields,
     ],
     limitations: [
+      ...(scope === 'withheld' ? [UNRELATED_DECISION_NOTE] : []),
       ...clockIssueSummary({ ...objectOrEmpty(diagnostics.clockIssues), ...issues }),
       'This report summarises point-in-time observations and registry publications. It does not prove ownership, activity, availability, or maliciousness.',
       'Missing, skipped, partial, unsupported, or failed sources are inconclusive rather than negative evidence.',

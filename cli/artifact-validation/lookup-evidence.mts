@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { QUALIFIED_TIME_LOOKUP_EVIDENCE_SCHEMA_VERSION, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../../packages/contracts/lookup-evidence.mts';
 import { validPortableRegistrationTimes } from '../../lib/lookup-registration-times.mts';
+import { lookupEvidenceScope } from '../../lib/lookup-evidence-scope.mts';
 import { portableLookupObservations } from '../../lib/lookup-observation-times.mts';
 
 import {
@@ -21,7 +22,6 @@ import {
   projectLookupEvidenceWhoisPublication,
   SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS,
 } from '../../lib/evidence-export.mts';
-import { validLookupObservationScope } from '../../packages/evidence/lookup-target.mts';
 import { externalPasswordFormObservation } from '../../packages/evidence/credential-form-attribution.mts';
 import { credentialSurfaceContractState } from '../../lib/lookup-child-profile-fields.mts';
 import {
@@ -675,10 +675,11 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
     if (currentAvailability && availability.registryContactsExcluded !== true) {
       fail('Lookup evidence availability contact exclusion');
     }
-    if (!validLookupObservationScope(availability, query)) {
+    // Establish which fields this schema can hold before reading what they describe.
+    validateLookupEvidenceHomepageMetadata(availability, version);
+    if (lookupEvidenceScope(version, query, availability, sources) === 'refused') {
       fail('Lookup evidence observation hostname binding');
     }
-    validateLookupEvidenceHomepageMetadata(availability, version);
     if (!isDeepStrictEqual(
         analysis.availability,
         currentAvailability

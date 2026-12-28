@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { buildCliLookupEvidenceView, formatCliLookupEvidenceView } from '../cli/lookup-evidence-replay.mts';
@@ -32,6 +33,9 @@ import { compareRegistrySources } from '../lib/registry-comparison.mts';
 import { inspectSslblCertificate } from '../lib/sslbl-intelligence.mts';
 import { SSLBL_CERTIFICATE_SNAPSHOT } from '../lib/sslbl-certificates.generated.mts';
 import { buildLookupEvidenceReplayDiff } from '../lib/lookup-evidence-replay-diff.mts';
+import { readCaseClaimEvidence } from '../lib/case-claim-evidence.mts';
+import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
+import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { caseEvidenceTimeline, currentCaseEvidence, normalizeEvidenceHistory } from '../packages/cases/case-evidence-model.mts';
 import { buildRegistryInsights } from '../lib/registry-insights.mts';
 import { loadLookupEvidenceV26Fixture } from './lookup-evidence-v26-fixture.mts';
@@ -488,6 +492,109 @@ test('a replay cannot move an availability decision onto another registration or
   assert.equal(aligned.caseEvidence?.availability, 'for_sale');
   assert.equal(normalizeEvidenceHistory([aligned.caseEvidence], { caseDomain: root })[0]?.availability, 'for_sale');
   assert.equal((await read(capture(root, '', 'registered', start, null))).caseEvidence?.availability, 'registered');
+});
+
+test('an earlier export that names another registration stays readable without its decision', async () => {
+  type Export = { schemaVersion: number; diagnostics: Record<'rdap' | 'whois', object>; analysis: { availability: Record<string, unknown> } };
+  const name = 'example.test', at = '2026-08-01T00:00:00.000Z';
+  const everything = { includeRegistrationExpiry: true, includeRecovery: true, includeDnsChangeObservation: true, includeMxObservation: true,
+    includeAddressObservations: true, includeTlsLeafObservation: true, includeDeployment: true, includePageComparison: true,
+    includeCasePageContext: true, includePublishedNameservers: true, includeRegistrationReadings: true } as const;
+  const read = (doc: unknown) => parseLookupEvidenceReplay(JSON.stringify(doc), everything);
+  const current: Export = JSON.parse(JSON.stringify(buildLookupEvidence({
+    type: 'domain', query: name, registrableDomain: name, inputHostname: name, isSubdomain: false,
+    availability: { applicable: true, domain: name, state: 'expiring', confidence: 'medium', source: 'rdap' },
+    rdap: { fetchedAt: at, parsed: { domain: name, registrar: { name: 'Example Registrar' }, nameservers: ['ns1.example.test'] } },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+  }, { generatedAt: at })));
+  // The preceding schema has the same interpretation, without the qualified registration clocks.
+  const earlier = structuredClone(current);
+  earlier.schemaVersion = 32;
+  for (const id of ['rdap', 'whois'] as const) Reflect.deleteProperty(earlier.diagnostics[id], 'timeStatus');
+  const vary = (source: Export, fields: Record<string, unknown>) => {
+    const copy = structuredClone(source);
+    Object.assign(copy.analysis.availability, fields);
+    return copy;
+  };
+  const refused = async (doc: unknown) => {
+    await assert.rejects(read(doc), /collection contract/u);
+    await assert.rejects(verifyOfflineArtifact(JSON.stringify(doc)), /observation hostname binding/u);
+    assert.throws(() => buildLookupEvidenceReport(doc), /collection contract/u);
+  };
+
+  const matching = await read(earlier);
+  assert.deepEqual([matching.availability, matching.confidence, matching.caseEvidence?.availability], ['expiring', 'medium', 'expiring']);
+  const absent = structuredClone(earlier);
+  Reflect.deleteProperty(absent.analysis.availability, 'domain');
+  assert.equal((await read(absent)).availability, 'expiring');
+
+  for (const domain of ['other.test', 'portal.example.test']) {
+    const unrelated = vary(earlier, { domain });
+    assert.equal((await verifyOfflineArtifact(JSON.stringify(unrelated))).state, 'structure_valid');
+    const replay = await read(unrelated);
+    assert.deepEqual([replay.availability, replay.confidence, replay.observationHostname], ['unknown', 'not reported', null]);
+    assert.ok(replay.limitations.some(note => /names another registration/u.test(note)));
+    // The registration's own publication still supports the Case, without the decision.
+    assert.deepEqual([replay.caseEvidence?.availability, replay.caseEvidence?.confidence, replay.caseEvidence?.registrar], [null, null, 'Example Registrar']);
+    const bytes = new TextEncoder().encode(JSON.stringify(unrelated));
+    const outputs: unknown[] = [replay, buildLookupEvidenceReport(unrelated), buildLookupReplayCheckpointFacts(replay), normalizeEvidenceHistory([replay.caseEvidence], { caseDomain: name }),
+      formatCliLookupEvidenceView(await buildCliLookupEvidenceView(JSON.stringify(unrelated), at)),
+      await readCaseClaimEvidence(bytes, { digestSha256: await sha256ArtifactBytes(bytes), byteLength: bytes.byteLength })];
+    for (const [left, right] of [[replay, matching], [matching, replay]] as const) {
+      const diff = buildLookupEvidenceReplayDiff(left, right);
+      assert.equal(diff.counts.observedChanges, 0);
+      // The registration is not offered as the host that the earlier export examined.
+      const host = diff.rows.find(row => row.id === 'collection:hostname');
+      assert.deepEqual([host?.kind, host?.left, host?.right],
+        ['collection_quality_difference', ...[left, right].map(side => side === replay ? 'not recorded' : name)]);
+      outputs.push(diff);
+    }
+    assert.equal(buildLookupEvidenceReplayDiff(replay, replay).rows.some(row => row.id === 'collection:hostname'), false);
+    for (const output of outputs) for (const value of [domain, 'expiring']) assert.equal(JSON.stringify(output).includes(value), false, value);
+
+    // A current export is refused, as is an earlier one that also holds a host observation.
+    await refused(vary(current, { domain }));
+    const observed: Record<string, unknown>[] = [{ hasMx: true }, { pageTitle: 'Example' }, { nameservers: ['ns1.other.test'] },
+      { observationHostname: name }, { dns: { version: 1, status: 'success' } }];
+    for (const fields of observed) await refused(vary(earlier, { domain, ...fields }));
+  }
+  await refused(vary(earlier, { domain: 'not a hostname' }));
+});
+
+test('the frozen earlier export replays its own registration evidence without the decision it retained', async () => {
+  const raw = readFileSync(new URL('./fixtures/lookup-evidence-v30-negative-whois.json', import.meta.url), 'utf8');
+  const document = JSON.parse(raw);
+  assert.notEqual(document.analysis.availability.domain, document.query.registrableDomain);
+  const replay = await parseLookupEvidenceReplay(raw, { includeCasePageContext: true });
+  assert.deepEqual([replay.schemaVersion, replay.caseDomain, replay.availability, replay.observationHostname],
+    [30, document.query.registrableDomain, 'unknown', null]);
+  assert.equal(replay.caseEvidence, undefined);
+  assert.equal(replay.sources.find(source => source.id === 'whois')?.state, 'complete');
+  assert.equal(JSON.stringify(replay).includes(document.analysis.availability.domain), false);
+  const reported = (value: Record<string, unknown>) => buildLookupEvidenceReport(value).assessment.find(field => field.label === 'Availability')?.value;
+  assert.equal(reported(document), 'Unknown');
+  const matching = structuredClone(document);
+  matching.analysis.availability.domain = document.query.registrableDomain;
+  assert.equal(reported(matching), 'Available');
+
+  // A source that states any other outcome examined the host that the decision names.
+  const sources: [string, Record<string, unknown>, boolean][] = [
+    ['network', { state: 'unsupported', status: 'success' }, false], ['network', { state: 'success', status: 'unsupported' }, false],
+    ['network', { status: 'not_found' }, false], ['reverseDns', { status: 'skipped' }, true],
+    ['securityTxt', { state: 'unsupported', status: 'unsupported' }, true], ['securityTxt', { state: 'unavailable', status: 'error' }, false],
+    ['sslbl', { fingerprintSha1: 'a'.repeat(40) }, false],
+  ];
+  for (const [id, fields, admitted] of sources) {
+    const changed = structuredClone(document);
+    changed.sources[id] = { ...changed.sources[id], ...fields };
+    const read = parseLookupEvidenceReplay(JSON.stringify(changed));
+    const label = `${id} ${JSON.stringify(fields)}`;
+    if (admitted) assert.deepEqual([(await read).availability, reported(changed)], ['unknown', 'Unknown'], label);
+    else {
+      await assert.rejects(read, /collection contract/u, label);
+      assert.throws(() => reported(changed), /collection contract/u, label);
+    }
+  }
 });
 
 test('a later export does not reorder Case observations or create a repeated observation', async () => {
