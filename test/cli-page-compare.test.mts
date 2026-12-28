@@ -87,6 +87,10 @@ describe('offline static page comparison', () => {
     });
     assert.throws(() => parseCliArguments(['page-compare', 'same.json', 'same.json']), /different input files/u);
     assert.throws(() => buildCliPageComparison(savedLookup('same.example'), savedLookup('same.example')), /two different domains/u);
+    for (const spelling of ['SAME.EXAMPLE', 'same.example.']) {
+      const respelled = JSON.stringify({ ...JSON.parse(savedLookup('same.example')), registrableDomain: spelling });
+      assert.throws(() => buildCliPageComparison(savedLookup('same.example'), respelled), /two different domains/u, spelling);
+    }
     const unsupported = JSON.parse(savedLookup('missing.example'));
     delete unsupported.availability.pageIdentity;
     assert.throws(() => buildCliPageComparison(JSON.stringify(unsupported), savedLookup('right.example')), /deep lookup/u);

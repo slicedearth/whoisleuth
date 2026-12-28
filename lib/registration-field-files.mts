@@ -9,7 +9,7 @@ import { BULK_SESSION_SCHEMA } from '../packages/contracts/workspace-portability
 import { mergeBulkSessions } from '../packages/workspace/bulk-session-model.mts';
 import { parseLookupEvidenceReplay } from './lookup-evidence-replay.mts';
 import { bulkRegistrationCopy, caseRegistrationCopies, evidenceRegistrationCopy, lookupRegistrationCopy, type RetainedRegistrationCopy } from './registration-field-history.mts';
-import { isLookupEvidenceText, isSavedDomainLookup, selectSavedLookupReviewInput, type SavedLookupAdmission } from './saved-lookup-document.mts';
+import { canonicalSavedLookup, isLookupEvidenceText, isSavedDomainLookup, selectSavedLookupReviewInput, type SavedLookupAdmission } from './saved-lookup-document.mts';
 
 export const MAX_REGISTRATION_FILE_BYTES = Math.max(MAX_CLI_LOOKUP_BYTES, MAX_EDITABLE_CASE_INPUT_BYTES);
 const DOMAIN_ONLY = 'The field history reads domain Lookups only.';
@@ -33,7 +33,7 @@ export async function readRegistrationCopies(raw: string, position: number, admi
   const selected = selectSavedLookupReviewInput(raw, admission);
   if (selected.kind === 'lookup_evidence') return evidence();
   if (!isSavedDomainLookup(selected.document)) throw new TypeError(DOMAIN_ONLY);
-  return [own(lookupRegistrationCopy(selected.document, 'lookup'))];
+  return [own(lookupRegistrationCopy(canonicalSavedLookup(selected.document), 'lookup'))];
 }
 
 /** The one domain that every copy can be compared for, or null when the reader has to choose. */

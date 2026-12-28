@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS } from '../contracts/local-application.mts';
+import { LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS, localApplicationPortProblem } from '../contracts/local-application.mts';
 
 export function parseLocalApplicationArguments(args: readonly string[]) {
   if (args.length > 12 || args.some(value => value.length > LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS || /[\u0000-\u001f\u007f]/u.test(value))) throw new TypeError('Local application arguments exceed their bounds.');
@@ -27,6 +27,8 @@ export function parseLocalApplicationArguments(args: readonly string[]) {
     return { operation: 'check' as const, workspace, contents };
   }
   const rawPort = parsed.values.port ?? '0';
-  if (!/^(?:0|[1-9][0-9]{0,4})$/u.test(rawPort) || Number(rawPort) > 65_535) throw new TypeError('The local port must be between 0 and 65535.');
-  return { operation: 'start' as const, workspace, port: Number(rawPort), create: parsed.values.init ?? false, offline: parsed.values.offline ?? false };
+  const port = /^(?:0|[1-9][0-9]{0,4})$/u.test(rawPort) ? Number(rawPort) : Number.NaN;
+  const problem = localApplicationPortProblem(port);
+  if (problem) throw new TypeError(problem);
+  return { operation: 'start' as const, workspace, port, create: parsed.values.init ?? false, offline: parsed.values.offline ?? false };
 }

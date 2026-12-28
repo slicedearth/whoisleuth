@@ -1,7 +1,7 @@
 <script lang="ts">
   import HostnameSubstitution from '#lib/components/HostnameSubstitution.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
-  import { publicLinkParts } from '#lib/analysis/public-link-inspector.ts';
+  import { publicLinkParts, publicLinkScopeNote } from '#lib/analysis/public-link-inspector.ts';
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
   import { describeHostnameBoundary } from '../../../../packages/analysis/hostname-boundary.mts';
   import type { LinkIntake } from '../../../../packages/investigation/link-intake.mts';
@@ -28,8 +28,7 @@
   const inside = (id: string) => intake.links.filter(link => link.parentId === id);
   const named = (index: number) => `${labelPrefix ? `${labelPrefix} ` : ''}link ${index}`;
   const embeddedCount = $derived(intake.links.length - topLevel.length);
-  const incomplete = $derived(intake.bounded || intake.rejected > 0);
-  const scopeNote = $derived(intake.bounded ? 'Only part of the input was examined.' : 'Some addresses were excluded from review.');
+  const scopeNote = $derived(publicLinkScopeNote(intake));
   const summaryLabel = $derived(labelPrefix ? `${labelPrefix.charAt(0).toUpperCase()}${labelPrefix.slice(1)} summary` : 'Summary');
   const EMBEDDED_CAVEAT = 'An address inside a link is part of its text, not evidence of a redirect. No address was opened.';
   const heading = (index: number) => { const name = named(index); return name.charAt(0).toUpperCase() + name.slice(1); };
@@ -66,8 +65,8 @@
       <div><dt>Registrable domain</dt><dd><code class="registrable">{link.registrationDomain ?? 'Unavailable'}</code>{@render boundaryNote(link.hostname)}</dd></div>
       <div class={{ embedded: embedded.length > 0 }}><dt>Addresses written inside it</dt><dd>
         {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}</li>{/each}</ul><p>{EMBEDDED_CAVEAT}</p>
-        {:else if incomplete}No supported nested addresses reviewed.{:else}None found{/if}
-        {#if incomplete}<p>{scopeNote}</p>{/if}
+        {:else if scopeNote}No supported nested addresses reviewed.{:else}None found{/if}
+        {#if scopeNote}<p>{scopeNote}</p>{/if}
       </dd></div>
     </dl>
     {#if link.displayedHostname}
@@ -76,7 +75,7 @@
   </div>
 {:else if topLevel.length > 1}
   <div class="summary" role="group" aria-label={summaryLabel}>
-    {#if incomplete}
+    {#if scopeNote}
       <p>Reviewed {topLevel.length} links and {embeddedCount} supported nested {embeddedCount === 1 ? 'address' : 'addresses'}. {scopeNote}</p>
     {:else}
     <p>In the reviewed text: {topLevel.length} links, with {embeddedCount === 0 ? 'no addresses' : embeddedCount === 1 ? '1 address' : `${embeddedCount} addresses`} written inside them. Each link and the link it was found in are listed below.</p>

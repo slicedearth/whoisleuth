@@ -35,6 +35,14 @@ test('local production instructions explicitly load development-only credentials
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('the application guides use the current names of the public example and Case form controls', async () => {
+  const paragraphs = async (guide: string) => (await documentation(guide)).split('\n\n').map(text => text.replaceAll('\n', ' '));
+  const inspector = (await paragraphs('docs/application-intake.md')).find(text => text.includes('/link-inspector'));
+  assert.ok(inspector?.includes('**Try this example**'));
+  const practice = (await paragraphs('docs/application-dashboard.md')).find(text => text.includes('**Jump to Case forms**'));
+  assert.ok(practice?.includes('**Practise with Case forms**'));
+});
+
 test('critical profiles and the canonical compatibility reference identify current writers', async () => {
   const [readme, productBoundary, registryContract, portableContracts, caseContracts] = await Promise.all([
     documentation('README.md'),

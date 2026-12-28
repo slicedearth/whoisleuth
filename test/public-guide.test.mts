@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   commonMistakes,
@@ -54,7 +55,9 @@ import { publicTerminalFields } from '../frontend/src/lib/analysis/public-termin
 import { commandTokens } from '../frontend/src/lib/command-tokens.ts';
 import { PUBLIC_EXAMPLE_LOADERS } from '../frontend/src/lib/generated/public-examples.ts';
 import { PUBLIC_TERMINAL_DEMO } from '../frontend/src/lib/generated/public-terminal-demo.ts';
-import { KEY_GUIDE } from '../frontend/src/lib/reading-reference.ts';
+import { FILE_GUIDE, KEY_GUIDE } from '../frontend/src/lib/reading-reference.ts';
+import { parseCliArguments } from '../cli/arguments.mts';
+import { CLI_COMMAND_REGISTRY } from '../cli/command-reference.mts';
 import { buildLookupBrowserHelpFrame } from '../cli/lookup-browser-view.mts';
 
 test('the resource directory and breadcrumbs lead to real pages or existing guide sections', () => {
@@ -90,6 +93,39 @@ test('the printable shortcut reference covers the actual CLI browser help, inclu
     for (const key of keys) assert.equal(rows.filter(row => row[1] === key).length, 1, key);
   }
   assert.match(rows.find(row => row[1] === ':')![2], /panel or local action/u);
+});
+
+test('the file guide saves a reusable Lookup original and names only flags its commands accept', async () => {
+  const lookup = FILE_GUIDE.find(file => file.name === 'Private Lookup JSON')!;
+  const words = lookup.from.replace(/^CLI /u, '').split(' ').filter(word => word !== 'with');
+  assert.equal(words[0], 'lookup');
+  const saved = parseCliArguments(['lookup', 'example.test', ...words.slice(1)]);
+  assert.ok(saved.action === 'lookup');
+  assert.equal(saved.output, 'json', 'a saved original must be JSON whatever its filename says');
+  assert.ok(saved.destination);
+  // The written guide gives the same command.
+  const guide = await readFile(new URL('../docs/cli-lookup.md', import.meta.url), 'utf8');
+  const documented = /^whoisleuth (lookup example\.test .*--json --output \S+)$/mu.exec(guide);
+  assert.ok(documented);
+  const written = parseCliArguments(documented[1]!.split(' '));
+  assert.ok(written.action === 'lookup');
+  assert.deepEqual([written.output, written.destination], [saved.output, saved.destination]);
+  const readers: readonly (readonly [action: string, ...rest: string[]])[] = [
+    ['view'], ['verify-artifact'], ['diff', 'second.json'], ['export', '--output', 'evidence.json'],
+  ];
+  for (const [action, ...rest] of readers) {
+    assert.equal(parseCliArguments([action, saved.destination, ...rest]).action, action);
+  }
+  for (const file of FILE_GUIDE) for (const text of [file.from, ...Object.values(file.actions)]) {
+    const named = [...text.matchAll(/CLI ([a-z][a-z-]*)/gu)].map(match => {
+      const command = CLI_COMMAND_REGISTRY.find(item => item.command === match[1]);
+      assert.ok(command, `${file.name}: ${match[1]}`);
+      return command;
+    });
+    for (const flag of text.match(/--[a-z][a-z-]*/gu) ?? []) {
+      assert.ok(named.some(command => command.grammar.options.some(item => item.option === flag)), `${file.name}: ${flag}`);
+    }
+  }
 });
 
 test('the browser field examples agree with the rendered terminal and the saved JSON or give no match', async () => {
@@ -341,6 +377,14 @@ test('glossary, FAQ, state, and mistake content is bounded and deterministic', (
   assert.match(credentialSurfaceDefinition, /Unknown associations remain explicit/iu);
   assert.match(credentialSurfaceDefinition, /forms are not submitted/iu);
   assert.match(glossaryTerms.find((item) => item.term === 'Website profile snapshot')?.definition || '', /not proof of compromise/i);
+  // The reporting task needs an exact address, so its first step must say which checks can answer for one.
+  const checkLive = resourceGuideGoals.find((goal) => goal.id === 'report-a-harmful-site')?.steps.find((step) => step.id === 'check-live');
+  const liveAnswer = guideFaqs.find((item) => checkLive?.href === `#question-${documentationAnchor(item.question)}`)?.answer || '';
+  assert.match(liveAnswer, /homepage unless[^.]*Collect the selected URL instead of the homepage/iu);
+  assert.match(liveAnswer, /sends[^.]*path and query[^.]*application server[^.]*website/iu);
+  assert.match(liveAnswer, /same address and website scope/iu);
+  assert.match(liveAnswer, /watchlist check never[^.]*page[^.]*hosted monitoring[^.]*no website/iu);
+  assert.match(liveAnswer, /failed request[^.]*not removal/iu);
   assert.doesNotMatch(guideFaqs.find((item) => item.question === 'How do I export or delete saved work?')?.answer || '', /local-storage controls/iu);
 
   const strings = allStrings({ publicInputRoutes, resourceGuideGoals, toolGuides, referenceGuides, resultStates, glossaryTerms, guideFaqs, commonMistakes });

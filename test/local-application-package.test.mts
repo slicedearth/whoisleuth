@@ -33,16 +33,18 @@ describe('local application package', () => {
     });
     assert.equal(extra.status, 2);
     assert.doesNotMatch(extra.stdout + extra.stderr, /private-marker/);
-    for (const args of [[], ['--help'], ['-h'], ['--version'], ['--offline'], ['--host', '0.0.0.0']]) {
+    const unopened = path.join(tmpdir(), 'local-port-refusal', 'absent', 'workspace');
+    for (const args of [[], ['--help'], ['-h'], ['--version'], ['--offline'], ['--host', '0.0.0.0'], ['--workspace', unopened, '--init', '--port', '80']]) {
       const result = spawnSync(process.execPath, ['--import', new URL('../tools/browser-server-egress-guard.mts', import.meta.url).href, path.resolve(entry), ...args], {
         encoding: 'utf8', timeout: 10_000, maxBuffer: 16_384,
       });
       assert.equal(result.error, undefined); assert.equal(result.signal, null);
-      const invalid = args[0] === '--offline' || args[0] === '--host';
+      const invalid = ['--offline', '--host', '--workspace'].includes(args[0] ?? '');
       assert.equal(result.status, invalid ? 2 : 0);
       if (invalid) {
         assert.equal(result.stdout, ''); assert.match(result.stderr, /^Local application error: /u);
         assert.ok(result.stderr.length < 1_024);
+        if (args.includes('80')) { assert.match(result.stderr, /--port 0/u); assert.ok(!result.stderr.includes(unopened)); }
       } else {
         assert.equal(result.stderr, '');
         if (args[0] === '--version') assert.match(result.stdout, /^\d+\.\d+\.\d+\n$/u);
@@ -76,6 +78,12 @@ describe('local application package', () => {
       assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', '--check-contents', ...extra]), /only with --workspace/u);
     }
     assert.equal(parseLocalApplicationArguments(['--workspace', './existing']).port, 0);
+    for (const port of [0, 79, 81, 443, 8080]) {
+      assert.equal(parseLocalApplicationArguments(['--workspace', './existing', '--port', String(port)]).port, port);
+    }
+    for (const port of ['80', '65536', '-1']) {
+      assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', `--port=${port}`]), /port/iu, port);
+    }
     assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace']), { operation: 'check', workspace: './existing', contents: false });
     assert.throws(() => parseLocalApplicationArguments(['--check-workspace']));
     for (const flags of [['--init'], ['--offline'], ['--port=0']]) {

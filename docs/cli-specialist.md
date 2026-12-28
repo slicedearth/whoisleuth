@@ -415,7 +415,9 @@ For a downloaded plain-domain feed, use
 Repeat `--select exclude:literal` to veto a literal substring before the result
 bound, including for exact-host selections. At most 20 positive and 20 negative
 terms of 3–80 characters are supported; at least one positive term or exact host
-is required. Matching uses canonical ASCII/punycode text without token, typo,
+is required. One command accepts 161 arguments and each selector uses two, so a
+review has room for at most 78 selectors of all kinds. The context file and output
+options use the same allowance. Matching uses canonical ASCII/punycode text without token, typo,
 confusable or regular-expression expansion. These offline selectors do not infer
 saved browser campaign identity or default priority.
 This is an offline literal match, not a feed download or target Lookup. The

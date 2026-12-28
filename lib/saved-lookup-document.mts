@@ -297,6 +297,26 @@ function requiredStatus(value: unknown, allowed: Set<string>, field: string): st
   return value;
 }
 
+/** Admission accepts a retained domain in any letter case and with a root dot. */
+function canonicalSavedDomain(value: string): string {
+  return value.toLowerCase().replace(/\.$/u, '');
+}
+
+/**
+ * One admitted Lookup under the domain that admission matched, for comparison with
+ * other copies. The document that a reader opens or saves keeps its own spelling.
+ */
+function canonicalSavedLookup(document: SavedLookupDocument): SavedLookupDocument {
+  const availability = objectOrNull(document.availability);
+  const registrableDomain = canonicalSavedDomain(document.registrableDomain);
+  return {
+    ...document,
+    registrableDomain,
+    ...(typeof availability?.domain === 'string'
+      ? { availability: { ...availability, domain: canonicalSavedDomain(availability.domain) } } : {}),
+  };
+}
+
 function assertLookupQueryIdentity(
   document: UnknownRecord,
   query: string,
@@ -320,7 +340,7 @@ function assertLookupQueryIdentity(
   }
 
   const registrableDomain = requiredBoundedString(document.registrableDomain, 'registrableDomain');
-  if (classified.registrableDomain !== registrableDomain.toLowerCase().replace(/\.$/u, '')) {
+  if (classified.registrableDomain !== canonicalSavedDomain(registrableDomain)) {
     throw new TypeError('query must identify the declared registrable domain.');
   }
   if (document.inputHostname !== undefined
@@ -333,7 +353,7 @@ function assertLookupQueryIdentity(
   const availability = objectOrNull(document.availability);
   if (availability) {
     if (availability.domain != null && (typeof availability.domain !== 'string'
-      || availability.domain.toLowerCase().replace(/\.$/u, '') !== classified.registrableDomain)) {
+      || canonicalSavedDomain(availability.domain) !== classified.registrableDomain)) {
       throw new TypeError('availability.domain must identify the registrable domain.');
     }
     // Earlier files can omit the exact observation hostname. Its absence still
@@ -557,6 +577,7 @@ function isSavedDomainLookup(document: CliLookupDocument | null): document is Sa
 export {
   DOMAIN_SAVED_LOOKUP_ADMISSION,
   admitParsedSavedLookupDocument,
+  canonicalSavedLookup,
   isLookupEvidenceText,
   isSavedDomainLookup,
   normalizeSavedLookupDocument,

@@ -1,6 +1,7 @@
 import '../tools/browser-server-egress-guard.mts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { access } from 'node:fs/promises';
 import { describe, test } from 'node:test';
 import { TECHNOLOGY_REVIEWED_FIXTURES } from '../fixtures/technology-reviewed-fixtures.mts';
 
@@ -145,6 +146,39 @@ describe('offline source-health composition', () => {
     assert.match(annotations, /::warning title=Retained source stale%3A CISA KEV catalogue projection::/u);
     assert.match(annotations, /::warning title=Retained source unavailable%3A Registry compatibility fixtures::/u);
     assert.doesNotMatch(annotations, /SSL certificate|evaluation|UNPROVEN|LIMITED/u);
+  });
+
+  test('a failed owner points to an offline check first and labels any check that makes requests', async () => {
+    const failed = () => { throw new Error('/private/owner/path is unavailable'); };
+    const report = await buildSourceHealthReport({ now: daysAfterKevRelease(1), builders: {
+      browserCatalogue: failed, infrastructure: failed, registrarStanding: failed, registryFixtures: failed, kev: failed,
+    } });
+    assert.equal(report.networkRequests, 0);
+    const formatted = formatSourceHealthReport(report), annotations = formatSourceHealthAnnotations(report);
+    assert.doesNotMatch(formatted + annotations, /private|owner\/path/u);
+    const block = (label: string) => {
+      const lines = formatted.split('\n'), start = lines.findIndex(line => line.startsWith('UNAVAILABLE') && line.endsWith(label));
+      assert.ok(start >= 0, label);
+      const next = lines.findIndex((line, index) => index > start && !line.startsWith('  '));
+      return lines.slice(start, next).join('\n');
+    };
+    const live = { browser_library_catalogue: /every pinned upstream source/u, common_infrastructure: /cloud and edge ranges/u,
+      registrar_standing_catalogue: /IANA registrar list.*ICANN/u };
+    for (const id of [...Object.keys(live), 'registry_fixtures', 'cisa_kev_catalogue']) {
+      const item = report.entries.find(value => value.id === id)!;
+      assert.equal(item.state, 'unavailable', id);
+      const annotation = annotations.split('\n').find(line => line.includes(item.label))!;
+      for (const text of [block(item.label), annotation, item.action]) {
+        const command = text.indexOf(item.strictCommand), sources = live[id as keyof typeof live];
+        assert.ok(command >= 0, id);
+        if (!sources) { assert.doesNotMatch(text, /live/iu, id); continue; }
+        const local = /node --test (test\/[a-z-]+\.test\.mts)/u.exec(text);
+        assert.ok(local && local.index < command, `${id} names its offline check first`);
+        await access(new URL(`../${local[1]}`, import.meta.url));
+        assert.match(text, /live check/iu, id);
+        assert.match(text, sources, id);
+      }
+    }
   });
 
   test('reports predictably aged optional sources by default and reserves failure for strict mode', async () => {

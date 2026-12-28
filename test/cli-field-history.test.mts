@@ -94,6 +94,21 @@ test('the domain is only assumed when the copies share exactly one', async () =>
   assert.match((await run({ 'a.json': lookup(), 'b.json': lookup('other.example') }, '--field', 'registrar', '--domain', 'shop.example')).stderr, /Input 2 holds no copy/u);
 });
 
+test('a saved Lookup keeps its place in one domain history when the file spells the name another way', async () => {
+  const field = async (first: string) => {
+    const result = await run({ 'a.json': first, 'b.json': evidence, 'c.json': caseFile }, '--field', 'expires', '--json');
+    assert.equal(result.code, EXIT_CODES.SUCCESS, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const expected = await field(lookup());
+  for (const spelling of ['SHOP.EXAMPLE', 'shop.example.']) {
+    assert.deepEqual(await field(JSON.stringify({ ...JSON.parse(lookup()), registrableDomain: spelling })), expected, spelling);
+  }
+  const other = await run({ 'a.json': JSON.stringify({ ...JSON.parse(lookup('other.example')), registrableDomain: 'OTHER.EXAMPLE' }), 'b.json': evidence }, '--field', 'expires', '--json');
+  assert.equal(other.code, EXIT_CODES.USAGE);
+  assert.equal(other.stdout, '');
+});
+
 test('an unreadable or unsupported input stops the whole comparison', async () => {
   for (const [input, reason] of [['{', /not valid JSON/u], ['{"schema":"whoisleuth.cli.lookup-diff","version":1}', /Input 2 could not be read/u], [lookup().slice(0, -5), /Input 2 could not be read/u]] as const) {
     const result = await run({ 'a.json': lookup(), 'b.json': input }, '--field', 'created');

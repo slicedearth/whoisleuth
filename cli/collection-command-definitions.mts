@@ -271,7 +271,7 @@ export const COLLECTION_COMMAND_DEFINITIONS = Object.freeze({
         'Generate a bounded candidate set, collect a selected subset, and produce a supervised review queue.',
       example:
         'whoisleuth discover-scan example.test --scan-limit 50 --checkpoint scan.json --json',
-      boundary: `This command performs network collection. Fast compact lookup is the default; deep mode is capped at ${bulkQueryLimit('deep')} candidates. Allowlisting changes review priority only and shared infrastructure remains a lead, not attribution. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. ${FAILURE_POLICY_BOUNDARY}`,
+      boundary: `This command performs network collection. Fast compact lookup is the default; deep mode is capped at ${bulkQueryLimit('deep')} candidates. --resolver applies only to DNS record and delegation questions, when collection needs them; registry, WHOIS and website endpoint addresses still use the system-default resolver when a request is attempted. Allowlisting changes review priority only and shared infrastructure remains a lead, not attribution. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. ${FAILURE_POLICY_BOUNDARY}`,
     },
     collection: {
       scope: `Scans at most ${COLLECTION_CEILINGS} candidates, with concurrency capped at ${CONCURRENCY_CEILINGS}.`,

@@ -1,5 +1,5 @@
 import { createLinkIntake, type LinkIntake } from '../../../../packages/investigation/link-intake.mts';
-import { MAX_INTAKE_URL_LENGTH } from '../../../../packages/contracts/message-intake.mts';
+import { MAX_INTAKE_LINKS, MAX_INTAKE_URL_LENGTH } from '../../../../packages/contracts/message-intake.mts';
 import { parseCredentialFreeHttpUrl } from '../../../../packages/evidence/lookup-target.mts';
 
 // Plain pasted input is separate from the broader file/document intake budget.
@@ -16,6 +16,14 @@ export type PublicLinkInspection = Readonly<
 
 export function publicLinkInputFits(value: string, maximum: number): boolean {
   return value.length <= maximum && new TextEncoder().encode(value).byteLength <= maximum;
+}
+
+/** What a review left out. A full list does not show that more links existed, only that any more would be missing. */
+export function publicLinkScopeNote(intake: LinkIntake): string | null {
+  if (!intake.bounded) return intake.rejected > 0 ? 'Some addresses were excluded from review.' : null;
+  return intake.links.length >= MAX_INTAKE_LINKS
+    ? `This review lists up to ${MAX_INTAKE_LINKS} addresses, so any others may be left out.`
+    : 'Only part of the input was examined.';
 }
 
 /** Read only an admitted target. Escaping a byte can expand it to three characters.

@@ -44,6 +44,11 @@ export function strictDomainFeedHostname(value: unknown): string {
     || !/^[\p{L}\p{N}\p{M}.-]+$/u.test(value) || value.endsWith('.') || !value.includes('.')) return '';
   return normalizeDomain(value);
 }
+const HOST_PROBLEM = 'Feed hosts must be literal plain domain names.';
+/** Why one exact host is refused, in fixed words that never repeat it. */
+export function domainFeedHostProblem(value: unknown): string | null {
+  return strictDomainFeedHostname(value) ? null : HOST_PROBLEM;
+}
 export type DomainFeedSelection = Readonly<{ hosts: readonly string[]; terms: readonly string[]; negativeTerms?: readonly string[]; brandProfileId: string | null }>;
 export function normalizeDomainFeedSelection(value: { hosts?: readonly string[]; terms?: readonly string[]; negativeTerms?: readonly string[]; brandProfileId?: string | null }): DomainFeedSelection {
   assertWorkspaceInputGraph(value, 'Domain feed selection');
@@ -53,7 +58,7 @@ export function normalizeDomainFeedSelection(value: { hosts?: readonly string[];
   if (!Array.isArray(hosts) || hosts.length > DOMAIN_FEED_LIMITS.hosts || !Array.isArray(terms) || terms.length > DOMAIN_FEED_LIMITS.terms)
     throw new RangeError('Feed selection is limited to 200 exact hosts and 20 literal terms.');
   const canonicalHosts = hosts.map(strictDomainFeedHostname);
-  if (canonicalHosts.some(host => !host)) throw new TypeError('Feed hosts must be literal plain domain names.');
+  if (canonicalHosts.some(host => !host)) throw new TypeError(HOST_PROBLEM);
   const canonicalTerms = normalizeBrandKeywordTerms(terms);
   const negativeTerms = Object.hasOwn(value, 'negativeTerms') ? normalizeBrandKeywordTerms(value.negativeTerms) : undefined;
   const brandProfileId = value.brandProfileId ?? null;

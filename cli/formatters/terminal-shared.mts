@@ -81,14 +81,25 @@ function terminalRecord(value: unknown): TerminalRecord {
     : {};
 }
 
-function terminalCount(value: unknown): number {
-  const count = Number(value);
-  return Number.isSafeInteger(count) && count >= 0 ? Math.min(count, 999) : 0;
+/** A retained count, or null when the record holds none. A recorded zero is a measurement; a missing value is not. */
+function terminalMeasuredCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function terminalDisplayCount(value: unknown): string {
-  const count = Number(value);
-  return Number.isSafeInteger(count) && count >= 0 ? String(count) : '0';
+  const count = terminalMeasuredCount(value);
+  return count === null ? 'not recorded' : String(count);
+}
+
+/** A count before its label, such as `2 inputs`, or `inputs not recorded` when the record holds none. */
+function terminalCountText(value: unknown, one: string, many = one, subject = many): string {
+  const count = terminalMeasuredCount(value);
+  return count === null ? `${subject} not recorded` : `${count} ${count === 1 ? one : many}`;
+}
+
+/** The length of a retained list, or null when the record holds no list. */
+function terminalListCount(value: unknown): number | null {
+  return Array.isArray(value) ? value.length : null;
 }
 
 function terminalCountSummary(
@@ -121,9 +132,11 @@ export {
   boundedTerminalList,
   boundedTerminalWithSuffix,
   safeTerminalValue,
-  terminalCount,
   terminalCountSummary,
+  terminalCountText,
   terminalDisplayCount,
+  terminalListCount,
+  terminalMeasuredCount,
   terminalRecord,
   titleCase,
 };

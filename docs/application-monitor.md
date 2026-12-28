@@ -101,12 +101,16 @@ check** means that a later check found an equal value from the same source. If
 the latest check shows a different value, or could not answer, the change says
 that instead.
 
-A changed risk score names the version of the risk model that gave it. A score
-from another version is listed as a change of its own and does not confirm,
-contradict or reverse the first one. **Model not recorded** marks a score that
-was saved before the version was kept, and no later check can confirm it. While
-a score cannot be confirmed, its domain can be marked as reviewed but not
-resolved in the review inbox.
+A change to a risk score needs two scores from the same known version of the risk
+model, and the change names that version. A switch to another version is not a
+change. A score from another version does not confirm, contradict or reverse an
+earlier change. **Model not recorded** marks a score change that was saved before
+the version was kept, and no later check can confirm it.
+
+A change to the score alone appears in the check history but does not open a
+review. When something else about the domain also changed, the score is listed
+with it. A score that cannot be confirmed can then stop the item from being
+resolved in the review inbox. You can still mark it as reviewed.
 
 - **Mark as reviewed** covers only the changes on screen. If a newer change
   arrived, or another tab recorded a review, nothing is saved and the current

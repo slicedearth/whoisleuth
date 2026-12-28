@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
-import { MAX_EMBEDDED_LINK_DEPTH } from '../packages/contracts/message-intake.mts';
+import { MAX_EMBEDDED_LINK_DEPTH, MAX_INTAKE_LINKS } from '../packages/contracts/message-intake.mts';
 import type { Page } from '@playwright/test';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES } from '../frontend/src/lib/analysis/public-link-inspector.ts';
@@ -256,6 +256,20 @@ test('the link summary distinguishes excluded and unexamined nested links from n
   await inspect(within('https://notice.example/'));
   await expect(summary).toContainText('notice.example');
   await expect(summary).not.toContainText('excluded from review');
+});
+
+test('a full link list says more may be left out, and a shorter list does not', async ({ page }) => {
+  const inspector = await openInspector(page, false);
+  const results = inspector.getByRole('region', { name: 'Parsed links', exact: true });
+  await page.getByRole('radio', { name: 'Pasted text', exact: true }).check();
+  for (const count of [MAX_INTAKE_LINKS - 1, MAX_INTAKE_LINKS, MAX_INTAKE_LINKS + 1]) {
+    await page.getByLabel('Text containing links', { exact: true })
+      .fill(Array.from({ length: count }, (_, index) => `https://link-${index}.example/`).join('\n'));
+    await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
+    await expect(results.getByRole('status').first()).toContainText(`${Math.min(count, MAX_INTAKE_LINKS)} addresses found`);
+    await expect(results.getByText('may be left out')).toHaveCount(count < MAX_INTAKE_LINKS ? 0 : 2);
+    await expect(results).not.toContainText('Only part of');
+  }
 });
 
 test('the parsed result attributes direct and embedded addresses, and the worked example leaves the visitor review intact', async ({ page }) => {

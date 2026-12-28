@@ -249,6 +249,15 @@ const SHARED_PRIVACY_FACTS: readonly PrivacyFact[] = Object.freeze([
     ],
   },
   {
+    id: 'demo-walkthrough',
+    clauses: [
+      /walkthrough keeps your progress, the Case status you choose and any note you type in this tab.s storage/iu,
+      /survive a reload and are not sent anywhere/iu,
+      /(?:\*\*)?Reset demo(?:\*\*)? or closing the tab removes them/iu,
+      /Export demo case report(?:\*\*)? downloads them with the fictional evidence and the export time/iu,
+    ],
+  },
+  {
     id: 'case-practice',
     clauses: [
       /Case-form practice keeps edits and unfinished forms only in page memory/iu,

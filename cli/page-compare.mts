@@ -2,7 +2,7 @@ import { buildBulkComparisonEvidence } from '../lib/bulk-comparison-evidence.mts
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
 import { comparePageBaselines } from '../packages/comparison/page-similarity.mts';
 import { CliUsageError } from './errors.mts';
-import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
+import { canonicalSavedLookup, parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import {
   CLI_PAGE_COMPARE_SCHEMA,
   CLI_PAGE_COMPARE_VERSION,
@@ -53,7 +53,7 @@ function buildCliPageComparison(
 ) {
   const leftDocument = parseSavedLookupDocument(leftText, { label: 'Left page-comparison input' });
   const rightDocument = parseSavedLookupDocument(rightText, { label: 'Right page-comparison input' });
-  if (leftDocument.registrableDomain === rightDocument.registrableDomain) {
+  if (canonicalSavedLookup(leftDocument).registrableDomain === canonicalSavedLookup(rightDocument).registrableDomain) {
     throw new CliUsageError('Page comparison requires lookup documents for two different domains.');
   }
   const left = comparisonContext(leftDocument);

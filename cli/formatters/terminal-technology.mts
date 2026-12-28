@@ -5,7 +5,7 @@ import {
   type TechnologyEvidenceRole,
 } from '../../lib/technology-evidence-role.mts';
 import { MAX_OBSERVATION_LIMITATIONS, readObservationTime } from '../../packages/evidence/observation.mts';
-import { boundedTerminalList, safeTerminalValue, terminalCount, terminalRecord, titleCase, type TerminalRecord } from './terminal-shared.mts';
+import { boundedTerminalList, safeTerminalValue, terminalCountText, terminalMeasuredCount, terminalRecord, titleCase, type TerminalRecord } from './terminal-shared.mts';
 
 const ROLE_LABELS: Record<TechnologyEvidenceRole, string> = {
   observed_edge: 'Observed edge',
@@ -47,7 +47,7 @@ export function appendTechnologyLines(lines: string[], input: {
     const finding = terminalRecord(value);
     return { finding, roles: technologyEvidenceRoles(finding) };
   });
-  lines.push(`Technology     ${titleCase(technology.status)} · ${findings.length} indicator${findings.length === 1 ? '' : 's'}`);
+  lines.push(`Technology     ${titleCase(technology.status)} · ${terminalCountText(Array.isArray(technology.findings) ? findings.length : null, 'indicator', 'indicators')}`);
   if (suppliedFindings.length > findings.length) lines.push('Technology     Additional findings exceed the admitted profile limit');
   if (detail === 'summary') return;
 
@@ -97,8 +97,12 @@ export function appendTechnologyLines(lines: string[], input: {
   if (libraries.profileVersion !== 1 && libraries.profileVersion !== 2 && libraries.source !== 'derived') return;
   const suppliedLibraries = Array.isArray(libraries.findings) ? libraries.findings : [];
   const libraryFindings = suppliedLibraries.slice(0, MAX_LIBRARY_FINDINGS).map(terminalRecord);
-  const advisoryMatches = libraryFindings.filter((finding) => terminalCount(finding.advisoryCount) > 0).length;
-  lines.push(`JS libraries   ${titleCase(libraries.status)} · ${libraryFindings.length} apparent · ${advisoryMatches} with catalogue advisory match${advisoryMatches === 1 ? '' : 'es'}`);
+  const advisoryCounts = libraryFindings.map((finding) => terminalMeasuredCount(finding.advisoryCount));
+  const advisoryMatches = advisoryCounts.filter((count) => count !== null && count > 0).length;
+  const advisoryUnknown = advisoryCounts.filter((count) => count === null).length;
+  lines.push(`JS libraries   ${titleCase(libraries.status)} · ${Array.isArray(libraries.findings)
+    ? `${libraryFindings.length} apparent · ${advisoryMatches} with catalogue advisory match${advisoryMatches === 1 ? '' : 'es'}${advisoryUnknown ? ` · ${advisoryUnknown} without a recorded advisory count` : ''}`
+    : 'apparent libraries not recorded'}`);
   lines.push(observationLine('Lib observed', libraries.observedAt, generatedAt));
   if (suppliedLibraries.length > libraryFindings.length) lines.push('JS libraries   Additional findings exceed the admitted profile limit');
   if (detail !== 'verbose') return;
@@ -108,7 +112,7 @@ export function appendTechnologyLines(lines: string[], input: {
     lines.push(`Library        ${safeTerminalValue(library.name, 'Unnamed library')} · ${safeTerminalValue(library.apparentVersion, 'Version unavailable')}`);
     const methods = Array.isArray(library.detectionMethods) ? library.detectionMethods.slice(0, 4).map((value) => safeTerminalValue(value)) : [];
     lines.push(`  Detected by  ${methods.join(', ') || 'Not retained'}`);
-    lines.push(`  Advisories   ${terminalCount(library.advisoryCount)} catalogue matches`);
+    lines.push(`  Advisories   ${terminalCountText(library.advisoryCount, 'catalogue match', 'catalogue matches')}`);
     if (library.highestSeverity) lines.push(`  Severity     ${safeTerminalValue(library.highestSeverity)}`);
     for (const [field, label] of [['advisoryIdentifiers', 'Identifier'], ['knownExploitedIdentifiers', 'Known exploited']] as const) {
       const values = Array.isArray(library[field]) ? library[field] : [];

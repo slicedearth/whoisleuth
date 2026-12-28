@@ -18,6 +18,7 @@ import {
 } from '../packages/contracts/cli-lookup.mts';
 import {
   admitParsedSavedLookupDocument,
+  canonicalSavedLookup,
   isSavedDomainLookup,
   normalizeSavedLookupDocument,
   parseSavedLookupText,
@@ -313,6 +314,7 @@ async function readSavedLookupInputBounded(
 
 export {
   CLI_SAVED_LOOKUP_ADMISSION,
+  canonicalSavedLookup,
   isSavedDomainLookup,
   MAX_SAVED_LOOKUP_INPUT_BYTES,
   MAX_SAVED_LOOKUP_STRING_LENGTH,

@@ -1755,6 +1755,72 @@ describe('direct reports and saved Lookup diff', () => {
     ], NOW);
     assert.equal(unlabelled.independence.state, 'unverified');
   });
+
+  test('reads two admitted spellings of one domain as one subject without joining other names', async () => {
+    const respell = (document: string, domain: string) => {
+      const value = JSON.parse(document) as { registrableDomain: string; availability: { domain: string } };
+      value.registrableDomain = domain;
+      value.availability.domain = domain;
+      return JSON.stringify(value);
+    };
+    const earlier = savedLookup('history.example', '2026-06-01T00:00:00.000Z', '192.0.2.10');
+    const later = savedLookup('history.example', '2026-07-01T00:00:00.000Z', '192.0.2.20');
+    const execute = async (command: string, right: string) => {
+      const [stdout, stderr] = [capture(), capture()];
+      const code = await runCli([command, ...(command === 'view' ? [] : ['earlier.json']), 'later.json', '--json'], {
+        stdout: stdout.stream, stderr: stderr.stream, now: () => NOW,
+        readDiffInput: async source => source === 'earlier.json' ? earlier : right,
+        runUnifiedLookup: () => assert.fail('An offline history command must not collect.'),
+      });
+      return { code, stdout: stdout.value(), stderr: stderr.value() };
+    };
+    const spellings = ['HISTORY.EXAMPLE', 'history.example.', 'History.Example.'];
+    for (const command of ['diff', 'timeline', 'reconcile']) {
+      const expected = await execute(command, later);
+      assert.equal(expected.code, EXIT_CODES.SUCCESS, expected.stderr);
+      for (const spelling of spellings) {
+        const actual = await execute(command, respell(later, spelling));
+        assert.equal(actual.code, EXIT_CODES.SUCCESS, `${command} ${spelling}: ${actual.stderr}`);
+        const document = JSON.parse(actual.stdout), canonical = JSON.parse(expected.stdout);
+        // Only the diff names each file, and it repeats the spelling that the file holds.
+        if (command === 'diff') canonical.right.domain = spelling;
+        assert.deepEqual(document, canonical, `${command} ${spelling}`);
+      }
+    }
+    for (const spelling of spellings) {
+      const viewed = await execute('view', respell(later, spelling));
+      assert.equal(JSON.parse(viewed.stdout).registrableDomain, spelling);
+    }
+
+    const other = savedLookup('other.example', '2026-07-01T00:00:00.000Z');
+    for (const right of [other, respell(other, 'OTHER.EXAMPLE.')]) {
+      for (const command of ['timeline', 'reconcile']) {
+        const refused = await execute(command, right);
+        assert.equal(refused.code, EXIT_CODES.USAGE, command);
+        assert.equal(refused.stdout, '');
+        assert.match(refused.stderr, /one domain/u);
+      }
+      const { comparison, freshnessReference } = JSON.parse((await execute('diff', right)).stdout);
+      assert.deepEqual([comparison.leftDomain, comparison.rightDomain], ['history.example', 'other.example']);
+      assert.equal(freshnessReference, undefined, 'two domains have no shared history');
+    }
+
+    // One registration can cover several hostnames. Under either spelling, only two
+    // collections from the same hostname can show that its address changed.
+    const apex = scopedLookup('example.test', '2026-06-01T00:00:00.000Z', '192.0.2.10');
+    const earlierChild = scopedLookup('www.example.test', '2026-06-01T00:00:00.000Z', '192.0.2.10');
+    const child = scopedLookup('www.example.test', '2026-07-01T00:00:00.000Z', '192.0.2.20');
+    const rows = (left: string, right: string) => buildCliLookupDiff(left, right, NOW, { domainMode: 'same' }).comparison.rows;
+    assert.deepEqual(rows(apex, respell(child, 'EXAMPLE.TEST.')), rows(apex, child));
+    for (const right of [child, respell(child, 'EXAMPLE.TEST.')]) {
+      for (const [left, state, otherHostname] of [[apex, 'not_recorded', true], [earlierChild, 'different', false]] as const) {
+        const address = rows(left, right).find(row => row.id === 'dns-a');
+        assert.ok(address);
+        assert.deepEqual([address.state, address.left, address.right], [state, '192.0.2.10', '192.0.2.20']);
+        assert.equal(address.limitations.some(reason => reason.startsWith('The retained collection hostname differs')), otherHostname, state);
+      }
+    }
+  });
 });
 
 describe('resumable Bulk checkpoints', () => {

@@ -6,6 +6,19 @@ import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { buildCollectionPreflight, formatCollectionPreflight } from '../cli/collection-preflight.mts';
 
+const loadTyposquatGenerator = async () => ({
+  MAX_GENERATION_TLDS: 20, MUTATION_FAMILY_IDS: ['character_omission'],
+  MUTATION_LABELS: { character_omission: 'Character omission' },
+  normalizeMutationFamilyIds: () => [],
+  normalizeCustomDictionaryTerms: () => ({ values: [], rejectedCount: 0 }),
+  generateTyposquatCandidateSet: () => ({
+    inputValid: true, version: 1,
+    candidates: ['alpha.test', 'beta.test'].map(domain => ({
+      domain, source: 'example.test', tld: 'test', mutationTypes: ['character_omission'],
+    })),
+  }),
+});
+
 describe('multi-target collection preflights', () => {
   test('human plans disclose output, local persistence and allowlist scope without reading or writing them', () => {
     const document = buildCollectionPreflight({ command: 'bulk', targetCount: 2, deep: false, concurrency: 1,
@@ -40,18 +53,7 @@ describe('multi-target collection preflights', () => {
           stdout: { write(value) { stdout += value; } },
           stderr: { write(value) { stderr += value; } },
           readBulkInput: () => 'alpha.test\nbeta.test\n',
-          loadTyposquatGenerator: async () => ({
-            MAX_GENERATION_TLDS: 20, MUTATION_FAMILY_IDS: ['character_omission'],
-            MUTATION_LABELS: { character_omission: 'Character omission' },
-            normalizeMutationFamilyIds: () => [],
-            normalizeCustomDictionaryTerms: () => ({ values: [], rejectedCount: 0 }),
-            generateTyposquatCandidateSet: () => ({
-              inputValid: true, version: 1,
-              candidates: ['alpha.test', 'beta.test'].map(domain => ({
-                domain, source: 'example.test', tld: 'test', mutationTypes: ['character_omission'],
-              })),
-            }),
-          }),
+          loadTyposquatGenerator,
           runUnifiedLookup: async () => { requests += 1; return {}; },
         });
         assert.equal(code, EXIT_CODES.SUCCESS, stderr);
@@ -64,6 +66,47 @@ describe('multi-target collection preflights', () => {
       });
     }
   }
+
+  test('discovery plans name who receives record questions and endpoint names before any collection', async () => {
+    const noCollection = () => assert.fail('A plan must not collect.');
+    const plan = async (options: readonly string[]) => {
+      let stdout = '', stderr = '';
+      const code = await runCli(['discover-scan', 'example.test', '--plan', ...options], {
+        stdout: { write(value) { stdout += value; } }, stderr: { write(value) { stderr += value; } },
+        loadTyposquatGenerator, runUnifiedLookup: noCollection, safeFetch: noCollection,
+        resolvePublicAddresses: noCollection, whoisQuery: noCollection, fetchHomepage: noCollection,
+        collectTlsIntelligence: noCollection,
+      });
+      assert.equal(code, EXIT_CODES.SUCCESS, stderr);
+      return stdout;
+    };
+    for (const mode of ['--fast', '--deep']) {
+      for (const resolver of [[], ['--resolver', '8.8.8.8']]) {
+        const options = [mode, ...resolver], label = options.join(' ');
+        const document = JSON.parse(await plan([...options, '--json'])) as { disclosure: string[]; limitations: string[]; networkRequestsMade: boolean };
+        assert.equal(document.networkRequestsMade, false, label);
+        const questions = document.disclosure.filter(line => /record and delegation questions/iu.test(line));
+        const endpoints = document.disclosure.filter(line => /endpoint addresses/iu.test(line));
+        assert.equal(questions.length, 1, label);
+        assert.equal(endpoints.length, 1, label);
+        assert.equal(/selected public DNS resolvers/u.test(questions[0]!), resolver.length > 0, label);
+        assert.equal(/system-default/u.test(questions[0]!), resolver.length === 0, label);
+        assert.equal(/fallback.*RDAP/u.test(questions[0]!), mode === '--fast', label);
+        // A plan names recipients. It cannot promise that any of these requests will be made.
+        for (const line of [...questions, ...endpoints]) assert.match(line, /when (?:collection needs|such a request is attempted)/u, label);
+        assert.doesNotMatch(document.disclosure.join(' '), /\balways\b|\breceives?\b/iu, label);
+        assert.match(document.limitations.join(' '), /cached answers, skipped or failed steps.*provider policy.*avoid the requests/u, label);
+        // Choosing a resolver never moves endpoint resolution away from the runtime's own.
+        assert.match(endpoints[0]!, /system-default/u, label);
+        assert.match(endpoints[0]!, /RDAP/u, label);
+        for (const source of ['WHOIS', 'website', 'redirect', 'favicon', 'TLS']) {
+          assert.equal(endpoints[0]!.includes(source), mode === '--deep', `${label} ${source}`);
+        }
+        const terminal = (await plan(options)).replace(/\s+/gu, ' ');
+        for (const line of document.disclosure) assert.ok(terminal.includes(line), `${label}: ${line}`);
+      }
+    }
+  });
 
   test('reports an exact Bulk target count without collecting', async () => {
     let stdout = '';

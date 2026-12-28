@@ -122,7 +122,7 @@ URL rows read **Not retained**. In the Case step, **Back to Lookup** revisits
 the current evidence without resetting the Case, and **Explore the retained
 investigation timeline** groups observations by evidence family.
 
-**Jump to Case practice** takes you to **Practise with Case forms**, also linked
+**Jump to Case forms** takes you to **Practise with Case forms**, also linked
 from Resources. **Start with a task** offers three quick entries: **Review a
 reported link**, **Decide what the evidence supports** and **Check what changed
 after a report**. Each opens an existing scenario at the matching step. The

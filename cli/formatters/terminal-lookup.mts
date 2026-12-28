@@ -18,9 +18,10 @@ import {
   MAX_TLS_TERMINAL_ALT_NAMES,
   MAX_TLS_TERMINAL_PURPOSES,
   safeTerminalValue,
-  terminalCount,
   terminalCountSummary,
+  terminalCountText,
   terminalDisplayCount,
+  terminalListCount,
   terminalRecord,
   titleCase,
 } from './terminal-shared.mts';
@@ -460,19 +461,19 @@ function formatTerminalLookup(
         ['otherName', 'other name'], ['unclassified', 'other'],
       ]);
       if (detail !== 'summary' && (dnsAltNames.length || ipAltNames.length || sanClasses)) {
-        tlsLines.push(`SAN summary    ${sanClasses || `DNS ${dnsAltNames.length} · IP ${ipAltNames.length}`}${altNames.truncated ? ' · truncated' : ''}`);
+        tlsLines.push(`SAN summary    ${sanClasses || `DNS ${terminalDisplayCount(terminalListCount(altNames.dnsNames))} · IP ${terminalDisplayCount(terminalListCount(altNames.ipAddresses))}`}${altNames.truncated ? ' · truncated' : ''}`);
       }
       const chainCount = Array.isArray(tls.chain) ? tls.chain.length : 0;
       if (detail !== 'summary' && (chainCount || tls.chainTruncated === true)) {
-        tlsLines.push(`Chain          ${chainCount} retained certificate${chainCount === 1 ? '' : 's'}${tls.chainTruncated ? ' · truncated' : ''}`);
+        tlsLines.push(`Chain          ${terminalCountText(terminalListCount(tls.chain), 'retained certificate', 'retained certificates')}${tls.chainTruncated ? ' · truncated' : ''}`);
       }
       const aia = terminalRecord(certificate.authorityInformationAccess);
       if (detail !== 'summary' && Object.keys(aia).length) {
         const ocsp = terminalRecord(aia.ocsp);
         const caIssuers = terminalRecord(aia.caIssuers);
         tlsLines.push(
-          `AIA presence   OCSP ${terminalCount(ocsp.total)} · CA issuers ${terminalCount(caIssuers.total)} · `
-          + `unknown methods ${terminalCount(aia.unknownMethods)}${aia.truncated ? ' · truncated' : ''}`,
+          `AIA presence   OCSP ${terminalDisplayCount(ocsp.total)} · CA issuers ${terminalDisplayCount(caIssuers.total)} · `
+          + `unknown methods ${terminalDisplayCount(aia.unknownMethods)}${aia.truncated ? ' · truncated' : ''}`,
         );
       }
       if (detail === 'verbose') {
@@ -603,23 +604,23 @@ function formatTerminalLookup(
         if (pageIdentity.generator) websiteLines.push(`Generator      ${safeTerminalValue(pageIdentity.generator)}`);
         const forms = terminalRecord(pageIdentity.forms);
         if (Object.keys(forms).length) websiteLines.push(
-          `Page forms     ${terminalDisplayCount(forms.count)} total · ${terminalDisplayCount(forms.postCount)} POST · ${terminalDisplayCount(forms.insecureActionCount)} insecure action`,
+          `Page forms     ${terminalCountText(forms.count, 'total')} · ${terminalCountText(forms.postCount, 'POST')} · ${terminalCountText(forms.insecureActionCount, 'insecure action', 'insecure actions')}`,
         );
         const resources = terminalRecord(pageIdentity.resources);
         const resourceTypes = terminalCountSummary(resources.byType, [
           ['image', 'image'], ['script', 'script'], ['stylesheet', 'stylesheet'], ['link', 'link'],
           ['frame', 'frame'], ['media', 'media'], ['object', 'object'],
         ]);
-        if (Object.keys(resources).length) websiteLines.push(`Resources      ${terminalDisplayCount(resources.count)} retained${resourceTypes ? ` · ${resourceTypes}` : ''}${resources.truncated ? ' · truncated' : ''}`);
+        if (Object.keys(resources).length) websiteLines.push(`Resources      ${terminalCountText(resources.count, 'retained', 'retained', 'retained count')}${resourceTypes ? ` · ${resourceTypes}` : ''}${resources.truncated ? ' · truncated' : ''}`);
         const downloads = terminalRecord(pageIdentity.downloads);
         if (Object.keys(downloads).length) websiteLines.push(
-          `Downloads      ${terminalDisplayCount(downloads.count)} retained · ${terminalDisplayCount(downloads.riskyCount)} review file${Number(downloads.riskyCount) === 1 ? '' : 's'}${downloads.truncated ? ' · truncated' : ''}`,
+          `Downloads      ${terminalCountText(downloads.count, 'retained', 'retained', 'retained count')} · ${terminalCountText(downloads.riskyCount, 'review file', 'review files')}${downloads.truncated ? ' · truncated' : ''}`,
         );
         if ([pageIdentity.embeddedOrigins, pageIdentity.contactDomains, pageIdentity.trackingIdentifiers].some(Array.isArray)) {
           websiteLines.push(
-            `Relationships  ${Array.isArray(pageIdentity.embeddedOrigins) ? pageIdentity.embeddedOrigins.length : 0} embedded retained · `
-            + `${Array.isArray(pageIdentity.contactDomains) ? pageIdentity.contactDomains.length : 0} contact domain${Array.isArray(pageIdentity.contactDomains) && pageIdentity.contactDomains.length === 1 ? '' : 's'} retained · `
-            + `${Array.isArray(pageIdentity.trackingIdentifiers) ? pageIdentity.trackingIdentifiers.length : 0} tracking identifier${Array.isArray(pageIdentity.trackingIdentifiers) && pageIdentity.trackingIdentifiers.length === 1 ? '' : 's'} retained`,
+            `Relationships  ${terminalCountText(terminalListCount(pageIdentity.embeddedOrigins), 'embedded retained', 'embedded retained', 'embedded origins')} · `
+            + `${terminalCountText(terminalListCount(pageIdentity.contactDomains), 'contact domain retained', 'contact domains retained', 'contact domains')} · `
+            + terminalCountText(terminalListCount(pageIdentity.trackingIdentifiers), 'tracking identifier retained', 'tracking identifiers retained', 'tracking identifiers'),
           );
         }
         appendPublicationMetadataLines(websiteLines, pageIdentity.publicationMetadata, detail);
@@ -633,11 +634,8 @@ function formatTerminalLookup(
       const inputs = terminalRecord(credentialSurface.inputs);
       const categories = terminalRecord(inputs.categories);
       const actions = terminalRecord(forms.actions);
-      const formCount = terminalCount(forms.count);
-      const inputCount = terminalCount(inputs.count);
-      const externalActionCount = terminalCount(actions.external);
-      websiteLines.push(`Credential UI  ${titleCase(credentialSurface.status)} · ${safeTerminalValue(inputs.classifiedCount, '0')} classified input${Number(inputs.classifiedCount) === 1 ? '' : 's'}`);
-      if (detail !== 'summary') websiteLines.push(`Form surface   ${safeTerminalValue(formCount)} form${formCount === 1 ? '' : 's'} · ${safeTerminalValue(inputCount)} input${inputCount === 1 ? '' : 's'} · ${safeTerminalValue(externalActionCount)} external action${externalActionCount === 1 ? '' : 's'}`);
+      websiteLines.push(`Credential UI  ${titleCase(credentialSurface.status)} · ${terminalCountText(inputs.classifiedCount, 'classified input', 'classified inputs')}`);
+      if (detail !== 'summary') websiteLines.push(`Form surface   ${terminalCountText(forms.count, 'form', 'forms')} · ${terminalCountText(inputs.count, 'input', 'inputs')} · ${terminalCountText(actions.external, 'external action', 'external actions')}`);
       const visible = [
         ['password', categories.password],
         ['email', categories.email],
@@ -649,7 +647,7 @@ function formatTerminalLookup(
     }
     if (structuredIdentity.status || structuredIdentity.source === 'html') {
       const entities = Array.isArray(structuredIdentity.entities) ? structuredIdentity.entities : [];
-      websiteLines.push(`Structured ID  ${titleCase(structuredIdentity.status)} · ${entities.length} declared entit${entities.length === 1 ? 'y' : 'ies'}`);
+      websiteLines.push(`Structured ID  ${titleCase(structuredIdentity.status)} · ${terminalCountText(terminalListCount(structuredIdentity.entities), 'declared entity', 'declared entities')}`);
       const visible = entities.slice(0, 4).map((entity: unknown) => {
         const item = terminalRecord(entity);
         const types = Array.isArray(item.types) ? item.types.slice(0, 3).map((value: unknown) => safeTerminalValue(value)).join('/') : '';
@@ -693,13 +691,12 @@ function formatTerminalLookup(
       websiteLines.push(`Client signals ${titleCase(clientBehavior.status)}`);
       const scriptSummary = terminalRecord(clientBehavior.scriptSummary);
       if (positiveSourceStatus(clientBehavior.status) && detail !== 'summary' && Object.keys(scriptSummary).length) websiteLines.push(
-        `Scripts        ${terminalCount(scriptSummary.elementsObserved)} elements · ${terminalCount(scriptSummary.referencedScripts)} referenced · `
-        + `${terminalCount(scriptSummary.inlineScripts)} inline · ${terminalCount(scriptSummary.moduleScripts)} modules`,
+        `Scripts        ${terminalCountText(scriptSummary.elementsObserved, 'element', 'elements')} · ${terminalCountText(scriptSummary.referencedScripts, 'referenced')} · `
+        + `${terminalCountText(scriptSummary.inlineScripts, 'inline')} · ${terminalCountText(scriptSummary.moduleScripts, 'module', 'modules')}`,
       );
       if (positiveSourceStatus(clientBehavior.status) && detail === 'verbose') {
         const indicators = boundedFindingLabels(clientBehavior.indicators, (indicator) => {
-          const occurrences = terminalCount(indicator.occurrences);
-          return `${safeTerminalValue(indicator.label, 'Static indicator')} (${titleCase(indicator.evidenceClass)}, ${occurrences})`;
+          return `${safeTerminalValue(indicator.label, 'Static indicator')} (${titleCase(indicator.evidenceClass)}, ${terminalDisplayCount(indicator.occurrences)})`;
         });
         if (indicators) websiteLines.push(`Client labels  ${indicators}`);
       }
@@ -788,7 +785,7 @@ function formatTerminalLookup(
     const sources = Array.isArray(timing.sources) ? timing.sources.map(terminalRecord) : [];
     for (const source of sources.slice(0, 16)) {
       collectionLines.push(
-        `${safeTerminalValue(source.source, 'source')} ${titleCase(source.outcome)} · ${safeTerminalValue(source.durationMs, '0')} ms`,
+        `${safeTerminalValue(source.source, 'source')} ${titleCase(source.outcome)} · ${source.durationMs == null ? 'duration not recorded' : `${safeTerminalValue(source.durationMs)} ms`}`,
       );
     }
   }

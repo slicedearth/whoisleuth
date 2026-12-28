@@ -63,6 +63,21 @@ export function keywordCampaignCorpusRevision(profile: KeywordCampaignCorpus) {
   ])));
 }
 
+/** Why one literal is refused, in fixed words that never repeat it. */
+export function brandKeywordTermProblem(term: unknown): string | null {
+  if (
+    typeof term !== 'string' ||
+    term.length < 3 ||
+    term.length > MAX_BRAND_KEYWORD_TERM_LENGTH ||
+    term !== term.trim() ||
+    CONTROL.test(term)
+  )
+    return 'Literal feed terms must contain 3–80 characters without controls or surrounding spaces.';
+  return term.toLowerCase().length > MAX_BRAND_KEYWORD_TERM_LENGTH
+    ? 'Lowercased literal terms must remain within 80 characters.'
+    : null;
+}
+
 /** Shared feed and campaign literals are plain substrings, never regular expressions. */
 export function normalizeBrandKeywordTerms(value: unknown): readonly string[] {
   if (!Array.isArray(value) || value.length > MAX_BRAND_KEYWORD_TERMS)
@@ -70,21 +85,10 @@ export function normalizeBrandKeywordTerms(value: unknown): readonly string[] {
   assertWorkspaceInputGraph(value, 'Keyword literals');
   return [
     ...new Set(
-      value.map((term) => {
-        if (
-          typeof term !== 'string' ||
-          term.length < 3 ||
-          term.length > MAX_BRAND_KEYWORD_TERM_LENGTH ||
-          term !== term.trim() ||
-          CONTROL.test(term)
-        )
-          throw new TypeError(
-            'Literal feed terms must contain 3–80 characters without controls or surrounding spaces.',
-          );
-        const literal = term.toLowerCase();
-        if (literal.length > MAX_BRAND_KEYWORD_TERM_LENGTH)
-          throw new TypeError('Lowercased literal terms must remain within 80 characters.');
-        return literal;
+      value.map((term: string) => {
+        const problem = brandKeywordTermProblem(term);
+        if (problem) throw new TypeError(problem);
+        return term.toLowerCase();
       }),
     ),
   ];

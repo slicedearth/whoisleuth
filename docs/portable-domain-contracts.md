@@ -55,11 +55,17 @@ bounded row conversion, source
 attribution, completeness, limitations, and non-destructive Case merging are
 owned by `packages/interchange/`.
 
-Only the public current strict findings writer is readable. Fixed-column
-finding rows and domain, DNS, and certificate observation rows retain their
-separately versioned bounded conversion contracts. Reader-only findings history
-and unversioned rows are outside the v2 boundary; future and unsupported
-versions are rejected before conversion or merge.
+Strict findings are written as version 5. Versions 4 and 5 are both readable,
+and a version 4 document keeps its version when it is read. Fixed-column finding
+rows and domain, DNS, and certificate observation rows are separate version 1
+inputs that convert to version 5 findings.
+
+One unversioned form is accepted: a plain JSON array of the rows used by
+`whoisleuth.external-finding-rows`. It is converted in the same way, under the
+source name `External findings` because an array names no source. The three
+observation-row formats have no array form. Earlier findings versions, and
+future or unsupported versions of any of these documents, are rejected before
+conversion or merge.
 
 ### Offline comparison
 

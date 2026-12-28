@@ -305,6 +305,34 @@ test('worker startup failures preserve future database bytes and do not strand t
   await next.close();
 }));
 
+test('a port the console could not use is refused before a workspace is created', async () => fixture(async options => {
+  // A browser reports this origin without its port, so the console would refuse the workspace it had just created.
+  assert.throws(() => createLocalApplicationStorage(new URL('http://127.0.0.1:80').origin, '00000000-0000-4000-8000-000000000001',
+    async () => assert.fail('A refused origin must not be requested.')), { code: 'LOCAL_DATA_UNSUPPORTED' });
+  for (const port of [80, 65_536]) {
+    await assert.rejects(startLocalApplication({ ...options, create: true, offline: true, port }), TypeError, String(port));
+    await assert.rejects(lstat(options.workspace), { code: 'ENOENT' }, String(port));
+  }
+  const free = createServer(); await new Promise<void>(resolve => { free.listen(0, '127.0.0.1', resolve); });
+  const address = free.address(); assert.ok(address && typeof address === 'object');
+  await new Promise(resolve => { free.close(resolve); });
+  const saved = currentCaseFixture();
+  for (const [port, create] of [[0, true], [address.port, false]] as const) {
+    const instance = await startLocalApplication({ ...options, create, offline: true, port });
+    try {
+      const listening = new URL(instance.origin);
+      assert.equal(listening.hostname, '127.0.0.1');
+      assert.ok(port === 0 ? Number(listening.port) > 0 : listening.port === String(port));
+      const data = provider(instance, authenticatedFetch(instance, await session(instance)));
+      try {
+        await data.initialize(FILESYSTEM_COLLECTIONS);
+        if (create) await data.update(CASES_COLLECTION, () => ({ document: [saved], result: null }));
+        assert.deepEqual(await data.read(CASES_COLLECTION), [saved], `port ${port}`);
+      } finally { await data.close(); }
+    } finally { await instance.close(); }
+  }
+}));
+
 test('a port in use is named and a missing build is reported before a workspace is created', async () => fixture(async options => {
   const occupied = createServer(); await new Promise<void>(resolve => { occupied.listen(0, '127.0.0.1', resolve); });
   const address = occupied.address(); assert.ok(address && typeof address === 'object');

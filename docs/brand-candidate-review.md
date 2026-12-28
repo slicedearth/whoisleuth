@@ -205,7 +205,10 @@ whoisleuth domain-feed watch-input nrd7 feed.txt context.json --select host:logi
 array. The `watch-input` command emits that existing format with the matched nominees;
 review it with `watchlist-review plan` before exporting a Watchlist. These commands
 do not download feeds or change saved work. Use installed `domain-feed --help`
-for selection and file bounds.
+for selection and file bounds. One command has room for at most 78 selectors, and
+the context file and output options use the same allowance. A review keeps at most
+200 matching hosts, which is a separate limit. The browser form accepts up to 200
+exact hostnames.
 `exclude:` is a literal veto, including for an explicitly selected exact host.
 At least one positive term or exact host is still required. These CLI selectors
 do not import a browser campaign or infer its saved revision or priority.

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import PublicLinkResult from './PublicLinkResult.svelte';
-  import { inspectPublicLinks, publicLinkInputFits, MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES, PUBLIC_LINK_EXAMPLE,
+  import { inspectPublicLinks, publicLinkInputFits, publicLinkScopeNote, MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES, PUBLIC_LINK_EXAMPLE,
     type PublicLinkInputKind, type PublicLinkInspection } from '#lib/analysis/public-link-inspector.ts';
 
   let kind = $state<PublicLinkInputKind>('link');
@@ -134,7 +134,7 @@
       {#if !inspection.intake.links.length}
         <p>Finding no link doesn’t show that a message is genuine. If it asks you to pay, sign in, call or reply, check with the sender through a channel you already trust, such as a saved address or a number from an earlier statement. Don’t use the contact details in the message.</p>
       {/if}
-      {#if inspection.intake.bounded}<p role="status">Only part of this input was reviewed. Try a smaller selection to see the rest.</p>{/if}
+      {#if inspection.intake.bounded}<p role="status">{publicLinkScopeNote(inspection.intake)} To check for more, review a smaller selection.</p>{/if}
       {#if inspection.intake.limitations.length}<ul>{#each inspection.intake.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}
       <PublicLinkResult intake={inspection.intake} displayedSupplied={kind === 'link' && !!displayed.trim()} idPrefix="public-parsed" copy={(value) => void copy(value)} />
     </section>

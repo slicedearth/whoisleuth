@@ -79,7 +79,7 @@ export function documentationSearchDocuments(): SearchDocument[] {
     ...resultStates.map(item => ({ href: `/resources#state-${documentationAnchor(item.term)}`, title: item.term, category: 'Evidence state', description: item.definition })),
     ...guideFaqs.map(item => ({ href: `/resources#question-${documentationAnchor(item.question)}`, title: item.question, category: 'Question', description: item.answer })),
     ...PUBLIC_METHODOLOGY.topics.map(item => ({ href: `/methodology#method-${item.id}`, title: item.title, category: 'Methodology', description: item.summary })),
-    ...PUBLIC_EXAMPLES_INDEX.examples.map(item => ({ href: `/examples#example-${item.id}`, title: item.title, category: 'Example output', description: `${item.command}. ${item.summary}` })),
+    ...PUBLIC_EXAMPLES_INDEX.examples.map(item => ({ href: `/examples#example-${item.id}`, title: item.title, category: item.direction === 'input' ? 'Example input' : 'Example output', description: `${item.command}. ${item.summary}` })),
   ];
   // The directory and a full guide may share a destination. Retain the richer
   // content once, rather than showing duplicate search results.

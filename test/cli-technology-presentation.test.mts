@@ -97,4 +97,9 @@ test('verbose libraries expose retained detection and advisory identifiers witho
   assert.match(text, /Known exploited\s+CVE-2026-12345/u);
   assert.match(text, /Limit\s+Passive matches do not establish exploitability\./u);
   assert.doesNotMatch(text, /private-inline/u);
+
+  const advisories = ([undefined, 0, 1, 2] as const).map((advisoryCount) => render({ libraries: {
+    profileVersion: 2, status: 'partial', findings: [{ name: 'Fixture library', advisoryCount }],
+  } }).split('\n').find((line) => line.includes('Advisories'))?.replace(/^\s*Advisories\s+/u, ''));
+  assert.deepEqual(advisories, ['catalogue matches not recorded', '0 catalogue matches', '1 catalogue match', '2 catalogue matches']);
 });

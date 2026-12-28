@@ -55,7 +55,8 @@ Omit `--init` to reopen a workspace. Omit `--offline` to enable the same deliber
 collection actions as the console; those requests then originate from this
 computer. Use only targets you are authorised to assess. `--port 0` selects an
 available port; select a fixed free port to retain the browser origin used for
-appearance preferences and temporary page state.
+appearance preferences and temporary page state. Port 80 is refused, because
+browsers leave it out of the address that a workspace checks.
 
 ## If it does not start
 
@@ -68,7 +69,7 @@ start never replaces or repairs an existing workspace.
 | The folder that would hold the workspace does not exist | Create that folder first, or correct the path. |
 | The selected folder already holds a workspace | Omit `--init` to open it. |
 | Private permissions are required | Limit the folder and its files to your own account. |
-| The port is already in use | Choose another `--port`, or `--port 0` for any free port. |
+| The port is already in use, or is port 80 | Choose another `--port`, or `--port 0` for any free port. |
 | Another program is using this workspace | Stop every instance, then try again. |
 | The database is damaged, or a collection could not be verified | Keep the folder as it is. Open a recovery copy, or restore a workspace backup into a new folder. |
 | Saved by a newer application | Use that version, or a recovery copy from before the upgrade. |

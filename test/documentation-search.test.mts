@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocumentationSearch, documentationSearchDocuments, suggestDocumentation } from '../frontend/src/lib/documentation-search.ts';
 import { findCommands } from '../frontend/src/lib/command-search.ts';
+import { PUBLIC_EXAMPLES_INDEX } from '../frontend/src/lib/generated/public-examples-index.ts';
 import { CLI_COMMAND_REGISTRY } from '../cli/command-reference.mts';
 import { selectCliCommands } from '../cli/command-catalogue.mts';
 import { resolveCommandReferenceHash, commandReferenceSections } from '../frontend/src/lib/public-cli-sections.ts';
@@ -103,6 +104,24 @@ test('documentation search finds commands, concepts and tasks using only public 
     '/cli?target=private', '/link-inspector?input=private', '/resources/../lookup', '/cli/']) {
     assert.equal(isPublicDocumentationHref(href), false, 'Private, external, query-bearing and aliased destinations must remain excluded.');
   }
+});
+
+test('search labels every fictional example by the direction its page shows', () => {
+  const documents = new Map(documentationSearchDocuments().map(item => [item.href, item]));
+  const labels = { input: 'Example input', output: 'Example output' } as const;
+  const directions = new Set<string>();
+  for (const example of PUBLIC_EXAMPLES_INDEX.examples) {
+    const href = `/examples#example-${example.id}`;
+    directions.add(example.direction);
+    assert.equal(documents.get(href)?.category, labels[example.direction], example.id);
+  }
+  assert.deepEqual([...directions].sort(), Object.keys(labels));
+  const search = createDocumentationSearch();
+  for (const id of ['claim-check-package', 'case-handoff']) {
+    const example = PUBLIC_EXAMPLES_INDEX.examples.find(item => item.id === id)!;
+    assert.equal(search(example.title).find(result => result.href === `/examples#example-${id}`)?.category, labels[example.direction], id);
+  }
+  assert.equal([...documents.keys()].filter(href => href.startsWith('/examples#example-')).length, PUBLIC_EXAMPLES_INDEX.examples.length);
 });
 
 test('command subsection links resolve exactly without confusing command names', () => {

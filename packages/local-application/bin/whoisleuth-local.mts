@@ -16,6 +16,7 @@ Usage:
 
 Use Node.js 24.19 or newer. The application listens only on 127.0.0.1.
 Port 0 selects an available port; an explicit port preserves browser preferences.
+Port 80 is refused, because browsers leave it out of the address a workspace checks.
 Open the private launch link printed in this terminal. No hosting password is used.
 Saved records, drafts and retained files live in the selected folder, not IndexedDB.
 The workspace is not encrypted; protect the folder and use encrypted portable backups.

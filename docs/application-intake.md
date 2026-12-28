@@ -10,7 +10,7 @@ links**, a summary puts the name shown to you, the site named by the link and
 any addresses written inside it side by side. An address inside a link was read
 from its text, not followed, and comparing names isn't a safety or ownership
 check. Pasted text gets a short count of the links reviewed, with each link
-and the link it was found in listed below. **Show a fictional example** opens a
+and the link it was found in listed below. **Try this example** opens a
 separate review beside the field without changing your input or result. The
 inspector does not open those addresses or
 use saved work. Oversized input is refused, not shortened and reviewed. Editing

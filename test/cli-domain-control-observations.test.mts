@@ -147,6 +147,21 @@ describe('CLI domain-control observations', () => {
     }
   });
 
+  test('groups an accepted spelling of a domain with its manifest entry and its other captures', () => {
+    const earlier = savedHostnameLookup('example.test', lookup('example.test', '2026-08-04T15:30:00.000Z'));
+    const later = savedHostnameLookup('example.test');
+    const review = (latest: unknown) => buildCliDomainControlReview(JSON.stringify({
+      schema: CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: CLI_DOMAIN_CONTROL_REVIEW_VERSION,
+      manifest: manifest(), lookups: [earlier, latest],
+    }), observedAt);
+    const expected = review(later);
+    assert.equal(expected.review.state, 'aligned');
+    for (const spelling of ['EXAMPLE.TEST', 'example.test.']) {
+      const availability = later.availability as Record<string, unknown>;
+      assert.deepEqual(review({ ...later, registrableDomain: spelling, availability: { ...availability, domain: spelling } }), expected, spelling);
+    }
+  });
+
   test('retains null MX and case-sensitive CAA payloads in their canonical form', () => {
     const value = lookup();
     value.availability.dns.records.mx = [{ priority: 0, exchange: '' }];

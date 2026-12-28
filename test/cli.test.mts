@@ -1502,7 +1502,7 @@ test('terminal deep lookup summarizes current website evidence without exposing 
   assert.match(terminal, /Static page\s+headings 2 · images 2 · blocking candidates 2/);
   assert.match(terminal, /Content cue\s+Account access language observed · static review label/);
   assert.match(terminal, /Primary role\s+Authentication · High indicator strength/);
-  assert.match(terminal, /Scripts\s+6 elements · 3 referenced · 3 inline · 1 modules/);
+  assert.match(terminal, /Scripts\s+6 elements · 3 referenced · 3 inline · 1 module$/m);
   assert.match(terminal, /Credential UI\s+Success · 3 classified inputs/);
   assert.match(terminal, /Form surface\s+2 forms · 4 inputs · 1 external action/);
   assert.match(terminal, /Input purposes\s+password 1 · email 1 · username 1/);
@@ -1686,7 +1686,7 @@ test('terminal page relationships use the registrable collection target and pres
   );
   const output = formatTerminalLookup(document);
   assert.match(output, /Canonical\s+Same target host · query omitted/u);
-  assert.match(output, /Page forms\s+1024 total · 1000 POST · 0 insecure action/u);
+  assert.match(output, /Page forms\s+1024 total · 1000 POST · 0 insecure actions$/mu);
   assert.match(output, /Resources\s+1024 retained · image 1024, script 1000 · truncated/u);
   assert.match(output, /Downloads\s+1001 retained · 1000 review files · truncated/u);
   assert.doesNotMatch(output, /login\.example\.test.*Different host|private=omitted/u);

@@ -15,7 +15,9 @@ npm run registrar:routes:review
 npm run registry:fixtures -- --json
 ```
 
-`sources:health` and `registrar:routes:review` read local assets only. The three
+`sources:health` and `registrar:routes:review` read local assets only. When a
+retained source needs a check that makes requests, `sources:health` labels it as
+live, names its sources and lists an offline check first. The three
 live source/registry checks make bounded requests to fixed public source endpoints; they do not collect
 investigation targets or write files. `registry:fixtures` checks local fixture
 identity and review dates.

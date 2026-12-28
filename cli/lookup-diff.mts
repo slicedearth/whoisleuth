@@ -10,7 +10,7 @@ import {
 } from '../packages/investigation/bulk-domain-comparison.mts';
 import { relationshipObservation } from '../packages/comparison/relationship-observation.mts';
 import { CliUsageError } from './errors.mts';
-import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
+import { canonicalSavedLookup, parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import {
@@ -84,7 +84,8 @@ function sourceCoverage(document: SavedLookupDocument, availability: UnknownReco
   return entries.map(([source, status]) => ({ source, state: sourceState(status) }));
 }
 
-export function projectLookupComparison(document: SavedLookupDocument) {
+export function projectLookupComparison(saved: SavedLookupDocument) {
+  const document = canonicalSavedLookup(saved);
   const availability = recordOrEmpty(document.availability);
   const registrationAssessmentSource = availability.source === 'rdap' || availability.source === 'whois' || availability.source === 'dns'
     ? availability.source : null;
@@ -195,6 +196,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   if (!comparison) throw new CliUsageError('Lookup documents could not be compared.');
   return {
     domain: document.registrableDomain,
+    savedDomain: saved.registrableDomain,
     generatedAt: document.generatedAt,
     mode: document.mode,
     hostname,
@@ -266,8 +268,8 @@ export function compareLookupProjections(
     schema: CLI_LOOKUP_DIFF_SCHEMA,
     version: CLI_LOOKUP_DIFF_VERSION,
     generatedAt,
-    left: { domain: left.domain, generatedAt: left.generatedAt, mode: left.mode },
-    right: { domain: right.domain, generatedAt: right.generatedAt, mode: right.mode },
+    left: { domain: left.savedDomain, generatedAt: left.generatedAt, mode: left.mode },
+    right: { domain: right.savedDomain, generatedAt: right.generatedAt, mode: right.mode },
     ...(comparison.observedAt ? {
       freshnessReference: { basis: 'right_saved_lookup' as const, at: comparison.observedAt },
     } : {}),

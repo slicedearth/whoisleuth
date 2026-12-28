@@ -83,7 +83,12 @@ registrant database.
 
 The public demo is a fictional example. It uses fixed evidence on reserved domains and
 does not query a live target or write protected workspace data.
-Its Case-form practice keeps edits and unfinished forms only in page memory.
+The walkthrough keeps your progress, the Case status you choose and any note you
+type in this tab's storage. They survive a reload and are not sent anywhere.
+Choosing **Reset demo** or closing the tab removes them, and opening another
+example clears the note. **Export demo case report** downloads them with the
+fictional evidence and the export time, and the report says which parts you entered.
+The separate Case-form practice keeps edits and unfinished forms only in page memory.
 Restarting, reloading or leaving discards them; it does not open the saved-work
 database, export practice files or expose collection and reporting controls.
 Its optional draft comparison generates and validates two fictional packets in

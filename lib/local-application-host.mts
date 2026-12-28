@@ -15,7 +15,7 @@ import { CAPABILITY_MANIFEST } from '../packages/contracts/capability-manifest.m
 import { createRateLimitChecker, API_RATE_LIMIT, LOGIN_RATE_LIMIT, type RateLimitChecker } from './rate-limit.mts';
 import { exact, array, digest } from '../packages/evidence/artifact-structure.mts';
 import { MAX_SELECTED_FILES } from '../packages/contracts/selected-file-limits.mts';
-import { LOCAL_WORKSPACE_FORMAT_VERSION } from '../packages/contracts/local-application.mts';
+import { LOCAL_WORKSPACE_FORMAT_VERSION, localApplicationPortProblem } from '../packages/contracts/local-application.mts';
 import {
   LOCAL_APPLICATION_PROTOCOL_VERSION, LOCAL_APPLICATION_MAX_TRANSFER_BYTES, LOCAL_APPLICATION_READ_REQUEST_BYTES,
   localApplicationCollections, localApplicationOperationId,
@@ -92,7 +92,8 @@ export async function startLocalApplication(options: Readonly<{
   create?: boolean; port?: number; offline?: boolean;
 }>): Promise<LocalApplicationInstance> {
   const port = options.port ?? 0;
-  if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new TypeError('Local port must be between 0 and 65535.');
+  const portProblem = localApplicationPortProblem(port);
+  if (portProblem) throw new TypeError(portProblem);
   if (running) throw new Error('Only one local application may own session configuration in this process.');
   running = true;
   let worker: LocalApplicationWorker | undefined, server: Server | undefined;

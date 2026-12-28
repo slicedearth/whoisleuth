@@ -86,12 +86,12 @@ function buildCliLookupReconciliation(
   const documents = inputs.map((input, index) => parseSavedLookupDocument(input, {
     label: `Lookup reconciliation observation ${index + 1}`,
   }));
-  const domain = documents[0]?.registrableDomain;
-  if (!domain || documents.some((candidate) => candidate.registrableDomain !== domain)) {
+  const projections = documents.map(projectLookupComparison);
+  const domain = projections[0]?.domain;
+  if (!domain || projections.some((candidate) => candidate.domain !== domain)) {
     throw new CliUsageError('Lookup reconciliation requires observations for one domain.');
   }
 
-  const projections = documents.map(projectLookupComparison);
   const fields = projections[0]!.comparison.fields.map((first, fieldIndex) => {
     const observations = projections.map((item) => item.comparison.fields[fieldIndex]!);
     const cohorts = new Map<string, number[]>();

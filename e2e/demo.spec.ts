@@ -1277,6 +1277,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   const payload = JSON.parse(Buffer.concat(body).toString('utf-8'));
   expect(download.suggestedFilename()).toBe('whoisleuth-synthetic-demo-case.json');
   expect(payload).toMatchObject({ schema: 'whoisleuth.synthetic-demo-case', version: 5, synthetic: true, case: { domain: 'exampleshop-login.example', status: 'monitoring', note: 'Fixture reviewed for demonstration.' } });
+  expect(payload.limitations.join(' ')).toMatch(/note was typed there; it is not a fixture/u);
   expect(payload.timeline).toHaveLength(2);
   expect(payload.evidence.registry.source).toBe('Registry RDAP fixture');
   expect(payload.evidence.securityTxt.state).toBe('present');
@@ -1288,6 +1289,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   const restoredHeading = page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' });
   await expect(restoredHeading).toBeVisible();
   await expect(restoredHeading).not.toBeFocused();
+  await expect(page.getByLabel('Analyst note', { exact: true })).toHaveValue('Fixture reviewed for demonstration.');
   await page.getByRole('navigation', { name: 'Walkthrough steps' }).getByRole('button', { name: /^Bulk/ }).click();
   await page.getByRole('button', { name: 'All candidates · 3' }).click();
   await page.getByRole('button', { name: 'Inspect exampleshop.invalid', exact: true }).click();

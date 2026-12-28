@@ -94,6 +94,23 @@ const DEFAULT_BUILDERS: SourceHealthBuilders = Object.freeze({
   infrastructure: (now) => commonInfrastructureHealth(now),
 });
 
+/** Drill-downs that request publishers. Each has an offline check of the retained copy to run first. */
+const LIVE_DRILL_DOWNS: ReadonlyMap<string, Readonly<{ localCheck: string; sources: string }>> = new Map([
+  ['npm run sources:drift -- --live', { localCheck: 'node --test test/retire-browser-catalog.test.mts',
+    sources: 'every pinned upstream source, not only this catalogue' }],
+  ['npm run common-infrastructure:check', { localCheck: 'node --test test/common-infrastructure.test.mts',
+    sources: 'the official cloud and edge ranges and the pinned edge list' }],
+  ['npm run registrar:standing:check', { localCheck: 'node --test test/registrar-standing.test.mts',
+    sources: 'the IANA registrar list and the ICANN compliance notices' }],
+]);
+
+function drillDowns(command: string): readonly string[] {
+  const live = LIVE_DRILL_DOWNS.get(command);
+  return live
+    ? [`Local check: ${live.localCheck}`, `Live check, requests ${live.sources}: ${command}`]
+    : [`Strict drill-down: ${command}`];
+}
+
 function entry(value: SourceHealthEntry): SourceHealthEntry {
   return Object.freeze(value);
 }
@@ -104,6 +121,7 @@ function unavailableEntry(
   kind: SourceHealthKind,
   strictCommand: string,
 ): SourceHealthEntry {
+  const live = LIVE_DRILL_DOWNS.get(strictCommand);
   return entry({
     id,
     label,
@@ -114,7 +132,9 @@ function unavailableEntry(
     itemCount: null,
     detail: 'The local status owner could not complete, so retained source health is unavailable.',
     limitation: 'Unavailable status is not a zero count, a healthy result, or evidence that the source contains no matching records.',
-    action: `Run ${strictCommand} directly to inspect the bounded local failure.`,
+    action: live
+      ? `Run ${live.localCheck} first; it reads checked-in files only. ${strictCommand} is a separate live check that requests ${live.sources}.`
+      : `Run ${strictCommand} directly to inspect the bounded local failure.`,
     strictCommand,
   });
 }
@@ -425,7 +445,7 @@ export function formatSourceHealthReport(
     lines.push(`  Detail: ${item.detail}`);
     lines.push(`  Scope: ${item.limitation}`);
     if (item.state !== 'current' && item.state !== 'measured') lines.push(`  Action: ${item.action}`);
-    lines.push(`  Strict drill-down: ${item.strictCommand}`);
+    for (const drillDown of drillDowns(item.strictCommand)) lines.push(`  ${drillDown}`);
   }
   lines.push('', ...report.limitations, '');
   return lines.join('\n');
@@ -450,7 +470,7 @@ export function formatSourceHealthAnnotations(
   return `${warnings.map((item) => {
     const title = githubAnnotationValue(`Retained source ${item.state}: ${item.label}`, true);
     const message = githubAnnotationValue(
-      `${item.label} is ${item.state}. ${item.detail} ${item.action} Drill-down: ${item.strictCommand}.`,
+      `${item.label} is ${item.state}. ${item.detail} ${item.action} ${drillDowns(item.strictCommand).join('. ')}.`,
     );
     return `::warning title=${title}::${message}`;
   }).join('\n')}\n`;
