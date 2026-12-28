@@ -8,7 +8,7 @@ import {
   MAX_PROJECTION_REFERENCES,
   type InvestigationRelationshipClassification,
 } from './investigation-projection.mts';
-import { readBoundedInvestigationProjection } from './investigation-projection-reader.mts';
+import { projectionGraphId, readBoundedInvestigationProjection } from './investigation-projection-reader.mts';
 
 export const INVESTIGATION_LINEAGE_VERSION = 1;
 export const MAX_INVESTIGATION_LINEAGE_PATHS = 10_000;
@@ -106,7 +106,7 @@ function text(value: unknown, maximum = MAX_INVESTIGATION_LINEAGE_LABEL): string
 
 function entity(value: unknown): InvestigationLineageEntity | null {
   const item = record(value);
-  const id = text(item?.id, 100);
+  const id = projectionGraphId(item?.id);
   const type = text(item?.type, 40);
   const label = text(item?.label ?? item?.canonical);
   return id && type && label ? { id, type, label } : null;
@@ -159,10 +159,10 @@ function digest(value: string): string {
 
 function parseRelationship(value: unknown): ParsedRelationship | null {
   const item = record(value);
-  const id = text(item?.id, 100);
+  const id = projectionGraphId(item?.id);
   const type = text(item?.type, 80);
-  const from = text(item?.from, 100);
-  const to = text(item?.to, 100);
+  const from = projectionGraphId(item?.from);
+  const to = projectionGraphId(item?.to);
   if (!id || !type || !from || !to) return null;
   return {
     id,
@@ -175,7 +175,7 @@ function parseRelationship(value: unknown): ParsedRelationship | null {
     truncated: item?.truncated === true || item?.sourceObservationsTruncated === true,
     limitations: limitations(item?.limitations),
     sourceObservationIds: (Array.isArray(item?.sourceObservationIds) ? item.sourceObservationIds : [])
-      .slice(0, MAX_PROJECTION_REFERENCES).map(value => text(value, 100)).filter(Boolean),
+      .slice(0, MAX_PROJECTION_REFERENCES).map(value => projectionGraphId(value)).filter(Boolean),
   };
 }
 
@@ -240,7 +240,7 @@ export function buildInvestigationLineage(
   const observations = new Map<string, UnknownRecord>();
   const observationMemberships = new Map<string, Set<unknown>>();
   for (const value of projection.observations) {
-    const item = record(value), id = text(item?.id, 100);
+    const item = record(value), id = projectionGraphId(item?.id);
     if (item && id && !observations.has(id)) {
       observations.set(id, item);
       observationMemberships.set(id, new Set(Array.isArray(item.entityIds) ? item.entityIds.slice(0, MAX_PROJECTION_REFERENCES) : []));

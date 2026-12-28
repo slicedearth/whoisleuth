@@ -75,7 +75,7 @@ test('reported ARC results come only from well-formed top-level clauses, never f
   ].join('\r\n');
   const headers = [
     folded,
-    'ARC-Authentication-Results: i=2; mx.relay.example; spf=pass; dkim=; dmarc',
+    'ARC-Authentication-Results: i=2; mx.relay.example; spf=pass; dkim=; dmarc; dkim=pass header.d=',
     'ARC-Authentication-Results: i=3; mx.relay.example; spf=pass (unclosed comment',
     `ARC-Authentication-Results: i=4; mx.relay.example; ${Array.from({ length: 70 }, () => 'spf=pass').join('; ')}`,
     'ARC-Authentication-Results: i=5; mx.relay.example; (dkim=pass only in a comment)',
@@ -100,6 +100,15 @@ test('reported ARC results come only from well-formed top-level clauses, never f
     ['unreadable_results', 'unreadable_results', 'unreadable_results', 'unreadable_results']);
   const serialised = JSON.stringify(response.result);
   for (const value of ['relay.example', 'sender.example', 'looks like', 'comment', 'softfail', 'arc=pass']) assert.ok(!serialised.includes(value), value);
+});
+
+test('an incomplete property alone qualifies the reported results without hiding a valid clause', async () => {
+  const value = 'ARC-Authentication-Results: i=1; mx.relay.example; spf=pass smtp.mailfrom=; dkim=fail header.d=example.test';
+  const response = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([eml([value])]), reviewedAt: AT });
+  assert.equal(response.kind, 'arc-structure');
+  const set = response.result.parts[0]?.sets[0];
+  assert.equal(set?.reportedResultsPartial, true);
+  assert.deepEqual(set?.reportedResults, [{ method: 'dkim', result: 'fail' }]);
 });
 
 test('result headers keep their instance for duplicate counting, and omitted or capped results are disclosed as partial', async () => {

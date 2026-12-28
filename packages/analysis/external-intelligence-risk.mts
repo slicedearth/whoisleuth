@@ -119,14 +119,22 @@ export function calibrateExternalIntelligenceRisk(
     && Array.isArray(envelope.providers)
     ? envelope.providers.slice(0, MAX_PROVIDERS)
     : [];
-  const byProvider = new Map<string, ProviderRiskEvidence>();
+  // A provider counts at most once. Conflicting copies do not supply a
+  // positive observation, regardless of which copy arrived first.
+  const byProvider = new Map<string, ProviderRiskEvidence | null>();
   for (const item of providers) {
+    const providerId = record(record(item)?.provider)?.id;
+    if (typeof providerId !== 'string' || !Object.hasOwn(PUBLISHER_FAMILIES, providerId)) continue;
     const evidence = providerEvidence(item, expectedDomain ?? '');
-    if (!evidence || byProvider.has(evidence.providerId)) continue;
-    byProvider.set(evidence.providerId, evidence);
+    const previous = byProvider.get(providerId);
+    if (previous === undefined) byProvider.set(providerId, evidence);
+    else if (previous && (!evidence || previous.lastObservedAt !== evidence.lastObservedAt
+      || previous.ageDays !== evidence.ageDays || previous.qualifyingFindings !== evidence.qualifyingFindings)) {
+      byProvider.set(providerId, null);
+    }
   }
 
-  const sources = [...byProvider.values()].sort((a, b) => a.providerId.localeCompare(b.providerId));
+  const sources = [...byProvider.values()].filter(item => item !== null).sort((a, b) => a.providerId.localeCompare(b.providerId));
   const publisherFamilies = new Set(sources.map((source) => source.publisherFamily));
   const recentPublisherFamilies = new Set(sources.filter((source) => source.recent).map((source) => source.publisherFamily));
   const knownAges = sources.map((source) => source.ageDays).filter((age): age is number => age !== null);

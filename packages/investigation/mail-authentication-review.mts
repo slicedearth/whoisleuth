@@ -124,7 +124,10 @@ function readHeader(input: HeaderInput, part: number, headerIndex: number, dupli
     if (!MAIL_AUTHENTICATION_METHODS.includes(method as MailAuthenticationClaim['method'])) { issues.add(METHOD_OUTSIDE_REVIEW); continue; }
     const supplied = properties(match[4]!);
     const projected = domainsFromProperties(supplied.result);
-    if (!supplied.complete) issues.add('Some result properties could not be parsed.');
+    if (!supplied.complete) {
+      issues.add(MALFORMED_RESULT_CLAUSE);
+      continue;
+    }
     if (projected.omitted) issues.add('Some identity properties cannot be represented as domains.');
     if (projected.duplicateProperties.length) issues.add('Repeated identity properties were retained as ambiguous, without selecting a value.');
     const known = method as MailAuthenticationClaim['method'], result = match[3]!.toLowerCase(), methodVersion = Number(match[2] ?? 1);

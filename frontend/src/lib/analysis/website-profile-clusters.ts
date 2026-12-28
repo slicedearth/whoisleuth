@@ -1,3 +1,4 @@
+import { MAX_RESPONSE_RATIONALE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 import {
   MAX_WEBSITE_SNAPSHOTS,
   WEBSITE_SNAPSHOT_COLLECTION_LIMITS,
@@ -35,6 +36,7 @@ export type WebsiteProfileCluster = Readonly<{
   observations: readonly {
     domain: string;
     snapshotId: string;
+    signature?: string;
     observedAt: string;
     firstObservedAt: string;
     lastObservedAt: string;
@@ -71,6 +73,7 @@ type ClusterInput = {
   label: string;
   evidence: string;
   snapshots: WebsiteProfileSnapshot[];
+  signatures?: Map<string, Set<string>>;
 };
 
 function domainHistories(snapshots: readonly WebsiteProfileSnapshot[]) {
@@ -97,12 +100,17 @@ function add(
   input: Omit<ClusterInput, 'snapshots'>,
   snapshot: WebsiteProfileSnapshot,
 ): void {
-  const existing = values.get(input.key);
-  if (existing) {
-    existing.snapshots.push(snapshot);
-    return;
+  const entry: ClusterInput = values.get(input.key) ?? { ...input, snapshots: [] };
+  if (input.kind === 'technology') {
+    entry.signatures ??= new Map();
+    const signatures = entry.signatures.get(snapshot.domain) ?? new Set<string>();
+    signatures.add(`${input.label}: ${input.evidence}`);
+    entry.signatures.set(snapshot.domain, signatures);
+    if (entry.label !== input.label) entry.label = input.key.slice('technology:'.length);
+    if (entry.evidence !== input.evidence) entry.evidence = 'Signature details vary by observation';
   }
-  values.set(input.key, { ...input, snapshots: [snapshot] });
+  entry.snapshots.push(snapshot);
+  values.set(input.key, entry);
 }
 
 function observationRange(snapshots: readonly WebsiteProfileSnapshot[]) {
@@ -122,6 +130,7 @@ function exactCluster(input: ClusterInput): WebsiteProfileCluster | null {
     : input.kind === 'form_action' ? 'identityValues.formActionOrigins'
     : `identity.${input.key.split(':')[1]}`;
   const domains = [...byDomain.keys()].sort();
+  const varied = input.signatures && new Set([...input.signatures.values()].flatMap(values => [...values])).size > 1;
   const observations = domains.map((domain) => {
     const history = byDomain.get(domain)!;
     const range = observationRange(history);
@@ -132,6 +141,7 @@ function exactCluster(input: ClusterInput): WebsiteProfileCluster | null {
     return {
       domain,
       snapshotId: pointer.id,
+      ...(varied && input.signatures ? { signature: [...input.signatures.get(domain)!].sort().join('; ') } : {}),
       observedAt: pointer.observedAt,
       firstObservedAt: range.firstObservedAt,
       lastObservedAt: range.lastObservedAt,
@@ -454,6 +464,7 @@ export function filterWebsiteProfileClusters(
     || item.evidence.toLowerCase().includes(normalized)
     || item.kind.includes(normalized)
     || item.domains.some((domain) => domain.includes(normalized))
+    || item.observations.some(observation => observation.signature?.toLowerCase().includes(normalized))
     || item.contributingFields.some((field) => (
       field.label.toLowerCase().includes(normalized)
       || field.sharedValues.some((value) => value.toLowerCase().includes(normalized))
@@ -469,15 +480,24 @@ export function buildWebsiteClusterAssertion(
     ? domain
     : '';
   if (!normalizedDomain) throw new Error('Choose a domain represented by this saved website-profile relationship.');
+  const qualifier = 'This analyst assertion records a review lead only. The underlying compact observations remain separately retained.';
+  const member = cluster.observations.find(item => item.domain === normalizedDomain);
+  const detail = member?.signature ?? cluster.evidence;
+  const evidence = detail.length <= MAX_RESPONSE_RATIONALE_LENGTH / 2
+    ? detail : 'Review the individual observations for the full evidence.';
+  const peers = cluster.domains.filter(item => item !== normalizedDomain);
+  const total = peers.length;
+  function rationale() {
+    const omitted = total - peers.length;
+    const remainder = omitted ? ` (${omitted} more not listed)` : '';
+    return `${evidence} Related saved domains: ${peers.join(', ')}${remainder}. ${qualifier}`;
+  }
+  while (peers.length && rationale().length > MAX_RESPONSE_RATIONALE_LENGTH) peers.pop();
   return {
     kind: 'hypothesis',
     state: 'open',
     statement: `Review the saved ${cluster.label.toLowerCase()} relationship for ${normalizedDomain}.`,
-    rationale: [
-      cluster.evidence,
-      `Related saved domains: ${cluster.domains.filter((item) => item !== normalizedDomain).join(', ')}.`,
-      'This analyst assertion records a review lead only. The underlying compact observations remain separately retained.',
-    ].join(' '),
+    rationale: rationale(),
     evidencePinIds: [],
   };
 }

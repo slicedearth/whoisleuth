@@ -43,6 +43,7 @@ import {
   SUPPORTED_DOMAIN_CONTROL_REVIEW_VERSIONS,
   PUBLIC_DOMAIN_CONTROL_REVIEW_COMPARISON_KEYS,
   MAX_DOMAIN_CONTROL_REVIEW_OBSERVATIONS,
+  MAX_DOMAIN_CONTROL_REVIEW_DOMAIN_INPUT_LENGTH,
   MAX_DOMAIN_CONTROL_REVIEW_SOURCE_LENGTH,
   MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH,
   type DomainControlReviewComparison,
@@ -53,6 +54,7 @@ import {
   buildUnsignedDomainControlManifest,
   canonicalCaaRecord,
   canonicalDomainControlRecordList,
+  domainControlIssuer,
   domainControlRecordMode,
   domainControlEvidenceAdmission,
   normalizeDomainControlManifestDocument,
@@ -200,7 +202,8 @@ function timestamp(value: unknown, legacy = false): string | null {
 }
 
 function domain(value: unknown): string | null {
-  return normalizeEvidenceHostname(boundedText(value, 253)?.toLowerCase(), false) || null;
+  if (typeof value !== 'string' || value.length > MAX_DOMAIN_CONTROL_REVIEW_DOMAIN_INPUT_LENGTH || /[\u0000-\u001f\u007f]/u.test(value)) return null;
+  return normalizeEvidenceHostname(value.trim(), false) || null;
 }
 
 function hostnameList(value: readonly unknown[]): string[] {
@@ -302,7 +305,7 @@ function fieldValues(field: DomainControlField, value: readonly unknown[], maxim
       ? [...new Set(value as Array<'required' | 'not_required'>)].sort()
       : null;
   }
-  const normalized = value.map((item) => boundedText(item, MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH)?.toLowerCase() ?? null);
+  const normalized = value.map(item => domainControlIssuer(item, MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH));
   if (normalized.some((item) => item === null)) return null;
   const values = textList(normalized, MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH);
   return values.length <= maximum ? values : null;

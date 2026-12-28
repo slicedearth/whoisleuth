@@ -343,9 +343,9 @@ describe('domain-control review schema lifecycle', () => {
         .map((bound) => [bound.id, bound.maximum, bound.handling]),
       [
         ['nameserver-input-text', MAX_DOMAIN_CONTROL_REVIEW_DOMAIN_INPUT_LENGTH, 'reject'],
-        ['nameserver-text', MAX_DOMAIN_CONTROL_DOMAIN_LENGTH, 'truncate'],
+        ['nameserver-text', MAX_DOMAIN_CONTROL_DOMAIN_LENGTH, 'reject'],
         ['tls-issuer-input-text', MAX_DOMAIN_CONTROL_REVIEW_TEXT_INPUT_LENGTH, 'reject'],
-        ['tls-issuer-text', MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH, 'truncate'],
+        ['tls-issuer-text', MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH, 'reject'],
         ['tls-spki-input-text', MAX_DOMAIN_CONTROL_REVIEW_SPKI_INPUT_LENGTH, 'reject'],
         ['tls-spki-text', DOMAIN_CONTROL_SPKI_SHA256_HEX_LENGTH, 'reject'],
       ],

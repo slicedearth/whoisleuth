@@ -50,6 +50,7 @@ export type DefensiveIndicatorExclusionReason =
   | 'profile_context_unavailable'
   | 'not_eligible'
   | 'unreviewed_disposition'
+  | 'conflicting_observations'
   | 'official_domain'
   | 'allowlisted_domain'
   | 'common_infrastructure';
@@ -141,6 +142,25 @@ export function isDefensiveIndicatorCandidate(value: unknown): boolean {
   return Boolean(normalizeDomain(record.domain)) && (riskScore(record) ?? -1) >= MINIMUM_RISK_SCORE;
 }
 
+// Collapse equivalent rows only. Never choose provenance or eligibility by input order.
+function indicatorRows(records: unknown[]) {
+  const rows = new Map<string, Record<string, unknown> | null>();
+  const identity = (source: Record<string, unknown>) => JSON.stringify([
+    isDefensiveIndicatorCandidate(source), hasReadyProfileContext(source),
+    typeof source.availability === 'string' ? source.availability : null,
+    source.commonInfrastructure === true, analystDisposition(source), defensiveIndicatorProvenance(source),
+  ]);
+  for (const item of records.slice(0, MAX_DEFENSIVE_INDICATOR_INPUTS)) {
+    const source = plainRecord(item);
+    const domain = normalizeDomain(source?.domain);
+    if (!source || !domain) continue;
+    const previous = rows.get(domain);
+    if (previous === undefined) rows.set(domain, source);
+    else if (previous && identity(previous) !== identity(source)) rows.set(domain, null);
+  }
+  return rows;
+}
+
 export function collectDefensiveIndicatorCandidates(
   records: unknown,
   limit: number = MAX_DEFENSIVE_INDICATORS,
@@ -153,16 +173,11 @@ export function collectDefensiveIndicatorCandidates(
   const retainedLimit = Number.isSafeInteger(limit) && limit > 0
     ? Math.min(limit, MAX_DEFENSIVE_INDICATORS)
     : MAX_DEFENSIVE_INDICATORS;
-  const byDomain = new Map<string, Record<string, unknown>>();
-  for (const item of records.slice(0, MAX_DEFENSIVE_INDICATOR_INPUTS)) {
-    if (!isDefensiveIndicatorCandidate(item)) continue;
-    const record = plainRecord(item);
-    const domain = normalizeDomain(record?.domain);
-    if (record && domain && !byDomain.has(domain)) byDomain.set(domain, record);
+  const candidates: DefensiveIndicatorEntry[] = [];
+  for (const [domain, source] of indicatorRows(records)) {
+    if (source && isDefensiveIndicatorCandidate(source)) candidates.push({ domain, source });
   }
-  const candidates = [...byDomain.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([domain, source]) => ({ domain, source }));
+  candidates.sort((left, right) => left.domain.localeCompare(right.domain));
   const entries = candidates.slice(0, retainedLimit);
   return {
     entries,
@@ -198,12 +213,13 @@ export function prepareDefensiveIndicatorExport(
     }
   };
 
-  for (const item of records.slice(0, MAX_DEFENSIVE_INDICATOR_INPUTS)) {
-    const source = plainRecord(item);
-    const domain = normalizeDomain(source?.domain);
-    if (!source || !domain) continue;
+  for (const [domain, source] of indicatorRows(records)) {
     if (explicitSelection && !selected.has(domain)) {
       exclude(domain, 'not_selected');
+      continue;
+    }
+    if (!source) {
+      exclude(domain, 'conflicting_observations');
       continue;
     }
     if (!hasReadyProfileContext(source)) {
@@ -231,7 +247,7 @@ export function prepareDefensiveIndicatorExport(
       exclude(domain, 'unreviewed_disposition');
       continue;
     }
-    if (!accepted.has(domain)) accepted.set(domain, source);
+    accepted.set(domain, source);
   }
 
   const scopeOverlaps: DefensiveRuleOverlap[] = [];

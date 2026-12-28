@@ -7,7 +7,8 @@ import {
   filterWebsiteProfileClusters,
   WEBSITE_PROFILE_CLUSTER_VERSION,
 } from '../frontend/src/lib/analysis/website-profile-clusters.ts';
-import type { WebsiteProfileSnapshot } from '../frontend/src/lib/analysis/website-snapshot-model.ts';
+import { appendCaseAssertion } from '../frontend/src/lib/analysis/case-response-model.ts';
+import { MAX_WEBSITE_SNAPSHOTS, normalizeWebsiteSnapshotStore, type WebsiteProfileSnapshot } from '../frontend/src/lib/analysis/website-snapshot-model.ts';
 
 function snapshot(
   domain: string,
@@ -77,6 +78,43 @@ describe('website-profile clusters', () => {
     assert.equal(filterWebsiteProfileClusters(summary, 'two.example').length, 2);
     assert.equal(filterWebsiteProfileClusters(summary, 'Example platform').length, 1);
     assert.equal(filterWebsiteProfileClusters(summary, 'identity').length, 1);
+  });
+
+  test('retains member-specific signature strength across search and Case review in either order', () => {
+    const at = '2026-02-01T00:00:00.000Z';
+    const first = snapshot('one.example', 'one', at);
+    const second = { ...snapshot('two.example', 'two', at), technologies: [{ ...first.technologies[0]!, confidence: 'medium' }] };
+    for (const inputs of [[first, second], [second, first]]) {
+      const stored = normalizeWebsiteSnapshotStore(inputs);
+      const summary = buildWebsiteProfileClusters(stored.snapshots);
+      const matches = filterWebsiteProfileClusters(summary, 'medium');
+      assert.equal(matches.length, 1);
+      const cluster = matches[0]!;
+      assert.equal(cluster.kind, 'technology');
+      assert.match(buildWebsiteClusterAssertion(cluster, first.domain).rationale, /high signature/);
+      const other = buildWebsiteClusterAssertion(cluster, second.domain);
+      assert.match(other.rationale, /medium signature/);
+      assert.doesNotMatch(other.rationale, /high signature/);
+    }
+  });
+
+  test('saves only whole related domains with an exact remainder and review qualifier', () => {
+    const at = '2026-02-01T00:00:00.000Z';
+    const inputs = Array.from({ length: MAX_WEBSITE_SNAPSHOTS }, (_, i) =>
+      snapshot(`domain${String(i).padStart(2, '0')}${'x'.repeat(22)}.example`, `saved-${i}`, at));
+    for (const size of [40, inputs.length]) {
+      const stored = normalizeWebsiteSnapshotStore(inputs.slice(0, size));
+      const cluster = buildWebsiteProfileClusters(stored.snapshots).clusters.find(item => item.kind === 'technology')!;
+      assert.equal(cluster.domains.length, size);
+      const lead = buildWebsiteClusterAssertion(cluster, inputs[0]!.domain);
+      const saved = appendCaseAssertion([], lead, at)[0]!.rationale!;
+      assert.equal(saved, lead.rationale);
+      assert.match(saved, /review lead only/);
+      const names = saved.split('Related saved domains: ')[1]!.split(/ \(|\. This analyst/u)[0]!.split(', ');
+      assert.deepEqual(names, inputs.slice(1, names.length + 1).map(item => item.domain));
+      if (size === 40) assert.equal(names.length, size - 1);
+      else assert.ok(names.length && saved.includes(`(${size - 1 - names.length} more not listed)`));
+    }
   });
 
   test('does not select an arbitrary technology name from a contradictory snapshot', () => {

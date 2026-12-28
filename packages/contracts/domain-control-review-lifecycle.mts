@@ -366,9 +366,9 @@ export const DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE = defineSchemaLifecycleFamil
             ];
           }),
           { id: 'nameserver-input-text', path: '$.observations[].fields.nameservers.values[]', phase: 'pre_accumulation', unit: 'characters', minimum: 1, maximum: MAX_DOMAIN_CONTROL_REVIEW_DOMAIN_INPUT_LENGTH, handling: 'reject' },
-          { id: 'nameserver-text', path: '$.observations[].fields.nameservers.values[]', phase: 'normalised', unit: 'characters', minimum: 1, maximum: MAX_DOMAIN_CONTROL_DOMAIN_LENGTH, handling: 'truncate' },
+          { id: 'nameserver-text', path: '$.observations[].fields.nameservers.values[]', phase: 'normalised', unit: 'characters', minimum: 1, maximum: MAX_DOMAIN_CONTROL_DOMAIN_LENGTH, handling: 'reject' },
           { id: 'tls-issuer-input-text', path: '$.observations[].fields.tlsIssuer.values[]', phase: 'pre_accumulation', unit: 'characters', minimum: 1, maximum: MAX_DOMAIN_CONTROL_REVIEW_TEXT_INPUT_LENGTH, handling: 'reject' },
-          { id: 'tls-issuer-text', path: '$.observations[].fields.tlsIssuer.values[]', phase: 'normalised', unit: 'characters', minimum: 1, maximum: MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH, handling: 'truncate' },
+          { id: 'tls-issuer-text', path: '$.observations[].fields.tlsIssuer.values[]', phase: 'normalised', unit: 'characters', minimum: 1, maximum: MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH, handling: 'reject' },
           { id: 'tls-spki-input-text', path: '$.observations[].fields.tlsSpkiSha256.values[]', phase: 'pre_accumulation', unit: 'characters', minimum: 1, maximum: MAX_DOMAIN_CONTROL_REVIEW_SPKI_INPUT_LENGTH, handling: 'reject' },
           { id: 'tls-spki-text', path: '$.observations[].fields.tlsSpkiSha256.values[]', phase: 'normalised', unit: 'characters', minimum: DOMAIN_CONTROL_SPKI_SHA256_HEX_LENGTH, maximum: DOMAIN_CONTROL_SPKI_SHA256_HEX_LENGTH, handling: 'reject' },
           { id: 'output-domains', path: '$.domains', phase: 'normalised', unit: 'entries', minimum: 1, maximum: MAX_DOMAIN_CONTROL_MANIFEST_ENTRIES, handling: 'reject' },

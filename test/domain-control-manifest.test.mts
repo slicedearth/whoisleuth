@@ -12,6 +12,7 @@ import {
   buildDomainControlManifest,
   reviewDomainControlManifest,
   verifyDomainControlManifest,
+  validateDomainControlReviewDocument,
 } from '../lib/domain-control-manifest.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { runCli } from '../cli/runner.mts';
@@ -20,7 +21,8 @@ import { validateSignedDigestArtifactStructure } from '../cli/offline-artifact-v
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { buildInterchangeFidelityReport } from '../cli/interchange-report.mts';
 import { canonicalArtifactJson } from '../frontend/src/lib/analysis/artifact-integrity.ts';
-import { verifyDomainControlPassport } from '../frontend/src/lib/analysis/domain-control-passport.ts';
+import { DOMAIN_CONTROL_MANIFEST_INPUT_VERSION } from '../packages/contracts/domain-control-manifest.mts';
+import { buildDomainControlPassport, verifyDomainControlPassport } from '../frontend/src/lib/analysis/domain-control-passport.ts';
 import { serializeDomainControlManifest } from '../packages/evidence/domain-control-runtime.mts';
 
 const generatedAt = '2026-08-03T00:00:00.000Z';
@@ -159,6 +161,61 @@ describe('domain control manifests', () => {
     }, generatedAt), /unknown field: rawPayload/iu);
   });
 
+  it('compares whole hostnames, exchanges and issuer names without accepting a longer prefix match', () => {
+    const host = ['a'.repeat(63), 'b'.repeat(63), 'c'.repeat(63), 'd'.repeat(48), 'example', 'test'].join('.');
+    assert.equal(host.length, 253);
+    const issuer = 'x'.repeat(300);
+    const manifest = buildDomainControlManifest({ ...input(), version: DOMAIN_CONTROL_MANIFEST_INPUT_VERSION,
+      entries: [{ domain: host, nameservers: [host], mx: ['10 ' + host], tlsIssuer: issuer }] }, generatedAt);
+    const review = (domain: string, field: string, value: string) => reviewDomainControlManifest({
+      schema: DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: DOMAIN_CONTROL_REVIEW_VERSION, manifest,
+      observations: [{ domain, fields: { [field]: { state: 'observed', source: 'Saved record', values: [value], observedAt: generatedAt } } }],
+    }, generatedAt);
+    assert.throws(() => buildDomainControlManifest({ ...input(), entries: [{ domain: host, tlsIssuer: issuer + 'x' }] }, generatedAt), /issuer/i);
+    assert.throws(() => review(host, 'tlsIssuer', 'x'.repeat(501)), /invalid observation/i);
+    const fqdn = host.toUpperCase() + '.';
+    for (const [field, raw, valid] of [['nameservers', host, fqdn], ['mx', '10 ' + host, '10 ' + fqdn], ['tlsIssuer', issuer, issuer]] as const) {
+      const report = review(fqdn, field, valid);
+      validateDomainControlReviewDocument(JSON.parse(JSON.stringify(report)));
+      assert.equal(report.domains[0]!.comparisons.find(item => item.field === field)?.state, 'aligned');
+      for (const suffix of ['x', '/bad']) {
+        assert.throws(() => review(host + suffix, field, valid), /invalid observation/iu);
+        if (field === 'tlsIssuer') {
+          const longer = review(host, field, raw + suffix);
+          assert.notEqual(longer.domains[0]!.comparisons.find(item => item.field === field)?.state, 'aligned');
+          validateDomainControlReviewDocument(JSON.parse(JSON.stringify(longer)));
+        } else assert.throws(() => review(host, field, raw + suffix), /invalid observation/iu);
+      }
+    }
+  });
+
+  it('keeps complete CAA values within the same bounds before and after canonicalisation', async () => {
+    const data = (value: string) => ({ ...input(), version: DOMAIN_CONTROL_MANIFEST_INPUT_VERSION,
+      entries: [{ domain: 'example.test', caa: [value] }] });
+    const issue = '0 issue ca.example;account=' + 'x'.repeat(480);
+    const url = '0 iodef https://reports.example.test/';
+    for (const value of [issue, url + 'é'.repeat(74)]) {
+      const manifest = buildDomainControlManifest(data(value), generatedAt);
+      assert.deepEqual(verifyDomainControlManifest(JSON.parse(JSON.stringify(manifest))), manifest);
+      const passport = await buildDomainControlPassport(data(value), generatedAt);
+      await verifyDomainControlPassport(JSON.parse(JSON.stringify(passport)), generatedAt);
+      const review = (record: string) => reviewDomainControlManifest({
+        schema: DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: DOMAIN_CONTROL_REVIEW_VERSION, manifest,
+        observations: [{ domain: 'example.test', fields: {
+          caa: { state: 'observed', source: 'Saved DNS', values: [record], observedAt: generatedAt },
+        } }],
+      }, generatedAt);
+      const report = review(value);
+      assert.equal(report.state, 'aligned');
+      validateDomainControlReviewDocument(JSON.parse(JSON.stringify(report)));
+      assert.throws(() => review(value + 'x'.repeat(501)), /invalid observation/iu);
+    }
+    for (const value of [issue + 'x', issue.replace(';', '; ') + 'y', url + 'é'.repeat(95)]) {
+      assert.throws(() => buildDomainControlManifest(data(value), generatedAt), /invalid record/iu);
+      await assert.rejects(buildDomainControlPassport(data(value), generatedAt), /invalid record/iu);
+    }
+  });
+
   it('rejects incomplete or over-bound observation fields before comparison', () => {
     const manifest = buildDomainControlManifest(input(), generatedAt);
     const field = () => ({
@@ -288,7 +345,7 @@ describe('domain control manifests', () => {
         fields: {
           tlsIssuer: {
             state: 'observed',
-            values: ['a'.repeat(2_000)],
+            values: ['a'.repeat(500)],
             source: 's'.repeat(480),
             observedAt: generatedAt,
           },

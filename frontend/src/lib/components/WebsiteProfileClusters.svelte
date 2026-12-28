@@ -102,6 +102,7 @@
               {const selectedCase = $derived(selectedCases.get(observation.domain))}
               <li>
                 <a href={`/lookup?q=${encodeURIComponent(observation.domain)}`}>{observation.domain}</a>
+                {#if observation.signature}<small>{observation.signature}</small>{/if}
                 <small>{observation.complete && !observation.truncated ? 'Complete saved evidence' : 'Partial saved evidence'} · {formatEvidenceDate(observation.firstObservedAt)} to {formatEvidenceDate(observation.lastObservedAt)}</small>
                 {#if onpin}
                   {#if incidents.length > 1}<CasePicker id={`website-case-${cluster.id}-${observation.domain}`} records={incidents} selectedId={selectedCase?.id ?? ''} disabled={Boolean(pinning)} select={(id) => { caseSelections = new Map(caseSelections).set(observation.domain, id); }} />

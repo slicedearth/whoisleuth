@@ -217,6 +217,11 @@ test('inline formatting cannot turn a visible URL into an exact target for its p
   }
 });
 
+test('a quoted pair inside a comment is not part of a mailbox domain', async () => {
+  const result = await reviewMessageInput(bytes('Reply-To: user@work.example(\\.\\t\\e\\s\\t)\r\n\r\nBody'), 'email', now);
+  assert.deepEqual(result.report.identities.filter(item => item.role === 'reply_to').map(item => item.domain), ['work.example']);
+});
+
 test('email review separates claimed identities, reported authentication and actual links', async () => {
   const source = 'From: Example Support <private-sender@brand.example>\r\nReply-To: person@different.test\r\nAuthentication-Results: mail.example; spf=pass; dkim=fail; dmarc=fail\r\nSubject: private subject\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<a href="https://destination.test/secret?token=private-value">https://brand.example</a><script>https://not-executed.example/</script><p>Copy and paste into the terminal to verify you are human.</p>';
   const result = await reviewMessageInput(bytes(source), 'email', now);
@@ -421,6 +426,16 @@ test('supplier changes require linked originals, not an edited quote or a reused
   assert.equal(result.rows[1]?.payment,'Changed');
   assert.equal(result.rows[1]?.route,'Changed');
   assert.equal(result.rows[1]?.quoted,true);
+  const dated = (date: string) => read(earlier, later.replace('2 Apr 2026 13:00:00 +0000', date));
+  for (const date of ['31 Apr 2026 13:00:00 +0000', '2 Apr 2026 24:00:00 +0000', '2 Apr 2026 13:00:00 +1260',
+    '2 Apr 2026 13:00:00 +9999', 'Mon, 2 Apr 2026 13:00:00 GMT']) {
+    const review = await dated(date);
+    assert.equal(review.first, null, date);
+    const reply = review.rows.find(row => row.file === 1);
+    assert.equal(reply?.route, 'Unknown');
+    assert.equal(reply?.time, null);
+  }
+  assert.equal((await dated('Thu, 2 Apr 2026 13:00:00 +1030')).first, '2026-04-02T02:30:00.000Z');
   for (const copy of [earlier+'8', earlier.replaceAll('\r\n','\n'), earlier + '\r\n']) {
     const ambiguous = await read(earlier, copy, later);
     assert.equal(ambiguous.first, null);

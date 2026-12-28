@@ -1,4 +1,5 @@
 import { plainPaymentInstruction } from '../../../../packages/investigation/payment-change-review.mts';
+import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 
 const MAX_IDENTITIES = 96;
 type Part = {
@@ -16,10 +17,19 @@ function mailbox(value: string | null) {
 function oneId(value:string | null) {
   return value && /^<[^<>\s]{1,250}>$/u.test(value) ? value : null;
 }
-function declaredDate(raw:string | null) {
-  if (!raw || !/^(?:[a-z]{3}, )?\d{1,2} [a-z]{3} \d{4} \d\d:\d\d:\d\d (?:[+-]\d{4}|GMT|UTC)$/iu.test(raw)) return null;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+function declaredDate(raw: string | null) {
+  const parts = /^(?:([a-z]{3}), )?(\d{1,2}) ([a-z]{3}) (\d{4}) (\d\d:\d\d:\d\d) ([+-]\d{4}|gmt|utc)$/u.exec(raw?.toLowerCase() ?? '');
+  if (!parts) return null;
+  const month = MONTHS.indexOf(parts[3]!) + 1;
+  const date = parts[4] + '-' + String(month).padStart(2, '0') + '-' + parts[2]!.padStart(2, '0');
+  const offset = parts[6]!;
+  const zone = offset.length === 3 ? 'Z' : offset.slice(0, 3) + ':' + offset.slice(3);
+  const recorded = normalizeExplicitIsoTimestamp(date + 'T' + parts[5] + zone);
+  if (!recorded || (parts[1] && WEEKDAYS[new Date(date).getUTCDay()] !== parts[1])) return null;
+  return recorded;
 }
 
 export function supplierConversation() {

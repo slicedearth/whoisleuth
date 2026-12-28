@@ -13,7 +13,7 @@ import {
   MAX_PROJECTION_LIMITATIONS,
   MAX_PROJECTION_REFERENCES,
 } from '../investigation/investigation-projection.mts';
-import { readBoundedInvestigationProjection } from '../investigation/investigation-projection-reader.mts';
+import { projectionGraphId, readBoundedInvestigationProjection } from '../investigation/investigation-projection-reader.mts';
 import {
   buildInvestigationLineage,
   type InvestigationLineagePath,
@@ -552,7 +552,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
   for (const value of projection.entities) {
     const item = plainRecord(value);
     if (!item) continue;
-    const id = safeProjectionText(item.id, 100);
+    const id = projectionGraphId(item.id);
     const type = safeProjectionText(item.type, 40);
     if (!id || !type || entities.has(id)) continue;
     entities.set(id, {
@@ -568,7 +568,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
   for (const value of projection.observations) {
     const item = plainRecord(value);
     if (!item) continue;
-    const id = safeProjectionText(item.id, 100);
+    const id = projectionGraphId(item.id);
     if (id && !observations.has(id)) {
       observations.set(id, item);
       observationMemberships.set(id, new Set(Array.isArray(item.entityIds) ? item.entityIds.slice(0, MAX_PROJECTION_REFERENCES) : []));
@@ -589,8 +589,8 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
   const casesById = new Map<string, ProjectionCaseMember>();
   const campaignsByDomain = new Map<string, Map<string, CaseRelationshipCampaign>>();
   for (const relationship of relationships) {
-    const fromId = safeProjectionText(relationship.from, 100);
-    const toId = safeProjectionText(relationship.to, 100);
+    const fromId = projectionGraphId(relationship.from);
+    const toId = projectionGraphId(relationship.to);
     const from = entities.get(fromId);
     const to = entities.get(toId);
     if (!from || !to) continue;
@@ -619,8 +619,8 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
     const relationshipType = safeProjectionText(relationship.type, 80);
     const definition = PROJECTION_RELATIONSHIP_TYPES.get(relationshipType) as ProjectionDefinition | undefined;
     if (!definition) continue;
-    const domainEntity = entities.get(safeProjectionText(relationship.from, 100));
-    const targetEntity = entities.get(safeProjectionText(relationship.to, 100));
+    const domainEntity = entities.get(projectionGraphId(relationship.from));
+    const targetEntity = entities.get(projectionGraphId(relationship.to));
     if (!domainEntity || domainEntity.type !== 'domain' || !targetEntity) continue;
     // Case observations own an incident, not every incident sharing its parent
     // domain. The relationship seed can be an explicitly observed subdomain.
@@ -628,7 +628,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
     const caseMap = new Map<string, ProjectionCaseMember>();
     let hasDomainSource = false;
     for (const rawId of sourceIds.slice(0, MAX_RELATIONSHIP_PROVENANCE_OBSERVATIONS * 2)) {
-      const observationId = safeProjectionText(rawId, 100);
+      const observationId = projectionGraphId(rawId);
       const observation = observations.get(observationId);
       if (!observation) continue;
       const memberships = observationMemberships.get(observationId);
@@ -693,7 +693,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
     bucket.limitations.push(...(Array.isArray(relationship.limitations)
       ? relationship.limitations.slice(0, MAX_PROJECTION_LIMITATIONS * 2)
       : []));
-    for (const path of lineageByRelationshipId.get(safeProjectionText(relationship.id, 100)) ?? []) {
+    for (const path of lineageByRelationshipId.get(projectionGraphId(relationship.id)) ?? []) {
       if (path.seed.id !== domainEntity.id || path.target.id !== targetEntity.id) continue;
       if (bucket.lineagePaths.size < MAX_RELATIONSHIP_LINEAGE_PATHS) {
         bucket.lineagePaths.set(path.id, path);
@@ -704,7 +704,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
     const sourceObservationIds = Array.isArray(relationship.sourceObservationIds) ? relationship.sourceObservationIds : [];
     if (sourceObservationIds.length > MAX_RELATIONSHIP_PROVENANCE_OBSERVATIONS * 2) bucket.truncated = true;
     for (const rawId of sourceObservationIds.slice(0, MAX_RELATIONSHIP_PROVENANCE_OBSERVATIONS * 2)) {
-      const id = safeProjectionText(rawId, 100);
+      const id = projectionGraphId(rawId);
       const observation = observations.get(id);
       if (!observation) {
         bucket.truncated = true;

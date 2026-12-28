@@ -14,7 +14,7 @@ function savedProfile(index: number): WebsiteProfileSnapshot {
     id: `saved-profile-${index}`, domain, observedAt: '2026-09-01T00:00:00.000Z', savedAt: '2026-09-01T00:00:00.000Z',
     complete: true, truncated: false,
     profileProvenance: { technology: { version: 11, state: 'known' }, securityPosture: { version: 2, state: 'known' }, pageFingerprint: { version: 1, state: 'known' } },
-    technologies: Array.from({ length: 10 }, (_, offset) => ({ id: `platform-${offset}`, name: `Platform ${offset}`, category: 'framework', confidence: 'high', roles: ['framework_runtime'] })),
+    technologies: Array.from({ length: 10 }, (_, offset) => ({ id: `platform-${offset}`, name: `Platform ${offset}`, category: 'framework', confidence: index === 0 ? 'medium' : 'high', roles: ['framework_runtime'] })),
     posture: [], sources: [{ source: 'http', state: 'success' }], dependencies: [], certificate: null,
     identity: { normalizedHtml: 'a'.repeat(64), visibleText: null, domStructure: null, formStructure: null, resourceHosts: null, trackingIdentifiers: null, faviconHash: 'b'.repeat(64) },
     identityValues: {
@@ -37,13 +37,16 @@ test('website relationship leads require a deliberate same-domain incident selec
   await workspace.getByRole('combobox', { name: 'Relationship type' }).selectOption('technology');
   const cluster = workspace.getByRole('list', { name: 'Saved website relationship results' }).locator(':scope > li').first();
   const target = cluster.locator(':scope > ul > li').filter({ has: page.getByRole('link', { name: 'target-00.example', exact: true }) });
+  await expect(target).toContainText('medium signature strength');
+  await expect(target).not.toContainText('high signature strength');
   await expect(target.getByRole('button', { name: 'Record review lead', exact: true })).toBeDisabled();
   await target.getByRole('combobox', { name: 'Incident Case', exact: true }).selectOption('second-incident');
   await target.getByRole('button', { name: 'Record review lead', exact: true }).click();
   await expect(workspace.getByRole('status').last()).toContainText('Recorded');
   const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
   expect(saved.records.find(item => item.value.id === 'first-incident')!.value.assertions).toHaveLength(0);
-  expect(saved.records.find(item => item.value.id === 'second-incident')!.value.assertions).toHaveLength(1);
+  expect(saved.records.find(item => item.value.id === 'second-incident')!.value.assertions)
+    .toMatchObject([{ rationale: expect.stringContaining('medium signature strength') }]);
   await page.setViewportSize({ width: 320, height: 700 });
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);

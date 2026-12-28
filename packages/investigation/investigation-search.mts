@@ -293,18 +293,6 @@ function exactIdentity(value: unknown): string {
   return text === value ? text : '';
 }
 
-function duplicateIdentities(rows: readonly unknown[]): ReadonlySet<string> {
-  const seen = new Set<string>();
-  const duplicates = new Set<string>();
-  for (const row of rows) {
-    const id = exactIdentity(record(row)?.id);
-    if (!id) continue;
-    if (seen.has(id)) duplicates.add(id);
-    seen.add(id);
-  }
-  return duplicates;
-}
-
 function normalizeObservation(value: unknown): IndexedObservation | null {
   const observation = record(value);
   const id = exactIdentity(observation?.id);
@@ -337,19 +325,16 @@ export function readInvestigationSearchRecords(rawProjection: unknown) {
   const entities = new Map<string, IndexedEntity>();
   const observations = new Map<string, IndexedObservation>();
   const membership = new Map<string, Set<string>>();
-  let invalidEntities = 0, duplicateEntities = 0, invalidObservations = 0, duplicateObservations = 0;
-  const ambiguousEntities = duplicateIdentities(projection.entities);
-  const ambiguousObservations = duplicateIdentities(projection.observations);
+  let invalidEntities = 0, invalidObservations = 0;
+  const { entities: duplicateEntities, observations: duplicateObservations } = projection.duplicateRows;
   if (projection.state === 'ready') {
     for (const value of projection.entities) {
-      if (ambiguousEntities.has(exactIdentity(record(value)?.id))) { duplicateEntities++; continue; }
       const entity = normalizeEntity(value);
       if (!entity) { invalidEntities++; continue; }
       entities.set(entity.id, entity);
       membership.set(entity.id, new Set());
     }
     for (const value of projection.observations) {
-      if (ambiguousObservations.has(exactIdentity(record(value)?.id))) { duplicateObservations++; continue; }
       const observation = normalizeObservation(value);
       if (!observation) { invalidObservations++; continue; }
       observations.set(observation.id, observation);
@@ -516,7 +501,6 @@ export function investigationHistory(
   if (!entity) return unavailable;
 
   const references = new Set(entity.observationIds);
-  const duplicates = duplicateIdentities(projection.observations);
   const observations: IndexedObservation[] = [];
   let withheld = 0;
   for (const raw of projection.observations) {
@@ -527,7 +511,7 @@ export function investigationHistory(
       || (Array.isArray(value?.entityIds) && value.entityIds.slice(0, MAX_PROJECTION_REFERENCES).includes(id));
     if (!linked) continue;
     const observation = normalizeObservation(raw);
-    if (!observation || duplicates.has(observation.id)) { withheld += 1; continue; }
+    if (!observation) { withheld += 1; continue; }
     observations.push(observation);
   }
   const selected = observations.filter(observation => {
@@ -554,6 +538,7 @@ export function investigationHistory(
     partial,
     limitations: boundedStrings([
       'These dates describe retained records, not when an indicator was created or stopped being used. A saved record update is not a sighting.',
+      ...(projection.duplicateRows.observations ? ['Records with repeated observation identifiers were withheld from the projection.'] : []),
       ...(withheld ? [`${withheld} malformed, undated or ambiguous source records could not be shown.`] : []),
       ...(entity.observationsTruncated ? ['The source marks its references as incomplete; all linked observations admitted by this projection remain pageable.'] : []),
       ...boundedStrings(projection.limitations, MAX_INVESTIGATION_SEARCH_LIMITATIONS),

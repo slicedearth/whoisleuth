@@ -343,6 +343,17 @@ export function parseRiskCalibrationSummaryReport(raw: string): RiskCalibrationS
     }
   }
 
+  // Bands count all scored records, including those excluded from the metrics.
+  const classified = (at: number) => {
+    const metric = thresholds.find(item => item.threshold === at)!;
+    return metric.truePositive + metric.falsePositive;
+  };
+  const review = classified(40), high = classified(70);
+  if (positive + negative - review > scoreBands['0_39'] || review - high > scoreBands['40_69']
+    || high > scoreBands['70_100']) {
+    throw new Error('Risk calibration threshold populations exceed their score bands.');
+  }
+
   if (!Array.isArray(root.strata) || root.strata.length > MAX_RISK_CALIBRATION_SUMMARY_STRATA) {
     throw new Error('Risk calibration strata must be a bounded array.');
   }

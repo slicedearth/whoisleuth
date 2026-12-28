@@ -361,6 +361,31 @@ describe('projection-backed cross-case relationships', () => {
     }
   });
 
+  test('does not resolve ambiguous source or entity identities by input order', () => {
+    for (const prepend of [false, true]) {
+      for (const kind of ['entity', 'observation'] as const) {
+        const projection = investigationFixture();
+        const link = requiredValue(projection.relationships.find(item => item.type === 'domain_uses_nameserver_set'));
+        // Restrict this join to a single historical source. An independent
+        // second observation could otherwise support the same group.
+        link.sourceObservationIds.splice(1);
+        assert.ok(buildInvestigationCaseRelationships(projection).groups.some(group => group.type === 'nameserver_set'));
+        if (kind === 'observation') {
+          const source = requiredValue(projection.observations.find(item => item.id === link.sourceObservationIds[0]));
+          const copy = { ...source, recordId: 'other' };
+          projection.observations.splice(prepend ? 0 : projection.observations.length, 0, copy);
+        } else {
+          const entity = requiredValue(projection.entities.find(item => item.id === link.to));
+          projection.entities.splice(prepend ? 0 : projection.entities.length, 0, { ...entity, label: 'other' });
+        }
+        const summary = buildInvestigationCaseRelationships(projection);
+        assert.equal(summary.truncated, true);
+        assert.ok(!summary.groups.some(group => group.type === 'nameserver_set'));
+        assert.ok(summary.groups.some(group => group.type !== 'nameserver_set'));
+      }
+    }
+  });
+
   test('groups retained historical observations with bounded source provenance and campaign scope', () => {
     const projection = investigationFixture();
     const before = structuredClone(projection);

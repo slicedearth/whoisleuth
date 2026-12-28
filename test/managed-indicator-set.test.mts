@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { buildManagedIndicatorRevision, compareManagedIndicatorRevisions, managedIndicatorState, parseManagedIndicatorJson, readManagedIndicatorSet, reviewManagedIndicatorDeadlines, validateManagedIndicatorSet, MAX_MANAGED_INDICATORS, type ManagedIndicatorSet } from '../packages/interchange/managed-indicator-set.mts';
+import { collectDefensiveIndicatorCandidates } from '../packages/interchange/defensive-indicator-export.mts';
 import { exportManagedIndicators } from '../packages/interchange/managed-indicator-export.mts';
 import { reviewIndicatorDnsNames } from '../packages/investigation/indicator-dns-review.mts';
 import { parseInfrastructureObservation, readInfrastructureObservation } from '../packages/investigation/infrastructure-observation.mts';
@@ -19,6 +20,22 @@ function row(domain = 'candidate.example.test', extra = {}) {
 async function initial(rows = [row(), row('second.example.test', { observedAt: null })]) {
   return (await buildManagedIndicatorRevision({ name: 'Reviewed candidates', basis: 'Reviewed the retained credential-form observation.', expiresAt: EXPIRY, rows, selectedDomains: rows.map(item => item.domain) }, NOW)).manifest;
 }
+test('conflicting selections cannot supply a rule or provenance in either order', async () => {
+  const other = row('other.example.test');
+  for (const change of [{ risk: 99 }, { trusted: 'official' }, { analystDisposition: 'false_positive' },
+    { commonInfrastructure: true }, { observedAt: NEXT }, { riskModelVersion: 8 }]) {
+    const first = row(), second = row(undefined, change);
+    for (const rows of [[first, second, other], [second, first, other]]) {
+      const result = await buildManagedIndicatorRevision({ name: 'Review', basis: 'Reviewed observations', expiresAt: EXPIRY,
+        rows, selectedDomains: [first.domain, other.domain] }, NOW);
+      assert.deepEqual(result.manifest.entries.map(entry => entry.domain), [other.domain]);
+      assert.deepEqual(result.exclusions, [{ domain: first.domain, reason: 'conflicting_observations' }]);
+      assert.deepEqual(collectDefensiveIndicatorCandidates(rows).domains, [other.domain]);
+    }
+  }
+  assert.deepEqual(collectDefensiveIndicatorCandidates([row(), row('CANDIDATE.EXAMPLE.TEST')]).domains, [row().domain]);
+});
+
 async function redigest(value: ManagedIndicatorSet) {
   const { integrity: _integrity, ...unsigned } = value;
   return { ...value, integrity: { ...value.integrity, digestSha256: await sha256ArtifactDigestV2(unsigned) } };
