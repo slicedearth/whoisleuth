@@ -486,6 +486,39 @@ describe('discovery observation snapshots', () => {
     }
   });
 
+  test('DNS answers without a usable time are not dated by the attempt, and never replace dated ones', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-observed-undated-'));
+    const selected = candidates().slice(0, 1), configuration = { deep: true, resolverServers: [] };
+    const query = { status: 'success', detail: 'records' };
+    const check = (address: string, clock: Readonly<Record<string, unknown>>) => {
+      const item = success(0, 'one.example');
+      assert.ok(item.ok);
+      const { availability } = item.result as { availability: Record<string, unknown> };
+      Object.assign(availability, { hasNullMx: false, hasSpf: true, hasDmarc: true, dns: { source: 'dns', truncated: false,
+        diagnostics: { a: query, spf: query, dmarc: query }, records: { a: [address], aaaa: [], ns: [], mx: [], spf: ['v=spf1 -all'], dmarc: ['v=DMARC1; p=none'] }, ...clock } });
+      return item;
+    };
+    const dated = (day: number) => ({ status: 'success', complete: true, observedAt: `2026-08-0${day}T00:00:00.000Z` });
+    const undated = { status: 'partial', complete: false, observedAt: null };
+    try {
+      for (const [name, first] of [['kept', dated(1)], ['empty', undated]] as const) {
+        const snapshot = path.join(directory, `${name}.json`);
+        const read = async (item: BulkLookupResult, day: number) => {
+          const { changed } = await updateDiscoveryObservationSnapshot(snapshot, selected, [item], configuration, `2026-08-0${day}T00:00:00.000Z`);
+          const { dnsObservedAt, latestDnsState, dns } = JSON.parse(await readFile(snapshot, 'utf8')).observations[0];
+          return [dnsObservedAt, latestDnsState, dns.a[0], changed.length];
+        };
+        const known = first !== undated;
+        assert.deepEqual(await read(check('192.0.2.1', first), 1), [known ? '2026-08-01T00:00:00.000Z' : null, known ? 'success' : 'partial', '192.0.2.1', 0]);
+        assert.deepEqual(await read(check('192.0.2.2', undated), 2), [known ? '2026-08-01T00:00:00.000Z' : null, 'partial', '192.0.2.1', 0]);
+        // The next dated answer is compared with the last dated one, where there is one.
+        assert.deepEqual(await read(check('192.0.2.2', dated(3)), 3), ['2026-08-03T00:00:00.000Z', 'success', '192.0.2.2', known ? 1 : 0]);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test('a limited query behind a successful summary is retained as partial DNS, not reported as a removal', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-observed-limited-'));
     const selected = candidates().slice(0, 1), configuration = { deep: true, resolverServers: [] };

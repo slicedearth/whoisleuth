@@ -187,7 +187,7 @@ export function planWatchlistUpdate(current: WatchlistCollection, name: string, 
   if (!Array.isArray(input) || input.length > MAX_WATCHLIST_DOMAINS) throw new Error(`Watchlists are limited to ${MAX_WATCHLIST_DOMAINS} domains.`);
   if (!['fast', 'deep'].includes(mode) || !['merge', 'replace'].includes(operation)) throw new Error('Choose a supported Monitor update operation.');
   const target = resolveWatchlistMutationTarget(normalizeWatchlistCollection(current), normalizedName);
-  const submitted = compactWatchlistResults(input);
+  const submitted = compactWatchlistResults(input, true);
   if (!submitted.length || submitted.length !== input.length) throw new Error('The selected Monitor results contain invalid or repeated domains. Nothing was saved.');
   const before = new Set(target.previous ? watchlistActiveDomains(target.previous) : []);
   const after = new Set([...(operation === 'merge' ? before : []), ...submitted.map(record => record.domain)]);

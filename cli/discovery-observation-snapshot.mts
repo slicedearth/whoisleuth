@@ -6,7 +6,7 @@ import { boundedCliInputError, CliUsageError } from './errors.mts';
 import { prepareLocalDocumentWrite } from './local-document-checkpoint.mts';
 import { isValidAsciiDomainName } from '../packages/contracts/domain-name.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
-import { compactDnsLimited, dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
+import { compactDnsLimited, dnsMailFlags, dnsTimeWithheld } from '../packages/evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
 export const CLI_DISCOVERY_OBSERVATION_SCHEMA = 'whoisleuth.cli.discovery-observation-snapshot';
@@ -242,7 +242,8 @@ function currentAttempt(
     : 'unknown';
   const currentDns = observedDns(item);
   const dnsComplete = deep && currentDns.status === 'success';
-  const dnsRetainable = deep && currentDns.status === 'partial';
+  // The attempt time dates an answer only when the answer has not refused its own.
+  const dnsRetainable = deep && currentDns.status === 'partial' && !dnsTimeWithheld(record(availability.dns));
   const previousDnsRetainable = previous && ['partial', 'success'].includes(previous.dns.status);
   const registrationRecency = componentRecency(previous?.registrationObservedAt,
     JSON.stringify([previous?.availabilityState, previous?.confidence]), attemptAt,

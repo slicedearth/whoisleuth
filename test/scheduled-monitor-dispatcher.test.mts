@@ -265,6 +265,18 @@ test('a limited scheduled publication cannot supply a baseline registrar or dele
   assert.deepEqual(result.nameservers, []);
 });
 
+test('a scheduled Deep check takes no mail flag or score from DNS answers without a usable time', () => {
+  const query = { status: 'success', detail: 'records' };
+  const read = (clock: Readonly<Record<string, unknown>>) => scheduledLookupResult({ domain: 'alpha.example' }, { availability: {
+    state: 'registered', hasMx: true, hasSpf: true, hasDmarc: true,
+    dns: { source: 'dns', truncated: false, diagnostics: { mx: query, spf: query, dmarc: query },
+      records: { mx: [{ priority: 10, exchange: 'mx.alpha.example' }], spf: ['v=spf1 -all'], dmarc: ['v=DMARC1; p=none'] }, ...clock },
+  } }, 'deep');
+  const kept = ({ hasMx, hasSpf, hasDmarc, riskScore }: ReturnType<typeof read>) => [hasMx, hasSpf, hasDmarc, riskScore];
+  assert.deepEqual(kept(read({ status: 'success', complete: true, observedAt: '2026-10-01T00:00:00.000Z' })), [true, true, true, null]);
+  assert.deepEqual(kept(read({ status: 'partial', complete: false, observedAt: null })), [null, null, null, null]);
+});
+
 test('a scheduled registration is qualified by the source that supplied it, and a switch of source raises no alert', async () => {
   const response = (source: string | undefined, registrar: string, states: Readonly<{ rdap: string; whois: string }>) => ({
     availability: { state: 'registered', ...(source ? { source } : {}), registrar: { name: registrar }, nameservers: ['ns.' + registrar.toLowerCase() + '.example'] },

@@ -99,6 +99,8 @@ test('saved Lookup comparisons qualify mail per query and compare complete MX pr
     const base = lookupResult(domain);
     const { dns } = dnsChangeMxRecheck(domain, records);
     const hasNullMx = records.some(item => item.exchange === '.');
+    // The late variant keeps an answer dated after its own file.
+    dns.observedAt = variant === 'late' ? '2026-08-22T00:00:00.000Z' : at;
     if (variant === 'omitted') {
       Reflect.deleteProperty(dns.diagnostics, 'mx');
       Reflect.deleteProperty(dns.records, 'mx');
@@ -116,7 +118,7 @@ test('saved Lookup comparisons qualify mail per query and compare complete MX pr
   const later = '2026-08-21T00:00:00.000Z';
   const left = save([mx], NOW);
   for (const right of [save([], later, 'omitted'), save([mx], later, 'conflict'),
-    save([{ priority: 0, exchange: '.' }], later, 'clipped')]) {
+    save([{ priority: 0, exchange: '.' }], later, 'clipped'), save([], later, 'late')]) {
     const diff = buildCliLookupDiff(left, right, later, { domainMode: 'same' });
     const comparison = buildCliLookupTimeline([left, right], later).transitions[0]!.comparison;
     const reconciliation = buildCliLookupReconciliation([left, right], later);

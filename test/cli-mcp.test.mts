@@ -10,13 +10,13 @@ import { MAX_MCP_MESSAGE_BYTES } from '../packages/contracts/local-tool-adapter.
 import EXIT_CODES from '../cli/exit-codes.mts';
 
 const NOW = '2026-11-01T00:00:00.000Z';
-function observation(address: string, at: string) {
+function observation(address: string, at: string, dnsAt = at) {
   return serializeCliLookupDocument(buildCliLookupDocument('portal.example.test', classifyQuery('portal.example.test'), {
     rdap: { data: { publication: 'private-registry-payload' }, parsed: { registrar: { name: 'Example Registrar' },
       entitiesByRole: { registrant: [{ email: 'private-contact@example.test' }] } } },
     whois: { chain: [{ response: 'private-whois-publication' }] },
     availability: { domain: 'example.test', observationHostname: 'portal.example.test', state: 'registered',
-      pageTitle: 'private-page-text', dns: { status: 'success', observedAt: 'private-source-time',
+      pageTitle: 'private-page-text', http: { status: 'success', observedAt: 'private-source-time' }, dns: { status: 'success', observedAt: dnsAt,
         diagnostics: { a: { status: 'success', detail: 'records' } }, records: {
         a: [address], caa: [{ critical: 0, tag: 'iodef', value: 'mailto:mcp-reporting-contact@example.test' }],
       } } },
@@ -51,6 +51,29 @@ function session(inputs: Record<string, string>) {
     call: async (name: string, args: Record<string, unknown> = {}) => (await request('tools/call', { name, arguments: args })).result,
   };
 }
+
+test('a comparison withholds an address difference when either DNS collection has no usable time', { timeout: 20_000 }, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });
+  const first = '2026-10-30T00:00:00.000Z', second = '2026-10-31T00:00:00.000Z';
+  const server = session({ 'left.json': observation('192.0.2.10', first), 'dated.json': observation('192.0.2.20', second),
+    'unreadable.json': observation('192.0.2.20', second, 'private-source-time'),
+    'late.json': observation('192.0.2.20', second, '2026-10-31T00:00:01.000Z') });
+  t.after(() => server.input.end());
+  await server.initialise();
+  for (const [leftId, rightId, state] of [
+    ['evidence-1', 'evidence-2', 'different'], ['evidence-1', 'evidence-3', 'unavailable'], ['evidence-1', 'evidence-4', 'unavailable'],
+    ['evidence-3', 'evidence-1', 'unavailable'],
+  ]) {
+    const { content: [{ text }] } = await server.call('compare_observations', { leftId, rightId, offset: 0 });
+    const addresses = (JSON.parse(text).rows as Record<string, unknown>[]).filter(row => row.category === 'dns'
+      && /192\.0\.2\./u.test(`${row.left} ${row.right}`));
+    // Both addresses stay on view, and only their comparison is withheld.
+    assert.deepEqual([...new Set(addresses.map(row => row.state))], [state], `${leftId} with ${rightId}`);
+    assert.doesNotMatch(text, /private-source-time/u);
+  }
+  server.input.end();
+  assert.equal(await server.running, EXIT_CODES.SUCCESS, server.stderr());
+});
 
 test('real CLI stdio inspects frozen selected evidence, compares and plans without networking, private fields or writes', { timeout: 20_000 }, async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });

@@ -9,7 +9,7 @@ import { registryDateIso } from '../../../../packages/evidence/registry-dates.mt
 import { selectRegistrationCreation } from '../../../../packages/evidence/prior-registration.mts';
 import { eligibleLookupDate, lookupRegistrationCreatedObservations } from '../../../../lib/lookup-key-facts.mts';
 import { labelledRegistrationSource, registrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
-import { dnsMailFlags } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { datedDnsMailFlags, mailScoreWithheld } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { analyzeDomainIdn } from './idn-confusables.ts';
 import { compactHttpObservation } from './http-summary.ts';
@@ -164,9 +164,13 @@ export function normalizeBulkScanResult(
     ? hasStrongPageIdentityReviewMatch(pageComparison)
     : null;
   const idnReferenceMatch = idn?.referenceMatch ?? null;
+  // The row does not keep the per-query results, so only what they support reaches its flags and its score.
+  const mail = datedDnsMailFlags(availability.dns, availability);
+  const { hasMx, hasNullMx, hasSpf, hasDmarc } = mail;
   const scoring = {
     ...availability,
     ...matched,
+    ...mail,
     availability: body.availability.state,
     mutationTypes,
     idnReferenceMatch,
@@ -177,15 +181,14 @@ export function normalizeBulkScanResult(
     observedAt: body.observedAt,
     sourceCoverage,
   };
-  const riskExplanation = profileContextReady ? explainRiskScore(scoring) : null;
+  // A later comparison cannot tell that a refused or contradictory answer left mail out of a saved score, so the row holds none.
+  const riskExplanation = profileContextReady && !mailScoreWithheld(availability.dns, availability) ? explainRiskScore(scoring) : null;
   const risk = riskExplanation?.score ?? null;
   const opportunityExplanation = explainOpportunityScore(scoring);
   const opportunity = opportunityExplanation?.score ?? null;
   const nameservers = boundedStrings(availability.nameservers);
   const abuse = plainRecord(availability.abuse);
   const abuseEmail = boundedText(abuse?.email, 320);
-  // The row does not keep the per-query results, so an unsupported absence is withheld here.
-  const { hasMx, hasNullMx, hasSpf, hasDmarc } = dnsMailFlags(availability.dns, availability);
   const activityStatus = boundedText(availability.activityStatus, 40);
   const privacyProtected = nullableBoolean(availability.privacyProtected);
   const httpSummary = compactHttpObservation(availability.http) ?? {};

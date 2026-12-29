@@ -11,7 +11,7 @@ import {
 import { compactRegistrationState, registrationFieldSource } from '../evidence/registration-nameservers.mts';
 import { SORTED_JSON_V2, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
 import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
-import { dnsAddressFamilyEvidence, lookupMxObservation, readDnsQueryOutcome } from '../evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, dnsTimeWithheld, lookupMxObservation, readDnsQueryOutcome } from '../evidence/dns-query-outcome.mts';
 import { MAX_LOOKUP_DNS_RECORDS_PER_TYPE } from '../analysis/lookup-network-evidence-bounds.mts';
 import { BULK_REVIEW_STALE_AFTER_DAYS } from './bulk-review-policy.mts';
 import {
@@ -320,6 +320,8 @@ export function projectBulkDnsQueryStates(
   const dns = dnsRecord(availability.dns);
   const diagnostics = dnsRecord(dns?.diagnostics);
   if (!diagnostics || dns?.source !== 'dns' || (dns.status !== 'success' && dns.status !== 'partial')) return undefined;
+  // A settled query still needs the time of its collection. Without one, only the limited collection is left to report.
+  if (dnsTimeWithheld(dns)) return undefined;
   if (!hostname || mx.hostname !== hostname) return undefined;
   const records = dnsRecord(dns.records);
   const qualified = (answer: ReturnType<typeof dnsAddressFamilyEvidence> | ReturnType<typeof lookupMxObservation>) => {
@@ -418,7 +420,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     const values = dnsValues(result, family);
     // A full saved Lookup has the same address-family evidence as a browser
     // replay. Aggregate DNS success alone cannot qualify a retained A or AAAA set.
-    const answer = collected && savedLookupDns && (family === 'a' || family === 'aaaa')
+    const answer = collected && savedLookupDns && !dnsTimeWithheld(savedLookupDns) && (family === 'a' || family === 'aaaa')
       ? dnsAddressFamilyEvidence(savedLookupDns, family) : null;
     const reported = !answer ? familyState(family)
       : answer.state === 'success' ? 'complete' : answer.state === 'unknown' ? 'unavailable' : answer.state;

@@ -25,6 +25,19 @@ describe('watchlist history', () => {
     }
     assert.ok(history.appendWatchlistScan(null, []).entry.updatedAt);
   });
+  test('only a check that is handed over now can say which of its mail queries settled', () => {
+    const row = { domain: 'example.test', scanDepth: 'deep', hasMx: true, hasNullMx: false, hasSpf: false, hasDmarc: false,
+      sourceCoverage: [{ source: 'dns', state: 'partial' }], qualifiedMailFlags: ['hasMx', 'hasSpf'] };
+    const mail = ({ hasMx, hasNullMx, hasSpf, hasDmarc }: history.WatchlistComparableRecord) => [hasMx, hasNullMx ?? null, hasSpf, hasDmarc];
+    const { entry } = history.appendWatchlistScan(null, [row], { checkedAt: '2026-01-01T00:00:00.000Z' });
+    assert.deepEqual(mail(requiredValue(entry.results[0])), [true, null, false, null]);
+    assert.doesNotMatch(JSON.stringify(entry), /qualifiedMailFlags|sourceCoverage/u);
+    // The same markers in a stored or imported row, and in rows that no check supplied, settle nothing.
+    const imported = history.normalizeWatchlistEntry({ ...entry, results: [row], baseline: [row] });
+    for (const stored of [imported.results[0], imported.baseline[0], history.compactWatchlistResults([row])[0]]) {
+      assert.deepEqual(mail(requiredValue(stored)), [null, null, null, null]);
+    }
+  });
   test('upgrades the old latest-snapshot schema without losing results', () => {
     const oldEntry = {
       updatedAt: '2026-01-01T00:00:00.000Z',

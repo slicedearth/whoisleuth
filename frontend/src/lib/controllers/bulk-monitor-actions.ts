@@ -1,4 +1,4 @@
-import type { ScanMode, ScanResult } from '../analysis/bulk-result-model.ts';
+import { bulkMonitorRecord, type ScanMode, type ScanResult } from '../analysis/bulk-result-model.ts';
 import { shortenedText, type ReviewedWatchlistUpdate } from '../../../../packages/workspace/watchlist-storage-review.mts';
 
 export type BulkMonitorScope = 'all' | 'selected' | 'row';
@@ -54,14 +54,14 @@ export class BulkMonitorActions {
     try {
       const excluded = rows.length - findings.length;
       if (scope !== 'row') {
-        const reviewed = await this.storage.previewSnapshot(name, findings.map(row => ({ ...row.saved, sourceCoverage: row.sourceCoverage })), mode, scope === 'selected' ? 'merge' : 'replace');
+        const reviewed = await this.storage.previewSnapshot(name, findings.map(bulkMonitorRecord), mode, scope === 'selected' ? 'merge' : 'replace');
         if (this.#disposed || generation !== this.#generation) return null;
         this.#review = reviewed;
         this.#pending = { excluded, scope };
         this.#update();
         return { status: 'Review retained, added and removed Monitor members before confirming. Nothing has been saved yet.', clearName: false };
       }
-      const saved: ScanResult['saved'] = { ...findings[0]!.saved, sourceCoverage: findings[0]!.sourceCoverage };
+      const saved = bulkMonitorRecord(findings[0]!);
       const observedAt = typeof saved.observedAt === 'string' ? saved.observedAt : undefined;
       const { changes, shortened } = await this.storage.saveSingle(name, saved, mode, observedAt);
       if (this.#disposed || generation !== this.#generation) return null;

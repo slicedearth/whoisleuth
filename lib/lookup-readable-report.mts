@@ -239,8 +239,7 @@ function projectedSoaRecords(value: unknown): Record<string, unknown>[] {
     ]));
 }
 
-function projectedAvailability(value: JsonObject): Record<string, unknown> {
-  const dnsSource = isJsonObject(value.dns) ? value.dns : {};
+function projectedAvailability(value: JsonObject, dnsSource: JsonObject): Record<string, unknown> {
   const dnsRecords = isJsonObject(dnsSource.records) ? dnsSource.records : {};
   const dns = {
     ...selectedObjectValues(dnsSource, ['status', 'observedAt']),
@@ -436,7 +435,7 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
     ]),
     ...(clocks.generatedAt != null ? { generatedAt: publicationTime(clocks.generatedAt) } : {}),
     isSubdomain: response.isSubdomain === true,
-    availability: projectedAvailability(view.availability),
+    availability: projectedAvailability(view.availability, view.dnsEvidence),
     registryInsights,
     ...(response.registrarStanding !== undefined
       ? { registrarStanding: response.registrarStanding }

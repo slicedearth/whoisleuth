@@ -4,6 +4,8 @@
 import { withoutHttpDeliveryMetadata } from './http-intelligence.mts';
 import { FULL_ONLY_AVAILABILITY_FIELDS } from './lookup-contract-primitives.mts';
 import { buildBulkComparisonEvidence } from './bulk-comparison-evidence.mts';
+import { recordOrNull } from './json-record.mts';
+import { boundObservation } from './lookup-collection-times.mts';
 import { registrationDate } from '../packages/evidence/registry-dates.mts';
 import { publishedRegistration, registrationContactScope, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import {
@@ -76,6 +78,12 @@ function compactWhoisDates(whois: WhoisEnvelope, domain: string, queriedAt: stri
   const createdDateIso = creation.complete ? creation.iso : null;
   const expiryDateIso = expiry.complete ? expiry.iso : null;
   return createdDateIso || expiryDateIso ? { domainName: domain, createdDateIso, expiryDateIso } : null;
+}
+
+// A compact response has no clock notes, so a DNS answer whose time is refused says so in its own state.
+function compactDns(value: unknown) {
+  const dns = recordOrNull(boundObservation(value, new Date().toISOString()));
+  return dns?.observedAt === null && dns.status === 'success' ? { ...dns, status: 'partial' } : dns ?? value;
 }
 
 type LookupResponseOptions = {
@@ -438,6 +446,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
       http: richHttp,
       ...compactAvailability
     } = availability;
+    if (compactAvailability.dns !== undefined) compactAvailability.dns = compactDns(compactAvailability.dns);
     for (const key of FULL_ONLY_AVAILABILITY_FIELDS) delete compactAvailability[key];
     const whoisDates = options.includeCompactWhoisDates === true && !fast
       && classified.type === 'domain' && availability.source === 'rdap'

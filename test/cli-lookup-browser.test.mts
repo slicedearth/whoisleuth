@@ -257,10 +257,10 @@ describe('lookup terminal evidence browser', () => {
 
   test('reports a mail absence only from a query that settled', () => {
     const settled = { status: 'not_found', detail: 'no_data', truncated: false, discarded: 0 };
-    const lines = (spf: Record<string, unknown> | undefined, hasSpf = false, mx: Record<string, unknown> = settled, hasNullMx = false) => {
+    const lines = (spf: Record<string, unknown> | undefined, hasSpf = false, mx: Record<string, unknown> = settled, hasNullMx = false, recorded = hasNullMx) => {
       const document = lookupDocument();
       Object.assign(document.availability.dns, {
-        hasMx: false, hasNullMx, mxHosts: [], hasSpf, hasDmarc: false, diagnostics: { mx, ...(spf ? { spf } : {}), dmarc: settled },
+        hasMx: false, hasNullMx: recorded, mxHosts: [], hasSpf, hasDmarc: false, diagnostics: { mx, ...(spf ? { spf } : {}), dmarc: settled },
         records: { ...document.availability.dns.records, mx: hasNullMx ? [{ priority: 0, exchange: '.' }] : [], spf: hasSpf ? ['v=spf1 -all'] : [], dmarc: [] },
       });
       const terminal = formatTerminalLookup(parseSavedLookupDocument(JSON.stringify({ ...document, registrableDomain: document.query })), { detail: 'verbose' });
@@ -272,10 +272,11 @@ describe('lookup terminal evidence browser', () => {
     assert.deepEqual(lines({ status: 'not_found' }), absent);
     assert.deepEqual(lines(undefined), absent);
     for (const query of [{ status: 'success', detail: 'timeout' }, { status: 'success', detail: 'name_not_found' }, { status: 'not_found', detail: 'timeout' }, { status: 'error', detail: 'timeout' }]) {
-      // The other mail queries keep their own answers, and a retained record is still shown beside the failed query.
+      // The other mail queries keep their own answers. A record is observed beside a failed query, but not beside one that contradicts itself.
       assert.deepEqual(lines(query), ['No MX observed', 'Unavailable', 'No record observed', 'SPF Error'], JSON.stringify(query));
-      assert.deepEqual(lines(query, true), ['No MX observed', 'Record observed', 'No record observed', 'SPF Error'], JSON.stringify(query));
+      assert.deepEqual(lines(query, true), ['No MX observed', query.status === 'error' ? 'Record observed' : 'Unavailable', 'No record observed', 'SPF Error'], JSON.stringify(query));
     }
+    assert.deepEqual(lines(settled, true), ['No MX observed', 'Unavailable', 'No record observed', 'SPF Error'], 'a query that found nothing denies the record');
     for (const limit of [{ complete: false }, { truncated: true }, { discarded: 1 }]) {
       const query = { ...settled, status: 'success', detail: 'records', ...limit };
       assert.deepEqual(lines(query), ['No MX observed', 'Unavailable', 'No record observed', 'SPF Partial'], JSON.stringify(query));
@@ -285,6 +286,9 @@ describe('lookup terminal evidence browser', () => {
     const nullMx = { ...settled, status: 'success', detail: 'records' };
     assert.deepEqual(lines(settled, false, nullMx, true), ['Null MX observed', ...absent.slice(1)]);
     assert.deepEqual(lines(settled, false, { ...nullMx, discarded: 1 }, true), ['Unavailable', 'No record observed', 'No record observed', 'MX Partial']);
+    // A flag that contradicts the MX answer states neither a null MX nor, beside a null MX record, its absence.
+    assert.deepEqual(lines(settled, false, nullMx, true, false), ['Unavailable', ...absent.slice(1)]);
+    assert.deepEqual(lines(settled, false, settled, false, true), absent);
   });
 
   test('keeps every canonical verbose formatter section reachable and searchable', () => {

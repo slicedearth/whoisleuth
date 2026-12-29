@@ -147,6 +147,8 @@ guidance only when the suggested reader supports that format.
 The text output of `brief` groups selected facts in an indented source tree.
 Each source keeps its collection state and observation time, including sources
 with no fact selected for the brief; that does not mean the source was empty.
+If its time was refused, or is later than the brief, the source is shown as
+partial and undated, and its answer does not establish an absence.
 Conflicting values remain separate and include both the value state and source
 state. Registration facts, including published DNSSEC status, belong to the
 registrable domain. A publication that does not name the domain, or is incomplete for

@@ -1,6 +1,6 @@
 import { MAX_WHOIS_CHAIN_HOPS } from '../../../../lib/whois-contracts.mts';
 import { MAX_LOOKUP_DNS_RECORDS_PER_TYPE, MAX_LOOKUP_TLS_ALT_NAMES } from '../../../../packages/analysis/lookup-network-evidence-bounds.mts';
-import { DNS_QUERY_OUTCOMES, dnsAddressFamilyEvidence, readDnsQueryOutcome } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { DNS_QUERY_OUTCOMES, dnsAddressFamilyEvidence, dnsAnswerContradicted, readDnsQueryOutcome } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { MAX_OBSERVATION_DIAGNOSTICS, normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { formatEvidenceDate } from './evidence-time.ts';
@@ -39,6 +39,7 @@ function dnsOutcome(dns: JsonRecord, family: string): string {
     if (address.state === 'error' && (address.outcome === null
       || DNS_QUERY_OUTCOMES[address.outcome].status !== 'error')) return 'DNS answer and outcome are inconsistent or unreadable';
   }
+  if (dnsAnswerContradicted(diagnostic, rec(dns.records)[family])) return 'DNS answer and outcome are inconsistent or unreadable';
   const outcome = readDnsQueryOutcome(diagnostic);
   if (outcome) return DNS_QUERY_OUTCOMES[outcome].label;
   if (diagnostic.status === 'skipped' || dns.status === 'skipped') return 'Not queried';

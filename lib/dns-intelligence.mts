@@ -11,6 +11,7 @@ import { hasDmarcVersion, hasSpfVersion } from './domain-posture-parsers.mts';
 import { normalizeResolverCaaRecord, normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
 import {
   collectDnsDelegationHealth,
+  createDnsObservation,
   skippedDnsDelegationHealth,
   type AuthorityQuery,
 } from './dns-delegation-health.mts';
@@ -542,7 +543,7 @@ async function collectEffectiveCaaPolicy(domain: string, options: EffectiveCaaOp
   ];
   if (!normalizedDomain) {
     return {
-      ...createObservation({
+      ...createDnsObservation({
         status: 'error',
         observedAt: (options.observedAt || (() => new Date().toISOString()))(),
         scanMode: 'deep',
@@ -586,7 +587,7 @@ async function collectEffectiveCaaPolicy(domain: string, options: EffectiveCaaOp
     });
     if (result.status === 'error' && !result.truncated && result.discarded === 0) {
       return {
-        ...createObservation({
+        ...createDnsObservation({
           status: index === 0 ? 'error' : 'partial',
           observedAt: (options.observedAt || (() => new Date().toISOString()))(),
           scanMode: 'deep',
@@ -614,7 +615,7 @@ async function collectEffectiveCaaPolicy(domain: string, options: EffectiveCaaOp
     if (result.records.length > 0) {
       const incomplete = result.truncated || result.discarded > 0;
       return {
-        ...createObservation({
+        ...createDnsObservation({
           status: incomplete ? 'partial' : 'success',
           observedAt: (options.observedAt || (() => new Date().toISOString()))(),
           scanMode: 'deep',
@@ -643,7 +644,7 @@ async function collectEffectiveCaaPolicy(domain: string, options: EffectiveCaaOp
     }
     if (result.truncated || result.discarded > 0) {
       return {
-        ...createObservation({
+        ...createDnsObservation({
           status: 'partial',
           observedAt: (options.observedAt || (() => new Date().toISOString()))(),
           scanMode: 'deep',
@@ -673,7 +674,7 @@ async function collectEffectiveCaaPolicy(domain: string, options: EffectiveCaaOp
   }
 
   return {
-    ...createObservation({
+    ...createDnsObservation({
       status: limitReached ? 'partial' : 'not_found',
       observedAt: (options.observedAt || (() => new Date().toISOString()))(),
       scanMode: 'deep',
@@ -801,7 +802,7 @@ async function collectDnsIntelligence(domain: string, options: DnsIntelligenceOp
   const mxComplete = completeQuery(mx);
 
   return {
-    ...createObservation({
+    ...createDnsObservation({
     status: errorCount === values.length ? 'error' : incomplete ? 'partial' : 'success',
     observedAt: (options.observedAt || (() => new Date().toISOString()))(),
     scanMode: 'deep',
@@ -907,7 +908,7 @@ async function collectReverseDnsIntelligence(
   );
   const incomplete = ptr.status === 'error' || ptr.truncated || ptr.discarded > 0;
   return {
-    ...createObservation({
+    ...createDnsObservation({
       status: ptr.status === 'error'
         ? 'error'
         : incomplete

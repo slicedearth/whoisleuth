@@ -239,6 +239,16 @@ describe('explicit CLI failure policies', () => {
       assert.equal(incomplete.score, explained.score, 'coverage qualifies evidence rather than adding or removing points');
       assert.equal(incomplete.evidenceQuality.state, 'partial');
       assert.ok(incomplete.evidenceQuality.limitations.length > 0);
+      // Mail adds to independent evidence here, so a refused DNS clock takes only the mail part away.
+      const mail = (result: typeof explained) => result.factors.filter(({ label }) => /mail|SPF|DMARC/iu.test(label)).length;
+      assert.ok('dns' in evidence);
+      const refused = explainCliLookupRisk({
+        availability: { ...evidence, dns: { ...evidence.dns, observedAt: null } }, mode: 'deep', observedAt,
+        diagnostics: { clockIssues: { dns: { timeStatus: 'rejected' } } },
+      }, reference)!;
+      assert.ok(mail(explained) > 0 && refused.score > 0);
+      assert.equal(mail(refused), 0);
+      assert.equal(refused.evidenceQuality.state, 'partial');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

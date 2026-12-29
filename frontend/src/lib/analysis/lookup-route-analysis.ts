@@ -61,7 +61,7 @@ import {
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
-import { dnsMailFlags } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { datedDnsMailFlags, dnsMailFlags, mailScoreWithheld, settledMailFlags } from '../../../../packages/evidence/dns-query-outcome.mts';
 import {
   completePublishedNameservers, labelledRegistrationSource, publishedRegistration, registrationProvenance, registrationPublications, registrationSourceState,
   supportsRegistrationAction,
@@ -485,9 +485,11 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
   });
   const pageBaselineMatch = pageComparison && !pageComparison.partial ? hasStrongPageIdentityReviewMatch(pageComparison) : null;
   const idnReferenceMatch = idnAnalysis?.referenceMatch ?? null;
+  const mail = datedDnsMailFlags(dnsEvidence, availability);
   const scoredAvailability = {
     ...availability,
     ...profileSignals,
+    ...mail,
     domain: caseDomain,
     threatIntelligence,
     mutationTypes: [],
@@ -504,7 +506,7 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     ? explainRiskWithSensitivity(scoredAvailability)
     : { risk: null, riskSensitivity: null };
   const lookupSummary = buildLookupSummaryModel({
-    availability,
+    availability: { ...availability, ...mail },
     domain: result?.registrableDomain,
     rdap: lookupView.rdap,
     rdapParsed,
@@ -521,6 +523,8 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     lifecycle: observation.lifecycleFacts,
   });
   const caseRegistration = caseRegistrationValues(result, lookupView, caseDomain);
+  // The page shows the score beside its limits. A Case or Monitor cannot tell that a refused or contradictory answer left mail out of it.
+  const savedRisk = mailScoreWithheld(dnsEvidence, availability) ? null : risk;
   const caseEvidence = {
     ...(collectionReceipt ? { collectionReceipt } : {}),
     capturedAt: caseCaptureTime(observation.capturedAt, [
@@ -537,17 +541,17 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     ...(availability.webObservationMode === 'selected_url' ? { webObservationMode: 'selected_url' as const } : {}),
     availability: boundedTechnologyText(availability.state, 40),
     confidence: boundedTechnologyText(availability.confidence, 40) || null,
-    riskModelVersion: risk?.modelVersion ?? null,
-    riskScore: risk?.score ?? null,
+    riskModelVersion: savedRisk?.modelVersion ?? null,
+    riskScore: savedRisk?.score ?? null,
     opportunityModelVersion: opportunity?.modelVersion ?? null,
     opportunityScore: opportunity?.score ?? null,
-    riskFactors: risk?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
+    riskFactors: savedRisk?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
     opportunityFactors: opportunity?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
     registrar: caseRegistration.registrar,
     createdDate: caseRegistration.createdDate,
     expiryDate: caseRegistration.expiryDate,
     nameservers: caseNameserverSet(caseNameservers),
-    ...dnsMailFlags(dnsEvidence, availability),
+    ...mail,
     activityStatus: boundedTechnologyText(availability.activityStatus, 40) || null,
     websiteProbeDetail: boundedTechnologyText(availability.websiteProbeDetail, 500) || null,
     webCollectionQuality: webCollectionQualityForCapture(availability.webCollectionQuality, lookupEvidenceDepth),
@@ -578,6 +582,7 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
         ...caseRegistration.sources, ...(caseNameservers ? { nameservers: caseNameserverSource } : {}),
       }),
       qualifiedRegistrationFields: [...caseRegistration.qualified, ...(caseNameservers ? ['nameservers' as const] : [])],
+      qualifiedMailFlags: settledMailFlags({ ...availability, dns: dnsEvidence }, caseDomain),
       sourceCoverage: scoreCoverage,
     },
   } };

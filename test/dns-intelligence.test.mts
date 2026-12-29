@@ -565,6 +565,15 @@ test('reverse DNS retains bounded normalized PTR names as non-authoritative cont
   assert.match(result.limitations.join(' '), /does not prove hosting control/i);
 });
 
+test('a reading whose clock cannot be read stays undated instead of taking the current time', async () => {
+  for (const [clock, expected] of [['not a clock', ''], ['2026-07-27T10:00:00+10:00', '2026-07-27T00:00:00.000Z']] as const) {
+    const { observedAt, records } = await collectReverseDnsIntelligence('192.0.2.10', {
+      isEligibleAddress: () => true, resolver: async () => ['ptr.example'], observedAt: () => clock,
+    });
+    assert.deepEqual([observedAt, records.ptr], [expected, ['ptr.example']]);
+  }
+});
+
 test('reverse DNS default binding uses the address-oriented resolver for IPv4 and IPv6', async (context) => {
   const queried: string[] = [];
   context.mock.method(dns, 'reverse', async (address: string) => {

@@ -1173,6 +1173,11 @@ test('terminal deep IP lookup presents separately attributed reverse DNS names',
   assert.match(terminal, /Reverse DNS\s+Partial/);
   assert.match(terminal, /PTR coverage\s+Incomplete · truncated/);
   assert.match(terminal, /PTR names\s+edge\.example\.test, fallback\.example\.test.*\+1 more/);
+  for (const [status, coverage] of [['success', 'Complete'], ['not_found', 'Incomplete']]) {
+    const reverseDns = { version: 1, status: 'success', source: 'reverse_dns', complete: true, truncated: false,
+      diagnostics: { ptr: { status } }, records: { ptr: ['edge.example.test'] } };
+    assert.match(formatTerminalLookup({ ...document, reverseDns }), new RegExp(`PTR coverage\\s+${coverage}\\nPTR names\\s+edge`, 'u'));
+  }
   assert.doesNotMatch(terminal, /must-not-render/);
 });
 

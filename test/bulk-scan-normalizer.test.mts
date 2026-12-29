@@ -197,6 +197,31 @@ describe('Bulk scan normalizer', () => {
     assert.deepEqual(persisted.relationship.officialAssetHosts, []);
   });
 
+  test('a DNS collection without a usable time reaches no mail flag, score or explanation, beside other evidence', () => {
+    const query = { status: 'success', detail: 'records' };
+    const read = (clock: Readonly<Record<string, unknown>>) => normalizeBulkScanResult({
+      availability: {
+        applicable: true, domain: 'candidate.example', state: 'registered', confidence: 'high', activityStatus: 'active',
+        hasPasswordField: true, phishingLanguageMatch: true, hasMx: true, hasNullMx: false, hasSpf: true, hasDmarc: false,
+        dns: { source: 'dns', truncated: false, diagnostics: { mx: query, spf: query, dmarc: { status: 'not_found', detail: 'no_data' } },
+          records: { mx: [{ priority: 10, exchange: 'mx.candidate.example' }], spf: ['v=spf1 -all'], dmarc: [] }, ...clock },
+      },
+      diagnostics: { rdap: { status: 'complete' }, availability: { status: 'complete' } },
+    } as unknown as CompactLookupHttpResponse, { targetDomain: 'candidate.example', mode: 'deep', profile: null, candidate: null });
+    const flags = ({ saved: { hasMx, hasSpf, hasDmarc } }: ReturnType<typeof read>) => [hasMx, hasSpf, hasDmarc];
+    const dated = read({ status: 'success', complete: true, observedAt: '2026-10-01T00:00:00.000Z' });
+    assert.deepEqual(flags(dated), [true, true, false]);
+    assert.ok(dated.risk);
+    const refused = read({ status: 'partial', complete: false, observedAt: null });
+    assert.deepEqual(flags(refused), [null, null, null]);
+    assert.deepEqual([refused.risk, refused.saved.riskScore, refused.saved.riskModelVersion, refused.saved.riskFactors], [null, null, null, []]);
+    assert.equal(refused.hasPasswordField, true, 'the page evidence stays');
+    assert.equal(normalizeBulkSessionResult(toBulkSessionResult(refused))?.risk, null);
+    // An older partial answer that never recorded a time keeps the score that it always had.
+    const older = read({ status: 'partial', complete: false });
+    assert.deepEqual([flags(older), older.risk], [flags(dated), dated.risk]);
+  });
+
   test('persists null rather than negative profile conclusions when profile context is unavailable', () => {
     const body = {
       availability: {

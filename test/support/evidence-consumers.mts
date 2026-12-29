@@ -7,6 +7,7 @@ import { fetchCompactBulkLookup } from '../../frontend/src/lib/analysis/bulk-loo
 import {
   bulkSessionInputDigest,
   fromBulkSessionResult,
+  bulkMonitorRecord,
   toBulkSessionResult,
   type ScanResult,
 } from '../../frontend/src/lib/analysis/bulk-result-model.ts';
@@ -41,9 +42,12 @@ import {
   normalizeBulkSessionStore,
   serializeBulkSessionStore,
 } from '../../packages/workspace/bulk-session-model.mts';
+import type { MailFlag } from '../../packages/evidence/dns-query-outcome.mts';
+import { scheduledLookupResult } from '../../packages/monitoring/scheduled-monitor-dispatcher.mts';
+import { projectHostedWatchlistEntry } from '../../packages/monitoring/scheduled-monitor-model.mts';
 import {
   appendWatchlistScan,
-  type WatchlistComparableRecord,
+  normalizeWatchlistEntry,
 } from '../../packages/workspace/watchlist-history.mts';
 import {
   applyReviewedWatchlistUpdate,
@@ -73,10 +77,16 @@ type DnsFamily = 'a' | 'aaaa' | 'mx' | 'spf' | 'dmarc';
 export type Published = Readonly<
   Partial<Record<Publisher, Publication | null>> & {
     dns?: Partial<Record<DnsFamily, Answer>>;
+    /** The time of the DNS collection, if it is not the fixture's own, or the clock that each of its readings asks. */
+    dnsAt?: string | (() => string);
     /** How many minutes after the first collection this one ran. It moves every clock that a scenario does not set. */
     minute?: number;
     /** Recorded DNS query outcomes that replace those of this producer, as another producer could have saved them. */
     outcomes?: Partial<Record<DnsFamily, Readonly<Record<string, string | number | boolean>>>>;
+    /** MX records that replace those of this producer beside the same query. */
+    mxRecords?: readonly Readonly<{ priority: number; exchange: string }>[];
+    /** Mail flags that replace those of this producer beside the same records. */
+    flags?: Partial<Record<MailFlag, boolean>>;
     /** The domain name or the time beside the registry's values, if another producer stored a different one. */
     storedRegistry?: Readonly<{ domain?: string | null; at?: string }>;
   }
@@ -213,6 +223,7 @@ function transports({
   whois = {},
   dns = FULL_DNS,
   minute = 0,
+  dnsAt = at(minute * 60 + 5),
 }: Published) {
   // The registrar client keeps its answers, so every collection has its own registrar address.
   const registrarAddress = `https://rdap-${++collections}.registrar.example/domain/${SUBJECT}`;
@@ -275,7 +286,7 @@ function transports({
         collectDnsIntelligence: (host, collection) =>
           collectDnsIntelligence(host, {
             ...collection,
-            observedAt: () => at(minute * 60 + 5),
+            observedAt: typeof dnsAt === 'string' ? () => dnsAt : dnsAt,
             queryAuthority,
             resolvers,
           }),
@@ -302,6 +313,11 @@ export async function collect(t: TestContext, published: Published = {}) {
         diagnostics[family] = { ...query, ...outcome };
       }
     }
+    if (published.mxRecords) {
+      assert.ok('dns' in result.availability);
+      (result.availability.dns as DnsEvidence).records.mx = [...published.mxRecords];
+    }
+    Object.assign(result.availability, published.flags);
     // Only a full response holds the registry's publication.
     if (published.storedRegistry && 'rdap' in result) {
       const { rdap, diagnostics } = result,
@@ -472,12 +488,15 @@ function meaning(field: Field, value: unknown, state?: unknown) {
   ) {
     if (isEmpty(value)) return 'none';
     for (const [publisher, stated] of Object.entries(STATED)) {
+      // Only a date has more than one form. A longer registrar name is another registrar.
       if (
         field === 'nameservers'
           ? words(value) === words(stated.nameservers)
-          : String(value)
-              .replace('.000Z', 'Z')
-              .startsWith(stated[field].slice(0, String(value).length > 10 ? undefined : 10))
+          : field === 'registrar'
+            ? value === stated.registrar
+            : String(value)
+                .replace('.000Z', 'Z')
+                .startsWith(stated[field].slice(0, String(value).length > 10 ? undefined : 10))
       )
         return publisher;
     }
@@ -556,14 +575,14 @@ function compactReadings(row: Row, provenance: (key: string) => Provenance = () 
 const compactSource = (row: Row, key: string) =>
   (row.registrationFieldSources as Row | undefined)?.[key] ?? row.registrationSource;
 
-/** Bulk states its limits for each source, and for each DNS query until the row is saved. */
+/** Bulk states its limits for each source, and for each DNS query that it can qualify until the row is saved. */
 function bulkReadings(row: ScanResult, keepsQueryStates: boolean): Readings {
   const stateFor = (source: unknown) =>
     row.sourceCoverage.find((item) => item.source === source)?.state;
   const query = (family: DnsFamily, value: unknown) => [
     family,
     reading(family, value, {
-      state: keepsQueryStates ? row.dnsQueryStates?.[family] : stateFor('dns'),
+      state: (keepsQueryStates ? row.dnsQueryStates?.[family] : undefined) ?? stateFor('dns'),
     }),
   ];
   return {
@@ -603,12 +622,6 @@ export function bulkRow({ compact }: Collected): ScanResult {
   });
 }
 
-/** The row that Bulk passes to Monitor. */
-const bulkMonitorRow = (row: ScanResult): WatchlistComparableRecord => ({
-  ...row.saved,
-  sourceCoverage: row.sourceCoverage,
-});
-
 /** Save a Lookup to Monitor, as the page does for one domain. */
 export function monitorLookup(
   collected: Collected,
@@ -629,9 +642,25 @@ export function monitorLookup(
 export function monitorBulk(row: ScanResult, lists: WatchlistCollection = {}) {
   const { watchlists, changes } = applyReviewedWatchlistUpdate(
     lists,
-    planWatchlistUpdate(lists, 'Review', [bulkMonitorRow(row)], 'deep', 'merge'),
+    planWatchlistUpdate(lists, 'Review', [bulkMonitorRecord(row)], 'deep', 'merge'),
   );
   return { lists: storedLists(watchlists), changes };
+}
+
+/** The compact answer that a scheduled Deep check stores in its hosted list. The worker dates it from its own Lookup. */
+export function monitorScheduled(
+  { compact, finishedAt }: Collected,
+  lists: WatchlistCollection = {},
+  { domain = SUBJECT, mode = 'deep' }: Readonly<{ domain?: string; mode?: 'fast' | 'deep' }> = {},
+) {
+  const row = scheduledLookupResult({ domain }, { ...compact, observedAt: finishedAt }, mode);
+  const { entry, changes } = appendWatchlistScan(lists.Review ?? null, [row], {
+    mode,
+    checkedAt: finishedAt,
+  });
+  const hosted = projectHostedWatchlistEntry(entry);
+  assert.ok(hosted, 'The hosted list refused the check.');
+  return { lists: storedLists({ Review: normalizeWatchlistEntry(hosted) }), changes };
 }
 
 /** Save a Bulk row in a session, and read it back from the stored form. */
@@ -726,6 +755,7 @@ export async function consumerReadings(collected: Collected) {
     'saved Bulk session': bulkReadings(await savedBulkRow(bulk, finishedAt), false),
     'Monitor from Lookup': monitorReadings(monitorLookup(collected).lists),
     'Monitor from Bulk': monitorReadings(monitorBulk(bulk).lists),
+    'scheduled Monitor check': monitorReadings(monitorScheduled(collected).lists),
     'command-line brief': readings(
       brief.facts.map(({ id, value, source }) => [
         id,

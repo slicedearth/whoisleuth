@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BulkCaseActions, bulkCaseInput, type BulkCaseContext } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
 import { BulkMonitorActions } from '../frontend/src/lib/controllers/bulk-monitor-actions.ts';
+import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
 import { reviewWatchlistUpdate } from '../packages/workspace/watchlist-storage-review.mts';
 import { BrowserLocalDataError } from '../frontend/src/lib/browser-local-data-content.ts';
 import { createCase, openOrCreateCase, updateCase, type CaseRecord } from '../packages/cases/case-model.mts';
@@ -238,6 +239,34 @@ for (const scope of ['all', 'selected', 'row'] as const) test(`Monitor ${scope} 
   assert.match(saved!.status, /to Review/u);
   assert.match(saved!.status, scope === 'row' ? /1 domain keeps only the changed fields/u : /3 domains keep the latest value/u);
   assert.equal(saved?.clearName, scope !== 'row');
+});
+
+for (const scope of ['all', 'selected', 'row'] as const) test(`Monitor ${scope} saves keep each mail answer that its own query settled`, async () => {
+  const answers = { a: 'complete', aaaa: 'complete', cname: 'complete', caa: 'complete', mx: 'complete', spf: 'not_found', dmarc: 'unavailable' } as const;
+  const candidate = row();
+  Object.assign(candidate.saved, { hasMx: true, hasSpf: false, hasDmarc: false });
+  candidate.sourceCoverage = [{ source: 'dns', state: 'partial', observedAt: null }];
+  for (const [dnsQueryStates, expected] of [
+    [answers, [true, false, null]],
+    // A reopened session keeps no state for a query, so one limit covers every answer.
+    [undefined, [null, null, null]],
+  ] as const) {
+    const saved: unknown[] = [];
+    const keep = (rows: readonly Readonly<Record<string, unknown>>[]) => {
+      for (const { hasMx, hasSpf, hasDmarc } of rows) saved.push([hasMx, hasSpf, hasDmarc]);
+    };
+    const actions = new BulkMonitorActions({
+      previewSnapshot: async (name, rows, mode, operation) => reviewWatchlistUpdate({}, name, rows, mode, operation),
+      saveSnapshot: async reviewed => { keep(reviewed.plan.input); return { changes: [], shortened: [] }; },
+      saveSingle: async (name, result, mode, checkedAt) => {
+        keep(appendWatchlistScan(null, [result], { mode, ...(checkedAt ? { checkedAt } : {}) }).entry.results);
+        return { changes: [], created: true, name, shortened: [] };
+      },
+    });
+    await actions.submit({ name: 'Review', mode: 'fast', profileReady: true, scope, rows: [{ ...candidate, ...(dnsQueryStates ? { dnsQueryStates } : {}) }] });
+    if (scope !== 'row') await actions.confirm();
+    assert.deepEqual(saved, [expected]);
+  }
 });
 
 test('Monitor writes reject overlap and retain the draft after a failed write', async () => {

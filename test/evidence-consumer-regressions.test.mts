@@ -3,13 +3,16 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
+import { formatBulkCsv } from '../cli/bulk-output.mts';
 import { buildCliLookupBrief } from '../cli/lookup-brief.mts';
 import {
   buildLookupCheckpointFacts,
   compareCheckpointPins,
 } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
 import { retainedRecheckCandidate } from '../frontend/src/lib/analysis/case-recheck-retained-evidence.ts';
+import { classifyQuery } from '../lib/classify.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
+import { createLookupViewModel } from '../lib/lookup-response-contract.mts';
 import { compareCaseEvidence } from '../packages/cases/case-model.mts';
 import type { CaseRecheckAnswerContext } from '../packages/cases/case-recheck-model.mts';
 import type { WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
@@ -18,8 +21,10 @@ import {
   bulkRow,
   collect,
   consumerReadings,
+  FULL_DNS,
   monitorBulk,
   monitorLookup,
+  monitorScheduled,
   reading,
   recheckFacts,
   saveCase,
@@ -115,14 +120,203 @@ describe('one collection, in every consumer', () => {
       reading('spf', true, { source: undefined, at: time, state }),
       'found from no source@1',
     );
-    assert.equal(
-      reading('registrar', 'Unexpected Registrar', { source, at: time, state }),
-      'another value from registry@1',
-    );
+    // A name that only begins like the registry's is another registrar.
+    for (const name of ['Unexpected Registrar', `${value} Pty Ltd`])
+      assert.equal(
+        reading('registrar', name, { source, at: time, state }),
+        'another value from registry@1',
+      );
     assert.equal(
       borrowed.some((line) => /Registrar|\.example|192\.0\.2/u.test(line)),
       false,
     );
+  });
+});
+
+describe('command-line and scheduled readers of one DNS collection', () => {
+  const mail = { ...FULL_DNS, spf: 'ENODATA' };
+
+  test('the command line keeps a found record beside a refused time, and never states an absence from it', async (t) => {
+    for (const [dnsAt, state, absence, cell] of [
+      [at(5), 'success', 'No record observed', 'not_observed'],
+      [at(10), 'partial', 'Unavailable', 'unknown'],
+    ] as const) {
+      const { command, compact } = await collect(t, { dns: mail, dnsAt });
+      const lines = (await command(['lookup', SUBJECT, '--deep'])).split('\n');
+      assert.ok(lines.includes('DMARC          Record observed'));
+      assert.ok(lines.includes(`SPF            ${absence}`), dnsAt);
+      const [header = '', row = ''] = formatBulkCsv([
+        { index: 0, query: SUBJECT, ok: true, classified: classifyQuery(SUBJECT), result: compact },
+      ]).split('\n');
+      const cells = Object.fromEntries(
+        header.split(',').map((name, index) => [name, row.split(',')[index]?.replaceAll('"', '')]),
+      );
+      assert.deepEqual([cells.dns_status, cells.spf, cells.dmarc], [state, cell, 'observed']);
+    }
+  });
+
+  test('a record that its own query denies stays readable, with a limit and without a conclusion', async (t) => {
+    for (const [outcomes, state, line, checkpoint] of [
+      [{}, null, 'Record observed', ['Observed', 'success', 'complete']],
+      [
+        { spf: { status: 'not_found', detail: 'no_data' } },
+        'Query states   SPF Error',
+        'Unavailable',
+        ['Observed', 'error', 'partial'],
+      ],
+    ] as const) {
+      const { command, page } = await collect(t, { outcomes });
+      const lines = (await command(['lookup', SUBJECT, '--deep', '--verbose'])).split('\n');
+      assert.ok(lines.includes(`SPF            ${line}`), line);
+      assert.ok(lines.includes('DMARC          Record observed'));
+      assert.ok(
+        lines.some((text) => text.includes(FULL_DNS.spf[0]!.join(''))),
+        'the record is still printed',
+      );
+      assert.equal(lines.find((text) => text.startsWith('Query states')) ?? null, state);
+      const fact = buildLookupCheckpointFacts(page).find(({ field }) => field === 'dns.spf');
+      assert.deepEqual([fact?.value, fact?.sourceState, fact?.completeness], checkpoint);
+    }
+  });
+
+  test('a brief for a moment before the DNS answers takes no absence from them', async (t) => {
+    const { saved } = await collect(t, { dns: mail });
+    for (const [reviewedAt, state, spf] of [
+      [at(5), 'success', 'absent'],
+      [at(4), 'partial', 'unknown'],
+    ] as const) {
+      const { facts, sourceHealth } = buildCliLookupBrief(saved, reviewedAt);
+      // The brief leaves out a fact that it cannot state.
+      const [read, found] = (['spf', 'dmarc'] as const).map((field) =>
+        reading(field, facts.find(({ id }) => id === field)?.value, {}),
+      );
+      assert.deepEqual(
+        [sourceHealth.find(({ id }) => id === 'dns')?.state, read, found],
+        [state, spf, 'found'],
+      );
+    }
+  });
+
+  test('a scheduled check keeps only the mail answers of its own Deep check and domain', async (t) => {
+    const collected = await collect(t, { dns: { ...mail, dmarc: 'ETIMEOUT' } });
+    const kept = (options: Parameters<typeof monitorScheduled>[2]) => {
+      const { hasMx, hasSpf, hasDmarc } = monitorScheduled(collected, {}, options).lists.Review!
+        .results[0]!;
+      return [hasMx, hasSpf, hasDmarc];
+    };
+    assert.deepEqual(kept({}), [true, false, null]);
+    assert.deepEqual(kept({ mode: 'fast' }), [null, null, null]);
+    assert.deepEqual(kept({ domain: `www.${SUBJECT}` }), [null, null, null]);
+  });
+
+  test('a mail flag that contradicts the records of its own query reaches no Monitor list', async (t) => {
+    const nullMx = { ...mail, mx: [{ priority: 0, exchange: '.' }] };
+    const flags = ['hasMx', 'hasNullMx', 'hasSpf', 'hasDmarc'] as const;
+    for (const [dns, stated] of [
+      [FULL_DNS, { hasMx: true, hasNullMx: false, hasSpf: true, hasDmarc: true }],
+      [nullMx, { hasMx: false, hasNullMx: true, hasSpf: false, hasDmarc: true }],
+    ] as const) {
+      // One unrelated query fails in the second collection, so that each flag then depends on its own.
+      for (const sibling of [{}, { aaaa: 'ETIMEOUT' }]) {
+        for (const changed of [null, ...flags]) {
+          const collected = await collect(t, {
+            dns: { ...dns, ...sibling },
+            flags: changed ? { [changed]: !stated[changed] } : {},
+          });
+          const expected: Record<string, boolean | null> = { ...stated };
+          if (changed) expected[changed] = null;
+          if (changed === 'hasMx') expected.hasNullMx = null;
+          // An MX answer with a contradictory flag is not a settled one, so it cannot outlast the failed query.
+          if (changed === 'hasNullMx' && 'aaaa' in sibling) expected.hasMx = null;
+          for (const [path, { lists }] of Object.entries({
+            Lookup: monitorLookup(collected),
+            Bulk: monitorBulk(bulkRow(collected)),
+            scheduled: monitorScheduled(collected),
+          })) {
+            const row = lists.Review!.results[0]!;
+            assert.deepEqual(
+              flags.map((name) => row[name] ?? null),
+              // The hosted projection has no null MX field.
+              flags.map((name) =>
+                path === 'scheduled' && name === 'hasNullMx' ? null : expected[name],
+              ),
+              JSON.stringify([path, stated, sibling, changed]),
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test('a mail exchange that cannot be read reaches no Monitor list as found or absent', async (t) => {
+    const host = { priority: 10, exchange: 'mx.subject.example' };
+    const unread = { priority: 10, exchange: 'not a host' };
+    for (const [mxRecords, hasMx, expected] of [
+      [[host], true, [true, true, true]],
+      [[unread, host], true, [true, true, true]],
+      [[unread], true, [null, true, true]],
+      [[unread], false, [null, true, true]],
+    ] as const) {
+      const collected = await collect(t, { mxRecords, flags: { hasMx } });
+      for (const { lists } of [
+        monitorLookup(collected),
+        monitorBulk(bulkRow(collected)),
+        monitorScheduled(collected),
+      ]) {
+        const row = lists.Review!.results[0]!;
+        const label = JSON.stringify([mxRecords, hasMx]);
+        assert.deepEqual([row.hasMx, row.hasSpf, row.hasDmarc], expected, label);
+      }
+    }
+  });
+});
+
+describe('the clocks of one DNS collection', () => {
+  const LAYERS = ['dns', 'delegation', 'caa'] as const;
+  const clocks = ({ availability, diagnostics }: Awaited<ReturnType<typeof collect>>['page']) => {
+    const dns = availability.dns as Readonly<
+      Record<'observedAt' | 'delegation' | 'caaPolicy', unknown>
+    >;
+    const own = (layer: unknown) => (layer as { observedAt: string | null }).observedAt;
+    return {
+      times: { dns: own(dns), delegation: own(dns.delegation), caa: own(dns.caaPolicy) },
+      refused: Object.keys((diagnostics.clockIssues as object | undefined) ?? {}),
+    };
+  };
+  /** Each reading asks the clock once, and gets the second that counts it. One of them can get another answer. */
+  const collectWith = (t: Parameters<typeof collect>[0], replaced = 0, answer = '') => {
+    let reads = 0;
+    return collect(t, {
+      dnsAt: () => {
+        reads += 1;
+        return reads === replaced ? answer : at(reads);
+      },
+    });
+  };
+
+  test('each part keeps its own time, and an unusable one is neither replaced nor lent to another', async (t) => {
+    const control = clocks((await collectWith(t)).page);
+    assert.deepEqual(control.refused, []);
+    assert.deepEqual(Object.values(control.times).sort(), [at(1), at(2), at(3)]);
+    for (const layer of LAYERS)
+      for (const answer of ['not a clock', at(10)]) {
+        const read = [at(1), at(2), at(3)].indexOf(control.times[layer]!) + 1;
+        const { page } = await collectWith(t, read, answer);
+        assert.deepEqual(
+          clocks(page),
+          { times: { ...control.times, [layer]: null }, refused: [layer] },
+          `${layer}, ${answer}`,
+        );
+        assert.equal(JSON.stringify(page).includes('not a clock'), false, layer);
+        // Only the reader of the refused part loses its conclusion.
+        const { dnsEvidence } = createLookupViewModel(page),
+          policy = dnsEvidence.caaPolicy as { complete: boolean };
+        assert.deepEqual(
+          [dnsEvidence.complete, policy.complete],
+          [layer !== 'dns', layer !== 'caa'],
+          layer,
+        );
+      }
   });
 });
 
@@ -220,6 +414,100 @@ describe('one subject over time', () => {
       }
     });
   }
+
+  // The second check cannot support what it says about SPF. Only the third can report that the record is gone.
+  const noSpf = { ...FULL_DNS, spf: 'ENODATA' } as const;
+  for (const [clock, second] of [
+    ['is dated after its check ended', { dns: noSpf, dnsAt: at(70) }],
+    ['has a time that cannot be read', { dns: noSpf, dnsAt: 'yesterday' }],
+    [
+      'denies the SPF record beside it',
+      { outcomes: { spf: { status: 'not_found', detail: 'no_data' } } },
+    ],
+    [
+      'reports an SPF record and holds none',
+      { dns: noSpf, outcomes: { spf: { status: 'success', detail: 'records' } } },
+    ],
+  ] as const satisfies readonly (readonly [string, Published])[])
+    test(`a DNS collection that ${clock} neither reports a change nor hides the next one`, async (t) => {
+      const webCollectionQuality = {
+        version: 1,
+        page: 'complete',
+        favicon: 'complete',
+        combined: 'complete',
+      } as const;
+      const checks: readonly Published[] = [{}, second, { dns: noSpf }, {}];
+      const paths = ['LL', 'BB', 'LB', 'BL', 'SS'] as const;
+      const lists: Record<string, WatchlistCollection> = {},
+        changes: Record<string, unknown[]> = {};
+      const stored: unknown[][] = [],
+        cases: unknown[][] = [];
+      let text: string | null = null,
+        first: SavedCase['record']['evidenceHistory'][number] | undefined;
+      for (const [minute, published] of checks.entries()) {
+        const collected = await collect(t, { ...published, minute }),
+          row = bulkRow(collected);
+        // The harness collects no page, so each check states that its page was complete. Its score can then be compared.
+        const scored = { ...row, saved: { ...row.saved, webCollectionQuality } };
+        for (const path of paths) {
+          const saved: Monitored = {
+            L: () => monitorLookup(collected, lists[path], { webCollectionQuality }),
+            B: () => monitorBulk(scored, lists[path]),
+            S: () => monitorScheduled(collected, lists[path]),
+          }[path[minute % 2] as 'L' | 'B' | 'S']();
+          lists[path] = saved.lists;
+          (changes[path] ??= []).push(
+            saved.changes.map(({ field, observedAt }) => `${field}, ${observedAt ?? 'undated'}`),
+          );
+          const { results, baseline } = saved.lists.Review!;
+          // Both are read back from storage. The baseline keeps the last value that a check could support.
+          stored[minute] ??= [];
+          stored[minute].push([
+            results[0]!.hasSpf,
+            baseline[0]!.hasSpf,
+            // A scheduled check never has a score.
+            ...(path === 'SS' ? [] : [typeof results[0]!.riskScore, typeof baseline[0]!.riskScore]),
+          ]);
+          assert.doesNotMatch(JSON.stringify(saved.lists), /qualifiedMailFlags|sourceCoverage/u);
+        }
+        const { record, text: next }: SavedCase = await saveCase(collected, text, {
+          webCollectionQuality,
+        });
+        text = next;
+        const latest = record.evidenceHistory.at(-1)!;
+        first ??= latest;
+        cases.push([
+          latest.hasSpf,
+          typeof latest.riskScore,
+          compareCaseEvidence(first, latest)
+            .map(({ field }) => field)
+            .sort(),
+        ]);
+      }
+      assert.deepEqual(changes, {
+        LL: [[], [], [`hasSpf, ${at(129)}`], [`hasSpf, ${at(189)}`]],
+        BB: [[], [], ['hasSpf, undated'], ['hasSpf, undated']],
+        LB: [[], [], [`hasSpf, ${at(129)}`], ['hasSpf, undated']],
+        BL: [[], [], ['hasSpf, undated'], [`hasSpf, ${at(189)}`]],
+        SS: [[], [], [`hasSpf, ${at(129)}`], [`hasSpf, ${at(189)}`]],
+      });
+      const everyPath = (spf: unknown[], scores: string[]) =>
+        paths.map((path) => (path === 'SS' ? spf : [...spf, ...scores]));
+      assert.deepEqual(stored, [
+        everyPath([true, true], ['number', 'number']),
+        // The unusable answer leaves no value and no score, and neither is worked out again when the list is opened.
+        everyPath([null, true], ['object', 'number']),
+        everyPath([false, false], ['number', 'number']),
+        everyPath([true, true], ['number', 'number']),
+      ]);
+      assert.deepEqual(cases, [
+        [true, 'number', []],
+        [null, 'object', []],
+        // The factors behind the score name the missing record too.
+        [false, 'number', ['hasSpf', 'riskFactors']],
+        [true, 'number', []],
+      ]);
+    });
 
   test('a Case compares each check with its first checkpoint, and a retained original answers a recheck only when it can', async (t) => {
     let text: string | null = null,

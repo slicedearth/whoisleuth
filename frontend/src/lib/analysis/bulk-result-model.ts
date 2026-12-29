@@ -5,7 +5,7 @@ import type { CompactLookupHttpResponse } from './lookup-response.ts';
 import type { RelationshipObservation } from './relationship-evidence.ts';
 import type { BulkDnsQueryStates } from './bulk-domain-comparison.ts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
-import { compactDnsLimited } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { compactDnsLimited, type MailFlag } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { readRegistrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
 import { normalizeExplicitIsoTimestamp, OBSERVATION_VERSION, retainedCheckTime } from '../../../../packages/evidence/observation.mts';
 import {
@@ -189,6 +189,17 @@ export function compactSourceCoverage(
     const state = sourceState(limited ? 'partial' : value);
     return state ? [{ source, state, observedAt: normalizeExplicitIsoTimestamp(observedAt) }] : [];
   });
+}
+
+/** What Monitor compares. The coverage and the settled queries qualify its values as they are saved, and are not stored. */
+export function bulkMonitorRecord(row: ScanResult): SavedScanRecord {
+  const settled = (family: 'mx' | 'spf' | 'dmarc') => ['complete', 'not_found'].includes(row.dnsQueryStates?.[family] ?? '');
+  const qualifiedMailFlags: MailFlag[] = [
+    ...(settled('mx') ? ['hasMx', 'hasNullMx'] as const : []),
+    ...(settled('spf') ? ['hasSpf'] as const : []),
+    ...(settled('dmarc') ? ['hasDmarc'] as const : []),
+  ];
+  return { ...row.saved, sourceCoverage: row.sourceCoverage, qualifiedMailFlags };
 }
 
 export function toBulkSessionResult(row: ScanResult): BulkSessionResult {

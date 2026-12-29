@@ -185,7 +185,9 @@ discarded, and capped inventories set their truncation flag.
 Resolver failure produces `null` for the compatible `hasMx`, `hasSpf`, or
 `hasDmarc` signal; authoritative absence produces `false`. A saved `false`
 beside its own failed, contradictory or incomplete query is read as unknown;
-the other two signals and older files without that query are unaffected. DNSSEC remains
+the other two signals and older files without that query are unaffected. A saved
+`true` stays an observed record beside a failed or incomplete query, but is also
+read as unknown when its own query contradicts itself or the record. DNSSEC remains
 registry-derived because recursive-resolver validation is not equivalent to
 delegation data.
 

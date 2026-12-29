@@ -3,7 +3,7 @@ import { safeTerminalValue } from './formatters/terminal.mts';
 import { compareRdapPublications, compareRegistrySources } from '../lib/registry-comparison.mts';
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
 import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQualityForCapture } from '../packages/evidence/collection-quality.mts';
-import { dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
+import { clockQualifiedDns, dnsCollectionState, dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
 import { clockIssueSummary } from '../lib/lookup-observation-times.mts';
@@ -123,25 +123,28 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   ): BriefSource {
     const times = timeValues.filter(value => value != null)
       .map(value => qualifyPublishedTime(value, document.generatedAt, generatedAt).observedAt);
-    return Object.freeze({
-      id,
-      label,
-      state: sourceState(stateValue),
-      observedAt: times.length && times.every(time => time === times[0]) ? times[0] ?? null : null,
-    });
+    const observedAt = times.length && times.every(time => time === times[0]) ? times[0] ?? null : null;
+    const state = sourceState(stateValue);
+    // A source keeps its values when its time cannot be used, but not as a complete answer.
+    const limited = times.includes(null) && ['success', 'complete', 'not_found'].includes(state);
+    return Object.freeze({ id, label, state: limited ? 'partial' : state, observedAt });
   }
   const savedLater = qualifyPublishedTime(document.generatedAt, undefined, generatedAt).timeStatus === 'after_export';
-  const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapStatus, normalizeExplicitIsoTimestamp(clocks.rdapFetchedAt));
-  const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarStatus, normalizeExplicitIsoTimestamp(clocks.registrarFetchedAt));
-  const whoisSource = sourceObservation('whois', 'WHOIS', whoisStatus, normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt));
-  const availabilitySource = sourceObservation('availability', 'Authority-aware availability', availabilityDiagnostics.status ?? availability.status, availabilityDiagnostics.observedAt, availability.observedAt);
-  const dns = record(availability.dns);
-  const mail = dnsMailFlags(dns, availability);
+  const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapStatus, clocks.rdapFetchedAt);
+  const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarStatus, clocks.registrarFetchedAt);
+  const whoisSource = sourceObservation('whois', 'WHOIS', whoisStatus, clocks.whoisQueriedAt);
+  // The file records which times were refused. An unusable time stands in for one of those, and not for one that was never recorded.
+  const issues = record(diagnostics.clockIssues);
+  const clock = (family: string, value: unknown) => value ?? (issues[family] == null ? null : '');
+  const availabilitySource = sourceObservation('availability', 'Authority-aware availability', availabilityDiagnostics.status ?? availability.status, clock('availability', availabilityDiagnostics.observedAt), availability.observedAt);
+  const dns = clockQualifiedDns(availability.dns, issues);
   const http = record(availability.http);
   const tls = record(availability.tls);
-  const dnsSource = sourceObservation('dns', 'DNS', dns.status ?? dns.state, dns.observedAt, dns.checkedAt);
-  const httpSource = sourceObservation('http', 'HTTP and static page identity', http.status ?? http.state, http.observedAt, http.checkedAt);
-  const tlsSource = sourceObservation('tls', 'TLS', tls.status ?? tls.state, tls.observedAt, tls.checkedAt);
+  const dnsSource = sourceObservation('dns', 'DNS', dnsCollectionState(dns) ?? dns.state, clock('dns', dns.observedAt), dns.checkedAt);
+  // An answer from after this review cannot show an absence either.
+  const mail = dnsMailFlags(dns.observedAt != null && !dnsSource.observedAt ? { ...dns, observedAt: null, complete: false } : dns, availability);
+  const httpSource = sourceObservation('http', 'HTTP and static page identity', http.status ?? http.state, clock('http', http.observedAt), http.checkedAt);
+  const tlsSource = sourceObservation('tls', 'TLS', tls.status ?? tls.state, clock('tls', tls.observedAt), tls.checkedAt);
   const pageIdentity = record(availability.pageIdentity);
   const technology = record(availability.technologyProfile);
   const sslbl = record(document.sslbl);
@@ -149,14 +152,14 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     'page_analysis',
     'Static page analysis',
     webQuality.page,
-    pageIdentity.observedAt,
-    technology.observedAt,
+    clock('page-identity', pageIdentity.observedAt),
+    clock('technology', technology.observedAt),
   );
   const sslblSource = sourceObservation(
     'sslbl',
     'Local SSLBL certificate snapshot',
     sslbl.status,
-    sslbl.observedAt,
+    clock('sslbl', sslbl.observedAt),
   );
   const sources = [
     rdapSource,

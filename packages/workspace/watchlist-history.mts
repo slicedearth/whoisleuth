@@ -5,6 +5,7 @@
 
 import { explainRiskScore, normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
 import { HTTP_SECURITY_HEADER_TOKENS, httpSecurityHeaderLabel, normalizeHttpSummary } from '../cases/http-summary.mts';
+import type { MailFlag } from '../evidence/dns-query-outcome.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { registrarComparisonKey } from '../evidence/registration-object-scope.mts';
 import { normalizeExplicitIsoTimestamp, retainedCheckTime, suppliedObservationTime } from '../evidence/observation.mts';
@@ -64,6 +65,8 @@ export interface WatchlistComparableRecord extends Record<string, unknown>, Regi
   registrationAlternates?: Partial<Record<CompactRegistrationField, { source: RegistrationSupplier; value: unknown }>>;
   /** Values that a full Lookup already checked against the publication that states them. Read at handoff, never stored. */
   qualifiedRegistrationFields?: readonly CompactRegistrationField[];
+  /** Mail answers whose own DNS query settled, whatever limits the rest of that collection. Read at handoff, never stored. */
+  qualifiedMailFlags?: readonly MailFlag[];
   webCollectionQuality?: WebCollectionQuality;
   riskModelVersion?: number | null;
   riskScore?: number | null;
@@ -326,7 +329,7 @@ function normalizeMutationTypes(value: unknown): string[] {
   return [...types].sort();
 }
 
-function compactRecord(value: unknown): CompactWatchlistRecord | null {
+function compactRecord(value: unknown, handoff: boolean): CompactWatchlistRecord | null {
   const record = plainRecord(value);
   if (!record) return null;
   const domain = normalizeDomain(record.domain);
@@ -354,7 +357,14 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
     suppliers[field] = supplier;
     return value;
   };
-  const mail = !coverage || coverage.find(item => item.source === 'dns')?.state === 'complete';
+  // Only a handoff has just checked its queries. A stored or imported row cannot vouch for itself.
+  const settledMail = handoff && Array.isArray(record.qualifiedMailFlags) ? record.qualifiedMailFlags : [];
+  const completeDns = !coverage || coverage.find(item => item.source === 'dns')?.state === 'complete';
+  const mail = (field: MailFlag): boolean | null => {
+    const value = record[field];
+    return typeof value === 'boolean' && (completeDns || settledMail.includes(field)) ? value : null;
+  };
+  const hasNullMx = scanDepth === 'deep' ? mail('hasNullMx') : null;
   const registrar = boundedText(record.registrarName);
   const nameservers = normalizeWatchNameservers(record.nameservers);
   const clock = retainedCheckTime(record);
@@ -382,10 +392,10 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
     expiryDate: supplied('expiryDate', normalizeDateValue(record.expiryDate)),
     privacyProtected: supplied('privacyProtected', typeof record.privacyProtected === 'boolean' ? record.privacyProtected : null),
     ...retainedRegistrationProvenance(suppliers),
-    hasMx: mail && typeof record.hasMx === 'boolean' ? record.hasMx : null,
-    ...(scanDepth === 'deep' && mail && typeof record.hasNullMx === 'boolean' ? { hasNullMx: record.hasNullMx } : {}),
-    hasSpf: mail && typeof record.hasSpf === 'boolean' ? record.hasSpf : null,
-    hasDmarc: mail && typeof record.hasDmarc === 'boolean' ? record.hasDmarc : null,
+    hasMx: mail('hasMx'),
+    ...(hasNullMx === null ? {} : { hasNullMx }),
+    hasSpf: mail('hasSpf'),
+    hasDmarc: mail('hasDmarc'),
     activityStatus: hasString(ACTIVITY_VALUES, record.activityStatus) ? record.activityStatus : null,
     pageTitle: boundedText(record.pageTitle, MAX_TITLE_LENGTH),
     ...httpSummary,
@@ -402,16 +412,16 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
   };
 }
 
-/** @param {object[]} results */
-export function compactWatchlistResults(results: unknown): CompactWatchlistRecord[] {
-  return compactRows(results, false);
+/** Compacts stored rows, or the rows of a check that is being handed to Monitor now. */
+export function compactWatchlistResults(results: unknown, handoff = false): CompactWatchlistRecord[] {
+  return compactRows(results, false, handoff);
 }
 
-function compactRows(results: unknown, baseline: boolean): CompactWatchlistRecord[] {
+function compactRows(results: unknown, baseline: boolean, handoff = false): CompactWatchlistRecord[] {
   if (!Array.isArray(results)) return [];
   const byDomain = new Map<string, CompactWatchlistRecord>();
   for (const item of results.slice(0, MAX_WATCHLIST_INPUT_RECORDS)) {
-    const record = compactRecord(item);
+    const record = compactRecord(item, handoff);
     if (!record || byDomain.has(record.domain)) continue;
     const alternates = baseline && plainRecord(plainRecord(item)?.registrationAlternates);
     if (alternates) for (const field of COMPACT_REGISTRATION_FIELDS) {
@@ -920,7 +930,7 @@ const MEMBER_ORDER_ERRORS = {
 
 /** Whether a list that keeps unordered members would keep its stored check of this member instead of the submitted one. */
 export function keepsStoredMember(entry: unknown, submitted: unknown, checkedAt: string | null): boolean {
-  const [row] = compactWatchlistResults([submitted]);
+  const [row] = compactWatchlistResults([submitted], true);
   const previous = normalizeWatchlistEntry(entry);
   const before = row && previous.results.find(record => record.domain === row.domain);
   return Boolean(before && !['newer', 'repeated'].includes(watchlistMemberOrder(before, row, checkedAt, latestWatchlistCheck(previous))));
@@ -942,7 +952,7 @@ export function appendWatchlistScan(
   results: unknown,
   options: AppendWatchlistScanOptions = {},
 ) {
-  const submitted = compactWatchlistResults(results);
+  const submitted = compactWatchlistResults(results, true);
   const fallback = options.checkedAt === undefined ? new Date().toISOString() : normalizeExplicitIsoTimestamp(options.checkedAt);
   const checkTime = (rows: readonly CompactWatchlistRecord[]) => {
     const observed = rows.map(row => row.observedAt).filter((time): time is string => Boolean(time)).sort();

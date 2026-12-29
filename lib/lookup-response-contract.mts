@@ -9,6 +9,7 @@
 
 import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
 import { boundLookupClocks } from './lookup-collection-times.mts';
+import { clockQualifiedDns, qualifiedReverseDns } from '../packages/evidence/dns-query-outcome.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
 import { ABUSE_CONTACT_HOLDERS, registrationContactScope } from '../packages/evidence/registration-nameservers.mts';
 import { publishedContactRoutes } from './registry-insights.mts';
@@ -1101,7 +1102,7 @@ function createLookupViewModel(response: LookupHttpResponse | null): LookupViewM
   const publication = record(rdap.registrarRdap);
   const registrarRdap = registrationClockRejected('rdap', record(record(diagnostics.rdap).registrar))
     ? { ...publication, fetchedAt: null } : publication;
-  const reverseDns = record(response?.reverseDns);
+  const reverseDns = record(qualifiedReverseDns(response?.reverseDns));
   const observedNetworkContext = record(response?.networkContext);
   const insights = record(response?.registryInsights);
   // Read the routes and their times from the publications themselves. A stored route or time can state more than its record established.
@@ -1134,7 +1135,7 @@ function createLookupViewModel(response: LookupHttpResponse | null): LookupViewM
   const threatIntelligence: JsonObject = providers.length
     ? { version: THREAT_INTELLIGENCE_ENVELOPE_VERSION, providers }
     : {};
-  const dnsEvidence = record(availability.dns);
+  const dnsEvidence = record(clockQualifiedDns(availability.dns, diagnostics.clockIssues));
   const httpEvidence = record(availability.http);
   const httpResponse = record(httpEvidence.response);
   const tlsCertificate = record(tlsEvidence.certificate);

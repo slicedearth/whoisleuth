@@ -11,7 +11,7 @@ import {
 import { relationshipObservation } from '../packages/comparison/relationship-observation.mts';
 import { CliUsageError } from './errors.mts';
 import { canonicalSavedLookup, parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
-import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
+import { clockQualifiedDns, dnsCollectionState, lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import {
   AMBIGUOUS_REGISTRAR, completePublishedNameservers, publishedValueLimited, registrationPublications,
@@ -77,7 +77,7 @@ function sourceCoverage(document: SavedLookupDocument, availability: UnknownReco
     ['rdap', recordOrEmpty(diagnostics.rdap).status],
     ['whois', recordOrEmpty(diagnostics.whois).status],
     ['availability', recordOrEmpty(diagnostics.availability).status],
-    ['dns', recordOrEmpty(availability.dns).status],
+    ['dns', dnsCollectionState(availability.dns)],
     ['http', recordOrEmpty(availability.http).status],
     ['tls', recordOrEmpty(availability.tls).status],
   ] as const;
@@ -86,7 +86,8 @@ function sourceCoverage(document: SavedLookupDocument, availability: UnknownReco
 
 export function projectLookupComparison(saved: SavedLookupDocument) {
   const document = canonicalSavedLookup(saved);
-  const availability = recordOrEmpty(document.availability);
+  const retained = recordOrEmpty(document.availability);
+  const availability: UnknownRecord = { ...retained, dns: clockQualifiedDns(retained.dns, recordOrEmpty(document.diagnostics).clockIssues) };
   const registrationAssessmentSource = availability.source === 'rdap' || availability.source === 'whois' || availability.source === 'dns'
     ? availability.source : null;
   const publications = registrationPublications(document);

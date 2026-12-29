@@ -292,8 +292,8 @@ export const CRITICAL_MUTATION_MANIFEST: readonly CriticalMutant[] = Object.free
   Object.freeze({
     id: 'dns-records-contradict-an-absence',
     area: 'dns_absence_contradiction',
-    search: "present && state === 'not_found' || !present && readDnsQueryOutcome(value) === 'records'",
-    replacement: "!present && readDnsQueryOutcome(value) === 'records'",
+    search: "Array.isArray(records) && records.length > 0 ? status === 'not_found'",
+    replacement: 'Array.isArray(records) && records.length > 0 ? false',
     focusedTests: Object.freeze(['test/dns-query-outcome.test.mts']),
     timeoutMs: 20_000,
   }),

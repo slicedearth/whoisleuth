@@ -6,7 +6,7 @@
 import { promises as dns } from 'node:dns';
 import * as net from 'node:net';
 
-import { createObservation } from '../packages/evidence/observation.mts';
+import { createObservation, normalizeExplicitIsoTimestamp, type ObservationInput } from '../packages/evidence/observation.mts';
 import { normalizeResolverCaaRecord, normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
 import { DNS_DELEGATION_SAMPLE_LIMITS } from '../packages/contracts/lookup-evidence.mts';
@@ -383,6 +383,15 @@ function finding(
   return { id, label, state, summary, detail, remediation };
 }
 
+/**
+ * One DNS reading, dated only by its own clock. An observation replaces a time that it cannot read with the current one,
+ * so the reading keeps an empty time instead, which the response then refuses.
+ */
+function createDnsObservation(input: ObservationInput & Readonly<{ observedAt: string }>) {
+  const observation = createObservation(input);
+  return normalizeExplicitIsoTimestamp(input.observedAt) ? observation : { ...observation, observedAt: '' };
+}
+
 function skippedDnsDelegationHealth(detail = 'Authoritative delegation checks were not collected for this lookup.') {
   return {
     delegationHealthVersion: DNS_DELEGATION_HEALTH_VERSION,
@@ -720,7 +729,7 @@ async function collectDnsDelegationHealth(
   return {
     delegationHealthVersion: DNS_DELEGATION_HEALTH_VERSION,
     domain,
-    ...createObservation({
+    ...createDnsObservation({
       status,
       observedAt,
       scanMode: 'deep',
@@ -787,6 +796,7 @@ export {
   MAX_AUTHORITIES,
   MAX_AUTHORITY_ADDRESSES,
   collectDnsDelegationHealth,
+  createDnsObservation,
   normaliseAuthorityValues,
   skippedDnsDelegationHealth,
 };

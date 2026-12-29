@@ -105,6 +105,8 @@ test('a target-less alias is a separate unavailability advisory, and only a comp
   }
   const clipped = view([httpsRecord()], { status: 'success', truncated: true, discarded: 0 })!;
   assert.deepEqual([clipped.advertised.state, clipped.advertised.answerIncomplete], ['service', true]);
+  const denied = view([httpsRecord()], { status: 'not_found', truncated: false, discarded: 0 })!;
+  assert.deepEqual([denied.advertised.state, denied.advertised.answerIncomplete], ['service', true]);
 });
 
 test('alias-only, absent and unavailable advertisements and a missing sample stay distinct', () => {

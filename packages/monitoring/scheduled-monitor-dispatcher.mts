@@ -2,7 +2,7 @@
 // adapters transport only opaque run/cursor messages; lookup work is injected
 // and always requested through the existing fast, compact contract.
 
-import { compactDnsLimited } from '../evidence/dns-query-outcome.mts';
+import { compactDnsLimited, datedDnsMailFlags, settledMailFlags } from '../evidence/dns-query-outcome.mts';
 import { registrationProvenance } from '../evidence/registration-nameservers.mts';
 import {
   appendWatchlistScan,
@@ -175,6 +175,7 @@ export function scheduledLookupResult(
     const state = limited ? 'partial' : evidence.status === 'success' ? 'complete' : evidence.status;
     return [{ source, state }];
   });
+  const { hasMx, hasSpf, hasDmarc } = datedDnsMailFlags(availability?.dns, availability);
   const result = compactWatchlistResults([{
     domain: source.domain,
     scanDepth: mode,
@@ -194,7 +195,10 @@ export function scheduledLookupResult(
     ...registrationProvenance(availability?.source),
     ...(mode === 'deep' ? {
       webCollectionQuality: webCollectionQualityForCapture(availability?.webCollectionQuality, mode),
-      hasMx: availability?.hasMx, hasSpf: availability?.hasSpf, hasDmarc: availability?.hasDmarc,
+      // The collection can be complete while one of its flags contradicts the records of its own query.
+      hasMx, hasSpf, hasDmarc,
+      // As from Lookup and Bulk, a mail answer that its own query settled does not depend on the other queries.
+      qualifiedMailFlags: settledMailFlags(availability, source.domain),
       activityStatus: availability?.activityStatus, pageTitle: availability?.pageTitle,
       ...compactHttpObservation(availability?.http), faviconHash: availability?.faviconHash,
       hasPasswordField: availability?.hasPasswordField,
@@ -203,7 +207,7 @@ export function scheduledLookupResult(
       riskScore: null, riskModelVersion: null,
     } : {}),
     mutationTypes: [],
-  }])[0] || failedLookupResult(source, mode);
+  }], true)[0] || failedLookupResult(source, mode);
   return byteLength(result) <= MAX_SCHEDULED_RESULT_BYTES ? projectHostedCompactRecord(result) : failedLookupResult(source, mode);
 }
 

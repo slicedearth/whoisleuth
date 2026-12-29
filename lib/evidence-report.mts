@@ -3,7 +3,7 @@ import { replayRegistrationTime } from './lookup-registration-times.mts';
 import { lookupEvidenceScope, UNRELATED_DECISION_NOTE } from './lookup-evidence-scope.mts';
 import { clockIssueSummary, qualifyLookupObservations } from './lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
-import { dnsAddressFamilyEvidence, dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
+import { clockQualifiedDns, dnsAddressFamilyEvidence, dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { AMBIGUOUS_REGISTRAR, hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
 import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { retainedPageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
@@ -227,7 +227,7 @@ function buildLookupEvidenceReport(
   const registryAmbiguous = options.registryRegistrarAmbiguous || hasMultipleRegistrars(rdapParsed);
   const registrarAmbiguous = registrarRdapParsed.registrarAmbiguous === true || hasMultipleRegistrars(registrarRdapParsed);
   const dns = objectOrEmpty(availability.dns);
-  const mail = dnsMailFlags(dns, availability);
+  const mail = dnsMailFlags(clockQualifiedDns(dns, { ...objectOrEmpty(diagnostics.clockIssues), ...issues }), availability);
   const dnsRecords = objectOrEmpty(dns.records);
   const soa = objectOrEmpty(Array.isArray(dnsRecords.soa) ? dnsRecords.soa[0] : null);
   const http = objectOrEmpty(availability.http);

@@ -1,7 +1,7 @@
 import { registryAccessProfileLabel } from '../registry-access.mts';
 import { clockIssueSummary } from '../../lib/lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion, registrationGuidanceLabel } from '../../packages/contracts/registry-insights.mts';
-import { dnsAddressFamilyEvidence, dnsMailFlags, dnsQueryAnswered, dnsQueryState, readDnsQueryOutcome } from '../../packages/evidence/dns-query-outcome.mts';
+import { clockQualifiedDns, dnsAddressFamilyEvidence, dnsAnswerContradicted, dnsMailFlags, dnsQueryAnswered, dnsQueryState, qualifiedReverseDns } from '../../packages/evidence/dns-query-outcome.mts';
 import { lookupCollectionReceiptReview } from '../../packages/evidence/lookup-collection-review.mts';
 import { lookupReceiptDiagnosticStates } from '../../lib/lookup-progress.mts';
 import { resolveRegistrarReportingRoute } from '../../packages/investigation/registrar-reporting-routes.mts';
@@ -373,7 +373,7 @@ function formatTerminalLookup(
   const tlsLines: string[] = [];
   const certificateWarningLines: string[] = [];
   if (document.mode === 'deep' && document.type === 'domain') {
-    const dns = terminalRecord(availability.dns);
+    const dns = clockQualifiedDns(availability.dns, diagnostics.clockIssues);
     const dnsRecords = terminalRecord(dns.records);
     const dnsDiagnostics = terminalRecord(dns.diagnostics);
     if (Object.keys(dns).length) {
@@ -397,8 +397,9 @@ function formatTerminalLookup(
         const unsettled = recordTypes.flatMap(([key, label]) => {
           const diagnostic = terminalRecord(dnsDiagnostics[key]);
           if (!diagnostic.status || dnsQueryAnswered(diagnostic, dnsRecords[key] ?? null)) return [];
+          const contradicted = dnsAnswerContradicted(diagnostic, dnsRecords[key]);
           const limited = ['success', 'not_found'].includes(dnsQueryState(diagnostic));
-          return [`${label} ${titleCase(limited ? 'partial' : readDnsQueryOutcome(diagnostic) === 'invalid_response' ? 'error' : diagnostic.status)}`];
+          return [`${label} ${titleCase(contradicted ? 'error' : limited ? 'partial' : diagnostic.status)}`];
         });
         if (unsettled.length) dnsLines.push(`Query states   ${safeTerminalValue(unsettled.join(' · '))}`);
       }
@@ -408,7 +409,9 @@ function formatTerminalLookup(
 
       mailLines.push(`Evidence       ${titleCase(dns.status)}`);
       const mail = dnsMailFlags(dns, dns);
-      mailLines.push(`Mail exchange  ${lookupObservationLabel(mail.hasNullMx === true ? true : mail.hasMx, mail.hasNullMx === true ? 'Null MX observed' : 'MX observed', 'No MX observed')}`);
+      // A null MX is still an MX record, so a flag that denies the one retained leaves nothing to report as absent.
+      const deniedNullMx = mail.hasMx === false && mail.hasNullMx === null && dns.hasNullMx === false;
+      mailLines.push(`Mail exchange  ${lookupObservationLabel(deniedNullMx ? null : mail.hasNullMx === true ? true : mail.hasMx, mail.hasNullMx === true ? 'Null MX observed' : 'MX observed', 'No MX observed')}`);
       mailLines.push(`SPF            ${lookupObservationLabel(mail.hasSpf, 'Record observed', 'No record observed')}`);
       mailLines.push(`DMARC          ${lookupObservationLabel(mail.hasDmarc, 'Record observed', 'No record observed')}`);
       if (detail !== 'summary') {
@@ -705,7 +708,7 @@ function formatTerminalLookup(
 
   const networkLines: string[] = [];
   if (document.mode === 'deep' && (document.type === 'ipv4' || document.type === 'ipv6')) {
-    const reverseDns = terminalRecord(document.reverseDns);
+    const reverseDns = terminalRecord(qualifiedReverseDns(document.reverseDns));
     const reverseDnsRecords = terminalRecord(reverseDns.records);
     const ptrNames = boundedTerminalStrings(reverseDnsRecords.ptr);
     if (reverseDns.status) networkLines.push(`Reverse DNS    ${titleCase(reverseDns.status)}`);

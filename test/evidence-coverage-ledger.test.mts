@@ -75,7 +75,11 @@ test('builds domain lookup coverage without merging source limitations', () => {
       complete: false,
       diagnostics: {
         mx: { status: 'error', error: 'query failed safely' },
+        spf: { status: 'not_found', detail: 'no_data' },
+        dmarc: { status: 'not_found', detail: 'no_data' },
+        caa: { status: 'success', detail: 'records' },
       },
+      records: { spf: ['v=spf1 -all'], dmarc: [], caa: [] },
     },
     httpEvidence: { status: 'success', complete: true },
     httpResponse: { bodyTruncated: true },
@@ -99,7 +103,7 @@ test('builds domain lookup coverage without merging source limitations', () => {
   assert.equal(ledger.entries.find((entry) => entry.id === 'dns')?.state, 'partial');
   assert.deepEqual(
     ledger.entries.find((entry) => entry.id === 'dns')?.limitations,
-    ['MX: query failed safely'],
+    ['MX: query failed safely · SPF: query failed · CAA: query failed'],
   );
   assert.equal(ledger.entries.find((entry) => entry.id === 'http')?.state, 'partial');
   assert.equal(ledger.entries.find((entry) => entry.id === 'tls')?.state, 'skipped');
