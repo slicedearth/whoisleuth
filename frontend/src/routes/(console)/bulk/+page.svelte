@@ -683,11 +683,20 @@
     if (!results) return;
     const focus = keepFocusBelow(results, () =>
       getComputedStyle(navigation).position === 'sticky' ? navigation : null);
-    // Selecting or clearing rows resizes the toolbar without another focus event.
-    const resize = new ResizeObserver(focus.reveal);
+    // A resize can cover the focused control without another focus event.
+    // Read the sticky position after layout, outside resize delivery.
+    let frame: number | null = null;
+    const resize = new ResizeObserver(() => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        focus.reveal();
+      });
+    });
     resize.observe(navigation);
     return () => {
       resize.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
       focus.destroy();
     };
   }
