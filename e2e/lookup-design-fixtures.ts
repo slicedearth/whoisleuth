@@ -97,6 +97,18 @@ function sectionedLookupFixture(domain: string, nameservers = [`ns1.${domain}`, 
   };
 }
 
+const LONG_LOOKUP_SUBJECT = `customer-service-${'n'.repeat(39)}.example`;
+const LONG_NAMESERVERS = Array.from({ length: 4 }, (_, index) => `ns${index + 1}.${'resolver-'.repeat(5)}${index + 1}.example.net`);
+
+/** Four long name servers from both registration sources, which disagree on the registrar. One value and one row fill many lines on a phone. */
+function longLookupFixture() {
+  const result = sectionedLookupFixture(LONG_LOOKUP_SUBJECT, LONG_NAMESERVERS);
+  Object.assign(result.rdap.parsed, { registrar: { name: 'Fixture Registrar LLC' } });
+  return { ...result, whois: {
+    parsed: { domainName: LONG_LOOKUP_SUBJECT, registrar: 'Another Registrar Pty Ltd', nameservers: LONG_NAMESERVERS, contactsByRole: {} }, chain: [],
+  } };
+}
+
 async function expectLookupTargetAligned(page: Page, selector: string): Promise<void> {
   await expect.poll(async () => page.locator(selector).evaluate((target) => {
     const targetTop = target.getBoundingClientRect().top;
@@ -113,6 +125,9 @@ async function expectLookupTargetAligned(page: Page, selector: string): Promise<
 
 export {
   INTELLIGENCE_CAPABILITIES,
+  LONG_LOOKUP_SUBJECT,
+  LONG_NAMESERVERS,
   expectLookupTargetAligned,
+  longLookupFixture,
   sectionedLookupFixture,
 };

@@ -369,6 +369,15 @@ version you trust first. The opt-in suite uses the normal fixture sign-in
 and blocks external requests. It captures small regions of the page, not
 whole scrolling documents.
 
+The populated states use a usual window height for a phone, a tablet, a desktop
+and forced colours: a long key fact with a change of section and topic in
+Lookup, a decision on one of twelve records in Bulk, and a keyboard review of
+waiting changes in Monitor. Each action happens where the page was left. Before
+any image is taken, the suite confirms that the pinned controls, the pressed
+control and its result stand still, are fully inside the window and are not
+covered. A failure there names what covers the area and is not a reason to
+replace a reference.
+
 ```sh
 npx --no-install playwright test --config=e2e/visual.config.ts --update-snapshots=missing
 ```
@@ -427,6 +436,15 @@ A message that work has started is never counted as a result. If a result stays
 outside the window, the report counts it
 as off screen and uses its first draw time instead. The end of the rendering
 step stands in for the moment the screen changes, which a page cannot observe.
+A console link is pressed once, after the page has come to rest and a click at
+its centre would reach it. "Ready" lists how long the link still moved after the
+request to scroll to it, up to the last change of layout. It leaves out the wait
+for the link to appear, the scroll request and the fixed time without a change
+that confirms the rest. If the press or the click lands on anything else, the
+run stops.
+Every input is sent once, after the page has confirmed that it listens for it. A
+run that stops in an action says whether no input arrived, what it reached or
+which content was not shown.
 The first visit is listed apart from the others, and never fills in for them: an
 action without a later visit has no time in the other columns. If a run stops
 early, an action could not be measured or the page reported an error, the report
@@ -434,6 +452,67 @@ says that it is incomplete, with the visits that finished, the times that are
 missing and the number of page errors. It never keeps the text of an error. The times
 describe one computer at one moment, so compare two builds on the same computer.
 They are not a test.
+
+### Compare two Monitor measurements
+
+Save one complete report of each browser for the build you trust, then for the
+changed build, with the same options on the same idle computer:
+
+```sh
+mkdir ../monitor-times
+npm run benchmark:monitor -- --browser chromium --output ../monitor-times/before-chromium.json
+npm run benchmark:monitor -- --browser firefox --output ../monitor-times/before-firefox.json
+npm run benchmark:monitor -- --browser webkit --output ../monitor-times/before-webkit.json
+```
+
+Repeat the three runs with `after` in place of `before`, then compare them:
+
+```sh
+node tools/monitor-performance-comparison.mts \
+  --baseline ../monitor-times/before-chromium.json ../monitor-times/before-firefox.json ../monitor-times/before-webkit.json \
+  --candidate ../monitor-times/after-chromium.json ../monitor-times/after-firefox.json ../monitor-times/after-webkit.json
+```
+
+The comparison works offline and rebuilds every total from the saved times. It
+refuses a missing or repeated browser, an incomplete report, a report that
+contradicts itself, fewer than 20 counted visits and one run given as both sides.
+It cannot tell whether a consistent report was edited.
+
+All six reports must match in list size, storage, counted visits, window height,
+computer, Node.js version and measurement method. Both reports of a browser must
+name the same browser version, and the three reports of a side the same build.
+The port and the output file are not compared. Each browser is compared only
+with itself, because an average would hide a slower one.
+
+Visible results, results outside the window, saves, the settled page and the
+movement of links are judged apart from each other, each by its median and 95th
+percentile. The first visit is shown and not judged. A time counts as higher
+only above a noise floor, which is the largest of:
+
+- two frames, about 33 ms, because the same work can start and end one frame
+  earlier or later
+- 10% of the baseline, because longer work can vary by more than a few frames
+- the range of the middle half of the baseline times, for actions that already
+  vary between visits
+
+More results over 100 ms are flagged when those clearly over it, by at least two
+frames, exceed the baseline count by more than a quarter of the visits. Any
+additional result outside the window is flagged.
+
+These limits are assumptions. Use them as local rules for what to review, not as
+a test of significance.
+
+The command ends with 0 when nothing was flagged, 1 when something was flagged or
+could not be judged, and 2 when the reports cannot be compared. An end with 0
+does not show that nothing changed.
+
+To see how the limits suit your computer, first compare two separate runs of one
+build. This is a useful control, but the load, the browser and the computer can
+still behave differently in each run, so a difference there is not always noise.
+Repeat both sides before you act on a change, above all when only the slowest
+visits changed. The result shows a difference between runs, never its cause, and
+no automatic check depends on it. Reports without a `method` predate the check
+of the pressed link and compare only with each other.
 
 ## Maintainer checks
 
@@ -450,6 +529,7 @@ The less common commands below each have one narrow purpose:
 | `npm run frontend:loading-report` | Measure every route and check public/workspace isolation. Use `-- --json` to save measurements and `-- --compare=report.json` to show changes against an earlier report. |
 | `npm run benchmark:workflow` | Exercise the offline synthetic workflow benchmark. |
 | `npm run benchmark:monitor -- --browser webkit` | Time the Monitor page of an existing production build in one local browser, with synthetic lists. See [Measure the Monitor page](#measure-the-monitor-page). |
+| `node tools/monitor-performance-comparison.mts --baseline FILE FILE FILE --candidate FILE FILE FILE` | Compare two saved sets of those reports, one of each browser, offline. See [Compare two Monitor measurements](#compare-two-monitor-measurements). |
 | `npm run technology:coverage-check` | Verify reviewed technology-signature coverage. |
 | `npm run unicode:confusables` | Audit the local confusable catalogue and labelled corpus. |
 | `npm run sources:health` | Compose retained-dataset and evaluation health offline; add `-- --strict` for maintenance enforcement. |

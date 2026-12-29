@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import type { WatchlistComparableRecord } from '../packages/workspace/watchlist-history.mts';
 import {
@@ -33,11 +33,33 @@ const WAITING_PAGE = 25;
 const ACTION_TIMEOUT_MS = 30_000, CLOSE_TIMEOUT_MS = 10_000;
 export const MONITOR_BENCHMARK_TARGET_MS = 100;
 export const MAX_MONITOR_BENCHMARK_SAMPLES = 200;
+/** The longest that one action can take before its measurement ends without a time. */
+export const MAX_MONITOR_BENCHMARK_ACTION_MS = 2 * ACTION_TIMEOUT_MS;
+/**
+ * How the times are taken. Reports with different numbers must not be compared. The first method, which its reports do not name, pressed a
+ * console link while the page could still be moving. The second first waits until the link stands still, and lists as `ready` how long it moved.
+ */
+export const MONITOR_BENCHMARK_METHOD = 2;
 export const MONITOR_BENCHMARK_BROWSERS = Object.freeze(['chromium', 'firefox', 'webkit'] as const);
 export const MONITOR_BENCHMARK_SIZES = Object.freeze({
   small: Object.freeze({ domains: 60, checks: 4, samples: 20 }),
   large: Object.freeze({ domains: 2_000, checks: 13, samples: 30 }),
 });
+
+const ACTIONS = Object.freeze({
+  reopen: 'Reopen the encrypted workspace', open: 'Open the lists', select: 'Select the list', nextWaiting: 'Next page of waiting changes',
+  expand: 'Expand the changes of a check', nextChanges: 'Next page of a check', search: 'Type one letter in the domain search',
+  history: 'Open the history of one domain', review: 'Mark one domain as reviewed', inbox: 'Open the review inbox', back: 'Return to the lists',
+});
+/** The one action with a durable save, and the actions that press a console link. */
+export const MONITOR_BENCHMARK_SAVED_ACTION = ACTIONS.review;
+export const MONITOR_BENCHMARK_LINK_ACTIONS: readonly string[] = Object.freeze([ACTIONS.open, ACTIONS.inbox, ACTIONS.back]);
+
+/** Every action of one visit, in its order. */
+export const monitorBenchmarkActions = ({ size, storage }: Pick<MonitorBenchmarkOptions, 'size' | 'storage'>): readonly string[] => [
+  storage === 'encrypted' ? ACTIONS.reopen : ACTIONS.open, ACTIONS.select, ACTIONS.nextWaiting, ACTIONS.expand, ACTIONS.nextChanges,
+  ...(size === 'large' ? [ACTIONS.search] : []), ACTIONS.history, ACTIONS.review, ACTIONS.inbox, ACTIONS.back,
+];
 
 export type MonitorBenchmarkOptions = Readonly<{
   browser: typeof MONITOR_BENCHMARK_BROWSERS[number];
@@ -53,13 +75,18 @@ export type MonitorBenchmarkOptions = Readonly<{
  * `result` is what the action is for. If it stays outside the window, `offScreen` flags the first draw as a fallback. `saved` is durable completion.
  * `settled` is when the page stopped changing.
  */
-type Measured = Readonly<{
+type Timed = Readonly<{
   acknowledged: number | null; result: number; offScreen: boolean; saved: number | null; settled: number; longestGap: number;
 }>;
+/**
+ * `ready` runs from the end of the request to scroll to a console link until the last change of layout or place before the press. It leaves out
+ * the wait for the link to appear, the scroll request and the fixed time without a change that confirms the rest. Null for every other control.
+ */
+type Measured = Timed & Readonly<{ ready: number | null }>;
 export type MonitorBenchmarkSample = Measured & Readonly<{ action: string; cold: boolean }>;
 type Spread = Readonly<{ p50: number; p95: number; max: number }>;
 export type MonitorBenchmarkSummary = Readonly<{
-  action: string; samples: number; acknowledged: Spread | null; result: Spread | null; overTarget: number | null; offScreen: number | null;
+  action: string; samples: number; ready: Spread | null; acknowledged: Spread | null; result: Spread | null; overTarget: number | null; offScreen: number | null;
   saved: Spread | null; settled: Spread | null; gap: Spread | null; cold: number | null;
 }>;
 /**
@@ -126,9 +153,9 @@ const spread = (values: readonly number[]): Spread | null =>
 export function summarizeMonitorBenchmark(samples: readonly MonitorBenchmarkSample[]): MonitorBenchmarkSummary[] {
   return [...new Set(samples.map(sample => sample.action))].map(action => {
     const all = samples.filter(sample => sample.action === action), warm = all.filter(sample => !sample.cold);
-    const recorded = (part: 'acknowledged' | 'saved') => warm.flatMap(sample => sample[part] === null ? [] : [sample[part]]);
+    const recorded = (part: 'ready' | 'acknowledged' | 'saved') => warm.flatMap(sample => sample[part] === null ? [] : [sample[part]]);
     return {
-      action, samples: warm.length, acknowledged: spread(recorded('acknowledged')), result: spread(warm.map(sample => sample.result)),
+      action, samples: warm.length, ready: spread(recorded('ready')), acknowledged: spread(recorded('acknowledged')), result: spread(warm.map(sample => sample.result)),
       overTarget: warm.length ? warm.filter(sample => sample.result > MONITOR_BENCHMARK_TARGET_MS).length : null,
       offScreen: warm.length ? warm.filter(sample => sample.offScreen).length : null,
       saved: spread(recorded('saved')), settled: spread(warm.map(sample => sample.settled)), gap: spread(warm.map(sample => sample.longestGap)), cold: all.find(sample => sample.cold)?.result ?? null,
@@ -163,14 +190,20 @@ export function monitorBenchmarkWatchlists(domains: number, checks: number): Wat
 /** Content that must be drawn. `not` is the text that the same place had before the input. */
 type Shown = Readonly<{ selector: string; text?: string; not?: string }>;
 type Watched = Readonly<{ acknowledged?: Shown; result: Shown; saved?: Shown }>;
+/** The centre of a control that stands still, and how long it had moved before that. */
+type Place = Readonly<{ x: number; y: number; ready: number }>;
 type BenchmarkWindow = typeof globalThis & {
-  monitorBenchmark: (watched: Watched, typed: boolean) => Promise<Measured>;
+  /** Listens for the input before it returns. The other two belong to the measurement that this started last. */
+  monitorBenchmarkStart: (watched: Watched, typed: boolean, target: Element | null) => void;
+  monitorBenchmarkResult: () => Promise<Timed>;
+  monitorBenchmarkMissing: () => string;
+  monitorBenchmarkPlace: (target: Element, limit: number) => Promise<Place>;
   monitorBenchmarkContent: (element: Element) => string;
 };
 
 /** Runs in the page. It reads the page once a frame and adds nothing to it. */
 export function installMeasurement(): void {
-  const QUIET_MS = 250;
+  const QUIET_MS = 250, QUIET_LOOKS = 5;
   /** The only reading of a place, both for its text before the input and for every later look at it. */
   const contentOf = (element: Element) => element.textContent?.trim() ?? '';
   (globalThis as BenchmarkWindow).monitorBenchmarkContent = contentOf;
@@ -183,9 +216,43 @@ export function installMeasurement(): void {
     const boxes = matching(wanted).map(element => element.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0);
     return { any: boxes.length > 0, onScreen: boxes.some(box => box.bottom > 0 && box.top < innerHeight) };
   };
-  (globalThis as BenchmarkWindow).monitorBenchmark = (watched, typed) => new Promise((resolve, reject) => {
+  /** Only the kind of element. Its text could be what the page was showing. */
+  const kind = (element: unknown) => (element as Element | null)?.tagName ?? 'nothing';
+  /**
+   * Follow a control until the page has stopped scrolling and laying out, and a click on its centre would reach it. A driver looks at the
+   * place of a control and presses a moment later, when a page that still moves can have something else there.
+   */
+  (globalThis as BenchmarkWindow).monitorBenchmarkPlace = (target, limit) => new Promise((resolve, reject) => {
+    const started = performance.now();
+    let place = '', since = started, looks = 0;
+    const look = () => {
+      if (!target.isConnected) { reject(new Error('The control was removed before it could be pressed.')); return; }
+      const now = performance.now(), { left, top, width, height } = target.getBoundingClientRect();
+      const x = left + width / 2, y = top + height / 2, hit = document.elementFromPoint(x, y), reached = target.contains(hit);
+      const seen = [left, top, width, height, scrollX, scrollY, document.documentElement.scrollHeight, reached].join();
+      if (seen !== place) {
+        if (place) since = now;
+        place = seen;
+        looks = 0;
+      }
+      looks++;
+      const still = looks > QUIET_LOOKS && now - since > QUIET_MS;
+      if (still && reached) resolve({ x, y, ready: since - started });
+      else if (now - started > limit) reject(new Error(still ? `A click on the control would reach ${kind(hit)}.` : 'The control did not stand still.'));
+      else requestAnimationFrame(look);
+    };
+    look();
+  });
+  let started: Promise<Timed> = Promise.reject(new Error('The page was loaded again before the measurement ended.'));
+  let missing = () => 'The page was loaded again before the measurement ended.';
+  // A refusal can come before the driver asks for the result. It must not count as an error of the page until then.
+  started.catch(() => undefined);
+  (globalThis as BenchmarkWindow).monitorBenchmarkResult = () => started;
+  (globalThis as BenchmarkWindow).monitorBenchmarkMissing = () => missing();
+  const follow = (watched: Watched, typed: boolean, target: Element | null) => new Promise<Timed>((resolve, reject) => {
     const wanted = Object.entries(watched) as ['acknowledged' | 'result' | 'saved', Shown][];
     const seen = new Map<string, number>(), found = new Set<string>();
+    let pressed = '', reached = '';
     let input: number | null = null, last = performance.now(), busyUntil = last, longestGap = 0, offScreen = false, elements = 0, changed = 0, done = false;
     // A message sent from a frame callback arrives when the page has finished the style, layout and paint work of that frame.
     const afterRendering = (record: (at: number) => void) => {
@@ -193,19 +260,33 @@ export function installMeasurement(): void {
       channel.port1.onmessage = () => { record(performance.now()); channel.port1.close(); };
       channel.port2.postMessage(null);
     };
+    const refuse = (message: string) => { done = true; reject(new Error(message)); };
+    const missed = (event: Event) => target !== null && !event.composedPath().includes(target);
+    // A press and its release can reach two elements. The click then belongs to what holds both of them, or there is none at all.
+    if (!typed) addEventListener('pointerdown', event => {
+      if (done) return;
+      pressed = kind(event.target);
+      if (missed(event)) refuse(`The press reached ${pressed} and not the intended control.`);
+    }, { capture: true, once: true });
     addEventListener(typed ? 'keydown' : 'click', event => {
+      if (done) return;
+      if (!event.isTrusted) { refuse('The input was not a real one.'); return; }
+      if (missed(event)) { refuse(`The click reached ${kind(event.target)} and not the intended control.`); return; }
       // The page has not handled the click yet. Whatever matches now would not be a result of it, on screen or not.
       const early = wanted.find(([, value]) => matching(value).length > 0);
-      if (early || !event.isTrusted) {
-        done = true;
-        reject(new Error(early ? `The ${early[0]} content was there before the input.` : 'The input was not a real one.'));
-        return;
-      }
+      if (early) { refuse(`The ${early[0]} content was there before the input.`); return; }
+      reached = kind(event.target);
       input = event.timeStamp;
       last = Math.max(last, input);
       busyUntil = performance.now();
     }, { capture: true, once: true });
     const complete = () => wanted.every(([name]) => name === 'acknowledged' || seen.has(name));
+    // An input that never came, one that went elsewhere and content that never appeared need different repairs.
+    missing = () => {
+      if (input === null) return pressed ? `The press reached ${pressed}, but no click followed in time.` : `No ${typed ? 'key press' : 'click'} reached the page in time.`;
+      const absent = wanted.filter(([name]) => name !== 'acknowledged' && !seen.has(name)).map(([name]) => name);
+      return `The ${typed ? 'key press' : 'click'} reached ${reached}, but ${absent.length ? `its ${absent.join(' and ')} content was not shown` : 'the page did not stop changing'} in time.`;
+    };
     const beat = () => {
       if (done) return;
       const now = performance.now();
@@ -243,6 +324,10 @@ export function installMeasurement(): void {
     setTimeout(beat, 0);
     requestAnimationFrame(frame);
   });
+  (globalThis as BenchmarkWindow).monitorBenchmarkStart = (watched, typed, target) => {
+    started = follow(watched, typed, target);
+    started.catch(() => undefined);
+  };
 }
 
 const PASSPHRASE = 'local synthetic benchmark only';
@@ -258,22 +343,61 @@ class UnmeasuredAction extends Error {
   }
 }
 
-/**
- * Measure one action. The page can refuse the input while the action is still at work, and the action can fail while the page still
- * waits for it. Both are therefore followed from the start, and the first failure ends the measurement. Each has the usual time.
- */
-export async function measure(page: Pick<Page, 'evaluate'>, action: string, watched: Watched, act: () => Promise<void>, typed = false): Promise<readonly [string, Measured]> {
+/** Why an action has no result yet. The page knows whether the input came, unless it does not answer at all. */
+async function missingFrom(page: Pick<Page, 'evaluate'>): Promise<string> {
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The result was not shown in time.')), 2 * ACTION_TIMEOUT_MS); });
+  const silent = new Promise<string>(resolve => { timer = setTimeout(() => resolve('The page did not answer in time.'), CLOSE_TIMEOUT_MS); });
   try {
-    const result = page.evaluate(([value, key]) => (globalThis as BenchmarkWindow).monitorBenchmark(value, key), [watched, typed] as const);
-    const [measured] = await Promise.race([Promise.all([result, Promise.resolve().then(act)]), late]);
-    return [action, measured];
+    return await Promise.race([page.evaluate(() => (globalThis as BenchmarkWindow).monitorBenchmarkMissing()), silent]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Measure one action. An input and an evaluation take different routes to the page, and the one that was sent later can arrive first. The
+ * one input is therefore sent only after the page has answered that it listens. The page can then refuse the input while the action is
+ * still at work, and the action can fail while the page still waits for it. Both are followed, and the first failure ends the
+ * measurement. All of this together has the usual time, and the measured times begin at the input itself.
+ */
+export async function measure(page: Pick<Page, 'evaluate'>, action: string, watched: Watched, act: () => Promise<void>, typed = false,
+  target: Awaited<ReturnType<Locator['elementHandle']>> | null = null): Promise<readonly [string, Measured]> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), MAX_MONITOR_BENCHMARK_ACTION_MS); });
+  try {
+    const listens = page.evaluate(([value, key, element]) => {
+      (globalThis as BenchmarkWindow).monitorBenchmarkStart(value, key, element);
+      return true;
+    }, [watched, typed, target] as const);
+    if (!await Promise.race([listens, late])) throw new Error('The page did not listen for the input in time, so none was sent.');
+    const result = page.evaluate(() => (globalThis as BenchmarkWindow).monitorBenchmarkResult());
+    const ended = await Promise.race([Promise.all([result, Promise.resolve().then(act)]), late]);
+    if (!ended) throw new Error(await missingFrom(page));
+    return [action, { ready: null, ...ended[0] }];
   } catch (error) {
     throw new UnmeasuredAction(action, error);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Measure one click on a console link. The page first comes to rest, and how long it still moved is kept as `ready`, not left out. The one real
+ * click goes to the place that was confirmed. The driver's own click would look for the link again and repeat a press that it saw go wrong.
+ */
+export async function measureLink(page: Pick<Page, 'evaluate' | 'mouse'>, action: string, watched: Watched, link: Pick<Locator, 'elementHandle'>): Promise<readonly [string, Measured]> {
+  let target: Awaited<ReturnType<Locator['elementHandle']>>, place: Place;
+  try {
+    target = await link.elementHandle({ timeout: ACTION_TIMEOUT_MS });
+    if (!target) throw new Error('The link was not there.');
+    await target.scrollIntoViewIfNeeded({ timeout: ACTION_TIMEOUT_MS });
+    place = await target.evaluate((element, limit) => (globalThis as BenchmarkWindow).monitorBenchmarkPlace(element, limit), ACTION_TIMEOUT_MS);
+  } catch (error) {
+    throw new UnmeasuredAction(action, error);
+  }
+  const { x, y, ready } = place;
+  const [, measured] = await measure(page, action, watched, () => page.mouse.click(x, y), false, target);
+  return [action, { ...measured, ready }];
 }
 
 /** The text of one place before an input, read exactly as the measurement reads it afterwards. More than one such place is an error. */
@@ -318,37 +442,36 @@ async function* visit(page: Page, options: MonitorBenchmarkOptions, reviewed: nu
   if (options.storage === 'encrypted') {
     await page.goto('/monitor?view=watchlists');
     await page.getByLabel('Workspace passphrase', { exact: true }).fill(PASSPHRASE);
-    yield await measure(page, 'Reopen the encrypted workspace',
+    yield await measure(page, ACTIONS.reopen,
       { acknowledged: { selector: '.workspace-unlock button', text: 'Unlocking' }, result: LISTS }, () => button(page, 'Unlock workspace').click());
   } else {
     await page.goto('/dashboard');
     await page.waitForLoadState('networkidle');
-    yield await measure(page, 'Open the lists', { acknowledged: { selector: 'h1', text: 'Monitoring' }, result: LISTS }, () => consoleLink(page, 'Monitoring').click());
+    yield await measureLink(page, ACTIONS.open, { acknowledged: { selector: 'h1', text: 'Monitoring' }, result: LISTS }, consoleLink(page, 'Monitoring'));
   }
   // The reviews of the earlier visits were read back from storage by this new document.
   const list = page.getByRole('list', { name: 'Saved watchlists', exact: true }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: LIST_NAME, exact: true }) });
   const waitingDomains = (await list.getByText(/ to review$/u).textContent())?.replace(/\D/gu, '');
   if (Number(waitingDomains) !== MONITOR_BENCHMARK_SIZES[options.size].domains - reviewed) throw new Error(`Expected ${reviewed} saved reviews, but ${waitingDomains} domains are waiting.`);
   await list.evaluate(element => element.scrollIntoView({ block: 'start' }));
-  yield await measure(page, 'Select the list', { result: { selector: FIRST_ROW } },
+  yield await measure(page, ACTIONS.select, { result: { selector: FIRST_ROW } },
     () => list.getByRole('button', { name: 'Review changes', exact: true }).click());
 
   const first = await contentBefore(page, FIRST_ROW);
   const waiting = page.getByRole('navigation', { name: 'Pages of changes awaiting review', exact: true });
-  yield await measure(page, 'Next page of waiting changes', { result: { selector: FIRST_ROW, not: first } },
+  yield await measure(page, ACTIONS.nextWaiting, { result: { selector: FIRST_ROW, not: first } },
     () => waiting.getByRole('button', { name: /^Next/u }).click());
 
   const check = page.locator(LATEST_CHECK), toggle = check.locator(':scope > details > summary');
-  const expand = 'Expand the changes of a check', page2 = 'Next page of a check';
   if (await toggle.count()) {
     await toggle.scrollIntoViewIfNeeded();
-    yield await measure(page, expand, { result: { selector: FIRST_CHANGE } }, () => toggle.click());
-  } else yield [expand, null];
+    yield await measure(page, ACTIONS.expand, { result: { selector: FIRST_CHANGE } }, () => toggle.click());
+  } else yield [ACTIONS.expand, null];
   const next = check.getByRole('button', { name: /^Next/u });
   if (await next.count()) {
     const change = await contentBefore(page, FIRST_CHANGE);
-    yield await measure(page, page2, { result: { selector: FIRST_CHANGE, not: change } }, () => next.click());
-  } else yield [page2, null];
+    yield await measure(page, ACTIONS.nextChanges, { result: { selector: FIRST_CHANGE, not: change } }, () => next.click());
+  } else yield [ACTIONS.nextChanges, null];
   // Only a list with more domains than its choices can show has a search.
   if (options.size === 'large') {
     const search = page.getByLabel('Find a domain', { exact: true });
@@ -356,31 +479,31 @@ async function* visit(page: Page, options: MonitorBenchmarkOptions, reviewed: nu
     await search.click();
     await search.pressSequentially('d1');
     const before = await contentBefore(page, DOMAIN_MATCHES);
-    yield await measure(page, 'Type one letter in the domain search', { result: { selector: DOMAIN_MATCHES, not: before } }, () => search.press('9'), true);
+    yield await measure(page, ACTIONS.search, { result: { selector: DOMAIN_MATCHES, not: before } }, () => search.press('9'), true);
     if (await search.inputValue() !== 'd19') throw new Error('The domain search did not append the measured character.');
     await search.fill('');
   }
   const domain = await contentBefore(page, FIRST_ROW);
-  yield await measure(page, 'Open the history of one domain', { result: { selector: '#domain-history-heading', text: domain } },
+  yield await measure(page, ACTIONS.history, { result: { selector: '#domain-history-heading', text: domain } },
     () => button(page, `History of ${domain}`).click());
 
-  yield await measure(page, 'Mark one domain as reviewed', {
+  yield await measure(page, ACTIONS.review, {
     acknowledged: { selector: REVIEW_STATUS, text: 'Saving' },
     result: { selector: FIRST_ROW, not: domain },
     saved: { selector: REVIEW_STATUS, text: 'marked as reviewed' },
   }, () => button(page, `Mark as reviewed: changes to ${domain}`).click());
 
   // Only the item that is open has a size. The others are in the document as well, but hidden.
-  yield await measure(page, 'Open the review inbox', { result: { selector: '.review-inbox .items > li:not([hidden])' } }, () => consoleLink(page, 'Review inbox').click());
-  yield await measure(page, 'Return to the lists', { result: LISTS }, () => consoleLink(page, 'Monitoring').click());
+  yield await measureLink(page, ACTIONS.inbox, { result: { selector: '.review-inbox .items > li:not([hidden])' } }, consoleLink(page, 'Review inbox'));
+  yield await measureLink(page, ACTIONS.back, { result: LISTS }, consoleLink(page, 'Monitoring'));
 }
 
 const load = () => os.loadavg().map(value => value.toFixed(1)).join(' ');
 const ms = (value: number | null | undefined) => typeof value === 'number' ? value.toFixed(0) : '-';
 
 export function formatMonitorBenchmark(rows: readonly MonitorBenchmarkSummary[]): string {
-  const heading = ['Action', 'n', 'started p95', 'result p50', 'p95', 'max', `>${MONITOR_BENCHMARK_TARGET_MS}`, 'off screen', 'cold', 'saved p50', 'p95', 'max', 'settled p50', 'p95', 'gap p50', 'p95', 'max'];
-  const lines = rows.map(({ action, samples, acknowledged, result, overTarget, offScreen, cold, saved, settled, gap }) => [action, String(samples), ms(acknowledged?.p95),
+  const heading = ['Action', 'n', 'ready p95', 'started p95', 'result p50', 'p95', 'max', `>${MONITOR_BENCHMARK_TARGET_MS}`, 'off screen', 'cold', 'saved p50', 'p95', 'max', 'settled p50', 'p95', 'gap p50', 'p95', 'max'];
+  const lines = rows.map(({ action, samples, ready, acknowledged, result, overTarget, offScreen, cold, saved, settled, gap }) => [action, String(samples), ms(ready?.p95), ms(acknowledged?.p95),
     ms(result?.p50), ms(result?.p95), ms(result?.max), ms(overTarget), ms(offScreen), ms(cold), ms(saved?.p50), ms(saved?.p95), ms(saved?.max),
     ms(settled?.p50), ms(settled?.p95), ms(gap?.p50), ms(gap?.p95), ms(gap?.max)]);
   const widths = heading.map((_, column) => Math.max(...[heading, ...lines].map(line => line[column]!.length)));
@@ -400,10 +523,12 @@ export function monitorBenchmarkReport(options: MonitorBenchmarkOptions, observe
     ...(status.stopped ? [`The run ended early: ${status.stopped}.`] : []),
     ...(status.missingSamples.length ? [`Counted times missing: ${status.missingSamples.map(({ action, count }) => `${action} ${count} of ${requestedSamples}`).join(', ')}.`] : []),
     `Milliseconds from the input to the rendering step that brings the result into view. Window ${WIDTH} by ${options.height}. ${status.pageErrors} page errors.`,
+    '"Ready" is how long a console link still moved after the request to scroll to it, up to the last change of layout. The wait for the link to appear, the scroll request',
+    'and the fixed time without a change that follows are not in it, and it is in none of the other times.',
     '"Started" only says that the work has begun. "Off screen" counts results that stayed outside the window, timed at first draw.',
     '"Cold" is the first visit, which the other columns leave out. "Saved" is durable completion. "Settled" is when the page stopped changing. "Gap" is the longest pause.',
     formatMonitorBenchmark(summary), ...(missing.length ? [`Not measured, because this build has no such control: ${missing.join(', ')}.`] : []), ''].join('\n');
-  return { contents: { ...settings, ...environment, ...status, node: process.version, targetMs: MONITOR_BENCHMARK_TARGET_MS, summary, missing, samples }, text };
+  return { contents: { method: MONITOR_BENCHMARK_METHOD, ...settings, ...environment, ...status, node: process.version, targetMs: MONITOR_BENCHMARK_TARGET_MS, summary, missing, samples }, text };
 }
 
 /** One action of a visit with its times, or null when this build has no such control. */

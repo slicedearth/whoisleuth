@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { INTELLIGENCE_CAPABILITIES, sectionedLookupFixture } from './lookup-design-fixtures';
+import { INTELLIGENCE_CAPABILITIES, LONG_LOOKUP_SUBJECT, LONG_NAMESERVERS, longLookupFixture, sectionedLookupFixture } from './lookup-design-fixtures';
+import { openFactInPlace, openSectionInPlace, openTopicInPlace } from './reading-geometry';
 import { openConsoleSettings, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openLookupOptions, readBrowserLocalCollection, useTheme } from './helpers';
 import { createWorkspace, switchWorkspace } from './browser-workspace-fixtures';
 import { caseRecord } from './case-test-fixtures';
@@ -168,6 +169,20 @@ test('Lookup evidence navigation and its target remain below the console header'
     }
   }
 });
+
+for (const [width, height] of [[320, 700], [768, 1024], [1440, 720]] as const) {
+  test(`a long key fact, each section and a topic open where they are pressed at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.route('**/api/lookup?*', route => route.fulfill({ json: longLookupFixture() }));
+    await page.goto('/lookup');
+    await page.locator('#query').fill(LONG_LOOKUP_SUBJECT);
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    await openFactInPlace(page, 'registration.nameservers', LONG_NAMESERVERS.join(', '));
+    for (const section of ['relationships-history', 'web-evidence', 'registry']) await openSectionInPlace(page, section);
+    await openTopicInPlace(page, 'Registration topics', 'Published records');
+    await expectNoHorizontalOverflow(page);
+  });
+}
 
 test('Lookup keeps completed evidence identity and a return to the saved Case without recollecting', async ({ page }) => {
   const id = 'lookup-workspace-case';

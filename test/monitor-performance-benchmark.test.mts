@@ -8,7 +8,7 @@ import { describe, test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import vm from 'node:vm';
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { watchlistActiveDomains } from '../packages/workspace/watchlist-history.mts';
 import {
@@ -21,6 +21,8 @@ import {
   main,
   maximumMonitorBenchmarkSamples,
   measure,
+  measureLink,
+  monitorBenchmarkActions,
   monitorBenchmarkReport,
   monitorBenchmarkWatchlists,
   nearestRank,
@@ -35,25 +37,80 @@ import {
 
 const parse = (...args: string[]) => parseMonitorBenchmarkArguments(args);
 const sample = (action: string, result: number, others: Partial<MonitorBenchmarkSample> = {}): MonitorBenchmarkSample =>
-  ({ action, cold: false, acknowledged: null, result, offScreen: false, saved: null, settled: result, longestGap: 0, ...others });
+  ({ action, cold: false, ready: null, acknowledged: null, result, offScreen: false, saved: null, settled: result, longestGap: 0, ...others });
 
 /** A page without a browser. The real measurement runs over places that have only text, and `input` is what a browser sends for a click. */
-function syntheticPage(places: Record<string, string>) {
-  const listeners = new Map<string, (event: { isTrusted: boolean; timeStamp: number }) => void>();
+type SyntheticEvent = Readonly<{ isTrusted: boolean; timeStamp: number; target?: object; composedPath?: () => readonly object[] }>;
+function syntheticPage(places: Record<string, string>, globals: Record<string, unknown> = {}, inDocument: Record<string, unknown> = {}) {
+  const listeners = new Map<string, (event: SyntheticEvent) => void>();
   const find = (selector: string) => places[selector] === undefined ? []
     : [{ textContent: places[selector], getBoundingClientRect: () => ({ width: 10, height: 10, top: 0, bottom: 10 }) }];
   const context = vm.createContext({
     Error, MessageChannel, performance, setTimeout, innerHeight: 100, requestAnimationFrame: (frame: () => void) => setTimeout(frame, 1),
-    addEventListener: (type: string, listener: (event: { isTrusted: boolean; timeStamp: number }) => void) => { listeners.set(type, listener); },
-    document: { querySelectorAll: find, getElementsByTagName: () => [] },
+    addEventListener: (type: string, listener: (event: SyntheticEvent) => void) => { listeners.set(type, listener); },
+    document: { querySelectorAll: find, getElementsByTagName: () => [], ...inDocument }, ...globals,
   });
-  const inPage = (work: unknown) => vm.runInContext(`(${String(work)})`, context) as (value: unknown) => unknown;
+  const inPage = (work: unknown) => vm.runInContext(`(${String(work)})`, context) as (...values: unknown[]) => unknown;
   inPage(installMeasurement)(undefined);
   const page = {
     evaluate: async (work: unknown, value: unknown) => inPage(work)(value),
     locator: (selector: string) => ({ evaluate: async (work: unknown) => inPage(work)(find(selector)[0]) }),
   } as unknown as Pick<Page, 'evaluate' | 'locator'>;
-  return { page, places, input: (isTrusted = true) => { listeners.get('click')!({ isTrusted, timeStamp: performance.now() }); } };
+  return { page, places, inPage, listeners, input: (isTrusted = true) => { listeners.get('click')!({ isTrusted, timeStamp: performance.now() }); } };
+}
+
+/**
+ * A page with its own clock: a frame takes 16 ms, and no test waits for real time. An evaluation arrives `lag` turns after it was sent, and
+ * an input at once, because a browser does not keep the two in order. An input that nothing listens for is lost, as in a real page.
+ */
+function steppedPage(inDocument: Record<string, unknown> = {}, lag = 0) {
+  let frame = 0, closed = false;
+  const now = () => frame * 16, next = (work: () => void) => { if (!closed) setImmediate(work); };
+  const { page, places, inPage, listeners } = syntheticPage({}, {
+    performance: { now }, scrollX: 0, scrollY: 0, setTimeout: next, requestAnimationFrame: (draw: () => void) => next(() => { frame++; draw(); }),
+  }, inDocument);
+  return {
+    places, inPage, frame: () => frame, close: () => { closed = true; },
+    evaluate: async (work: unknown, value?: unknown): Promise<unknown> => {
+      await turns(lag);
+      return page.evaluate(work as () => unknown, value as never);
+    },
+    send: (type: string, target: object, path: readonly object[] = [target]) => { listeners.get(type)?.({ isTrusted: true, timeStamp: now(), target, composedPath: () => path }); },
+  };
+}
+const turns = async (count: number) => { for (let turn = 0; turn < count; turn++) await new Promise(resolve => setImmediate(resolve)); };
+
+/**
+ * A console link between two others. `top` is where the link is in each frame. `lands` is what the press and the click of the one real input
+ * arrive at, which a page that moves can change.
+ */
+function consolePage({ top = () => 400, covered = false, lands, lag = 0 }: {
+  top?: (frame: number) => number; covered?: boolean; lands?: Readonly<{ press: 'link' | 'group'; click: 'link' | 'group' }>; lag?: number;
+} = {}) {
+  const clicks: Readonly<{ x: number; y: number; frame: number }>[] = [];
+  const group = { tagName: 'DIV' }, label = { tagName: 'STRONG' };
+  const link = {
+    tagName: 'A', isConnected: true, contains: (node: unknown) => node === link || node === label,
+    getBoundingClientRect: () => ({ left: 20, top: top(stepped.frame()), width: 200, height: 40 }),
+  };
+  const at = (y: number) => !covered && y > top(stepped.frame()) && y < top(stepped.frame()) + 40 ? label : group;
+  const stepped: ReturnType<typeof steppedPage> = steppedPage({ elementFromPoint: (_x: number, y: number) => at(y), documentElement: { scrollHeight: 4_000 } }, lag);
+  const { places, inPage, evaluate } = stepped;
+  const handle = { scrollIntoViewIfNeeded: async () => undefined, evaluate: async (work: unknown, value: unknown) => inPage(work)(link, value) };
+  const send = (type: string, target: object) => stepped.send(type, target, target === label ? [label, link, group] : [target]);
+  const chosen = (y: number, part?: 'link' | 'group') => part ? part === 'link' ? label : group : at(y);
+  return {
+    link, clicks, places, measured: () => measureLink({
+      evaluate: (work: unknown, value: unknown) => evaluate(work, Array.isArray(value) ? value.map(item => item === handle ? link : item) : value),
+      mouse: { click: async (x: number, y: number) => {
+        clicks.push({ x, y, frame: stepped.frame() });
+        send('pointerdown', chosen(y, lands?.press));
+        send('click', chosen(y, lands?.click));
+        // The page shows the result either way. A click that went wrong must not be taken for the cause of it.
+        setImmediate(() => { places[ROW] = 'd0.example'; });
+      } },
+    } as unknown as Pick<Page, 'evaluate' | 'mouse'>, 'Open the review inbox', { result: { selector: ROW } }, { elementHandle: async () => handle } as unknown as Pick<Locator, 'elementHandle'>),
+  };
 }
 const never = () => new Promise<void>(() => undefined);
 function deferred<T>() {
@@ -135,16 +192,18 @@ describe('Monitor benchmark', () => {
     const warm = [80, 120, 90, 100].map(result => sample('Review', result, { acknowledged: 10, saved: result + 50, settled: result + 60, longestGap: 30 }));
     const [review, open] = summarizeMonitorBenchmark([sample('Review', 900, { cold: true, acknowledged: 700, saved: 950, longestGap: 800 }), sample('Open', 40, { cold: true, offScreen: true }), ...warm]);
     assert.deepEqual(review, {
-      action: 'Review', samples: 4, acknowledged: { p50: 10, p95: 10, max: 10 }, result: { p50: 90, p95: 120, max: 120 }, overTarget: 1, offScreen: 0,
+      action: 'Review', samples: 4, ready: null, acknowledged: { p50: 10, p95: 10, max: 10 }, result: { p50: 90, p95: 120, max: 120 }, overTarget: 1, offScreen: 0,
       saved: { p50: 140, p95: 170, max: 170 }, settled: { p50: 150, p95: 180, max: 180 }, gap: { p50: 30, p95: 30, max: 30 }, cold: 900,
     });
+    const [inbox] = summarizeMonitorBenchmark([sample('Inbox', 50, { cold: true, ready: 900 }), sample('Inbox', 60, { ready: 0 }), sample('Inbox', 60, { ready: 48 })]);
+    assert.deepEqual(inbox!.ready, { p50: 0, p95: 48, max: 48 });
     // One cold time says nothing about a warm one, so only its own column has a value.
-    assert.deepEqual(open, { action: 'Open', samples: 0, acknowledged: null, result: null, overTarget: null, offScreen: null, saved: null, settled: null, gap: null, cold: 40 });
+    assert.deepEqual(open, { action: 'Open', samples: 0, ready: null, acknowledged: null, result: null, overTarget: null, offScreen: null, saved: null, settled: null, gap: null, cold: 40 });
     const lines = formatMonitorBenchmark([review!, open!]).split('\n');
     assert.equal(lines.length, 3);
     assert.equal(new Set(lines.map(line => line.length)).size, 1);
-    assert.deepEqual(lines[1]!.trim().split(/\s{2,}/u), ['Review', '4', '10', '90', '120', '120', '1', '0', '900', '140', '170', '170', '150', '180', '30', '30', '30']);
-    assert.deepEqual(lines[2]!.trim().split(/\s{2,}/u), ['Open', '0', '-', '-', '-', '-', '-', '-', '40', ...Array(8).fill('-')]);
+    assert.deepEqual(lines[1]!.trim().split(/\s{2,}/u), ['Review', '4', '-', '10', '90', '120', '120', '1', '0', '900', '140', '170', '170', '150', '180', '30', '30', '30']);
+    assert.deepEqual(lines[2]!.trim().split(/\s{2,}/u), ['Open', '0', '-', '-', '-', '-', '-', '-', '-', '40', ...Array(8).fill('-')]);
   });
 
   test('says in the report and its text when a run did not measure everything that was asked for', () => {
@@ -199,7 +258,89 @@ describe('Monitor benchmark', () => {
     });
     assert.equal(action, 'Next page');
     assert.ok(measured.result >= 15, 'the row that was there at the input is not its result');
-    assert.deepEqual([measured.offScreen, measured.acknowledged, measured.saved], [false, null, null]);
+    assert.deepEqual([measured.offScreen, measured.acknowledged, measured.saved, measured.ready], [false, null, null, null]);
+  });
+
+  test('presses a console link once, at the place where it came to rest, and keeps the time for that apart', async () => {
+    const still = consolePage(), moving = consolePage({ top: frame => Math.max(400, 520 - 8 * frame) });
+    const [action, measured] = await still.measured();
+    assert.equal(action, 'Open the review inbox');
+    assert.deepEqual([measured.ready, still.clicks.map(({ x, y }) => [x, y])], [0, [[120, 420]]]);
+    const [, late] = await moving.measured();
+    // The link stops in frame 15. The place that it had at first is not a link any more.
+    assert.deepEqual([late.ready, moving.clicks.map(({ x, y }) => [x, y])], [15 * 16, [[120, 420]]]);
+    assert.ok(moving.clicks[0]!.frame > 15, 'nothing is pressed while the page moves');
+    assert.ok(late.result < late.ready!, 'the time to come to rest is not a part of the result');
+  });
+
+  test('ends the run when the press or the click arrives somewhere else, although the result appears', async () => {
+    // The press is on the link, and the page moves before the release. What holds both places gets the click.
+    for (const [lands, message] of [
+      [{ press: 'link', click: 'group' }, /^Open the review inbox: The click reached DIV and not the intended control\.$/u],
+      [{ press: 'group', click: 'group' }, /^Open the review inbox: The press reached DIV and not the intended control\.$/u],
+      [{ press: 'group', click: 'link' }, /The press reached DIV/u],
+    ] as const) {
+      const missed = consolePage({ lands });
+      await assert.rejects(missed.measured(), { message });
+      assert.equal(missed.clicks.length, 1, 'a missed click is not repeated');
+    }
+  });
+
+  test('sends the one input only after the page has answered that it listens', async () => {
+    // Every evaluation arrives long after an input that was sent at the same moment.
+    const link = consolePage({ lag: 40 }), [, opened] = await link.measured();
+    assert.deepEqual([link.clicks.length, opened.offScreen], [1, false]);
+    for (const [typed, events, tagName] of [[false, ['pointerdown', 'click'], 'BUTTON'], [true, ['keydown'], 'INPUT']] as const) {
+      const page = steppedPage({}, 40);
+      let inputs = 0;
+      const [, measured] = await measure(page as unknown as Pick<Page, 'evaluate'>, tagName, { result: { selector: ROW } }, async () => {
+        inputs++;
+        for (const event of events) page.send(event, { tagName });
+        page.places[ROW] = 'd0.example';
+      }, typed);
+      assert.equal(inputs, 1);
+      // The lag of the evaluations is before the input and after the result, and in neither time.
+      assert.ok(measured.result <= 3 * 16, `${measured.result} ms`);
+    }
+    let sent = false;
+    await assert.rejects(measure({ evaluate: async () => { throw new Error('Refused.'); } } as unknown as Pick<Page, 'evaluate'>, 'Open', { result: { selector: ROW } }, async () => { sent = true; }),
+      { message: 'Open: Refused.' });
+    assert.equal(sent, false, 'a page that does not listen gets no input');
+  });
+
+  test('tells an input that never came, one without a click and content that never appeared apart', async t => {
+    const button = { tagName: 'BUTTON' }, shown = 'private row', saved = '.saved';
+    const cases: readonly (readonly [act: (page: ReturnType<typeof steppedPage>) => void, message: string, typed?: boolean])[] = [
+      [() => undefined, 'No click reached the page in time.'],
+      [() => undefined, 'No key press reached the page in time.', true],
+      [page => { page.places[ROW] = shown; }, 'No click reached the page in time.'],
+      [page => page.send('pointerdown', button), 'The press reached BUTTON, but no click followed in time.'],
+      [page => page.send('click', button), 'The click reached BUTTON, but its result and saved content was not shown in time.'],
+      [page => { page.send('click', button); page.places[ROW] = shown; }, 'The click reached BUTTON, but its saved content was not shown in time.'],
+      [page => page.send('keydown', { tagName: 'INPUT' }), 'The key press reached INPUT, but its result and saved content was not shown in time.', true],
+    ];
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const [act, message, typed] of cases) {
+      const page = steppedPage(), missing = () => page.inPage(() => (globalThis as unknown as { monitorBenchmarkMissing: () => string }).monitorBenchmarkMissing())();
+      const waiting = measure(page as unknown as Pick<Page, 'evaluate'>, 'Review', { result: { selector: ROW }, saved: { selector: saved } }, async () => act(page), typed);
+      for (let turn = 0; turn < 500 && missing() !== message; turn++) await turns(1);
+      t.mock.timers.tick(60_000);
+      await assert.rejects(waiting, { message: `Review: ${message}` });
+      page.close();
+    }
+  });
+
+  test('presses nothing when a click could not reach the link', async () => {
+    const removed = consolePage(), cases = [
+      [consolePage({ covered: true }), /: A click on the control would reach DIV\.$/u],
+      [consolePage({ top: frame => 400 + frame % 2 }), /: The control did not stand still\.$/u],
+      [removed, /: The control was removed/u],
+    ] as const;
+    removed.link.isConnected = false;
+    for (const [unreachable, message] of cases) {
+      await assert.rejects(unreachable.measured(), { message });
+      assert.deepEqual(unreachable.clicks, []);
+    }
   });
 
   test('refuses a result that was there before the input, and an input that no one made', async () => {
@@ -217,28 +358,40 @@ describe('Monitor benchmark', () => {
   });
 
   test('ends a measurement at the first failure and follows the other side to its own end', async t => {
-    const closed = deferred<never>(), failing = { evaluate: () => closed.promise } as unknown as Pick<Page, 'evaluate'>;
+    /** A page that listens, and then does this. */
+    const listening = (then: () => Promise<unknown>) => { let calls = 0; return { evaluate: () => calls++ ? then() : Promise.resolve(true) } as unknown as Pick<Page, 'evaluate'>; };
+    const closed = deferred<never>(), failing = listening(() => closed.promise);
     // The page still waits for the input when the action fails. It fails too, once it is closed.
     await assert.rejects(measure(failing, 'Open', { result: { selector: ROW } }, async () => { throw new Error('Timeout exceeded.\n<li>private row</li>'); }),
       { message: 'Open: Timeout exceeded.' });
     closed.reject(new Error('The page was closed.'));
-    const refused = { evaluate: async () => { throw new Error('Refused.'); } } as unknown as Pick<Page, 'evaluate'>, acting = deferred<void>();
+    const refused = listening(async () => { throw new Error('Refused.'); }), acting = deferred<void>();
     await assert.rejects(measure(refused, 'Open', { result: { selector: ROW } }, () => acting.promise), /Open: Refused/u);
     acting.reject(new Error('The page was closed.'));
     // A failure that no one follows fails this test here.
     await delay(5);
 
-    // The input went well, but its result never comes.
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const waiting = measure({ evaluate: never } as unknown as Pick<Page, 'evaluate'>, 'Open', { result: { selector: ROW } }, async () => undefined);
+    // The page never says that it listens.
+    let sent = false;
+    const deaf = measure({ evaluate: never } as unknown as Pick<Page, 'evaluate'>, 'Open', { result: { selector: ROW } }, async () => { sent = true; });
     t.mock.timers.tick(60_000);
-    await assert.rejects(waiting, /^Error: Open: .*in time/u);
+    await assert.rejects(deaf, { message: 'Open: The page did not listen for the input in time, so none was sent.' });
+    assert.equal(sent, false);
+    // It listens, but then it answers nothing more, not even what is missing.
+    const silent = measure(listening(never), 'Open', { result: { selector: ROW } }, async () => { sent = true; });
+    await turns(5);
+    assert.equal(sent, true);
+    t.mock.timers.tick(60_000);
+    await turns(5);
+    t.mock.timers.tick(10_000);
+    await assert.rejects(silent, { message: 'Open: The page did not answer in time.' });
   });
 
   describe('a whole run', () => {
     const options = parse('--browser', 'chromium', '--size', 'small', '--samples', '1');
     type Visits = Awaited<ReturnType<Parameters<typeof recordMonitorBenchmark>[3]>>;
-    const measured = { acknowledged: null, result: 40, offScreen: false, saved: null, settled: 40, longestGap: 0 };
+    const measured = { ready: null, acknowledged: null, result: 40, offScreen: false, saved: null, settled: 40, longestGap: 0 };
     const good: Visits = async function* () { yield ['Open', measured]; yield ['Review', measured]; };
 
     /** Run it with a real report file, and return everything that a reader could see. */
@@ -319,6 +472,15 @@ describe('Monitor benchmark', () => {
       assert.deepEqual([status, saved.complete, saved.completedVisits, saved.stopped, saved.samples.length, server], [2, false, 0, 'Cancelled', 1, 'closed']);
       assert.match(text, /incomplete: 0 of 2 visits/iu);
     });
+  });
+
+  test('names every action of a visit once, for each kind of list and storage', () => {
+    for (const size of ['small', 'large'] as const) for (const storage of ['encrypted', 'plain'] as const) {
+      const actions = monitorBenchmarkActions({ size, storage });
+      assert.equal(new Set(actions).size, actions.length);
+      assert.equal(actions.length, size === 'large' ? 10 : 9);
+      assert.equal(actions.includes('Reopen the encrypted workspace'), storage === 'encrypted');
+    }
   });
 
   test('describes lists in which every domain changes at every check', () => {
