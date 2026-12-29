@@ -13,6 +13,7 @@ import { captureReviewFixture } from '../test/capture-review-fixture.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { expectedIconPixels } from '../test/favicon-image-fixtures.mts';
 import { productionChunkPath } from './production-build';
+import { expectCloseToRespectFocus } from './dialog-focus';
 import { decryptInvestigationPackage, encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { BROWSER_WORKER_OPERATION_TIMEOUT_MS } from '../frontend/src/lib/browser-worker-operation.ts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
@@ -243,6 +244,9 @@ test('packaged Lookup review is temporary, source-qualified and independent of s
   }
   await dialog.getByRole('button', { name: 'Return to package', exact: true }).click();
   await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expectCloseToRespectFocus(dialog, dialog.getByRole('button', { name: 'Return to package', exact: true }), trigger,
+    panel.getByRole('button', { name: 'Close package review', exact: true }));
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   await panel.getByRole('button', { name: 'Close package review', exact: true }).click();
   await expect(trigger).toHaveCount(0); await expect(dialog).toHaveCount(0);

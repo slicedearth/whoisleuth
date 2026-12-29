@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { recoverDialogFocus } from '#lib/dialog-focus.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import { prepareCaseReportPreview, caseReportPreviewIsCurrent, type CaseReportPreview as ReportPreview } from '../../../../packages/cases/case-report-preview.mts';
@@ -28,7 +29,7 @@
   async function closePreview() {
     preview = null;
     await tick();
-    if (previewTrigger?.isConnected) previewTrigger.focus({ preventScroll: true });
+    recoverDialogFocus(previewTrigger);
   }
 
   function exportReport(format: 'json' | 'md') {

@@ -14,6 +14,7 @@ import { createCase, updateCase } from '../packages/cases/case-record-operations
 import type { CaseRecord } from '../packages/cases/case-model.mts';
 import { currentBrowserLocalDocument, migrateLegacyBrowserData, readBrowserLocalCollection, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { openCaseSection } from './console-navigation';
+import { expectCloseToRespectFocus } from './dialog-focus';
 import { FILE_BYTES, FILE_NAME, selectOriginal, storedFiles } from './case-attachment-fixtures';
 import { openDashboardSecondaryWorkspaces } from './helpers';
 import { decryptInvestigationPackage, encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
@@ -695,6 +696,9 @@ test('the temporary Case review finds, isolates and opens original references wi
   }
   await temporary.getByRole('button', { name: 'Return to package', exact: true }).click();
   await expect(openTemporary).toBeFocused();
+  await openTemporary.click();
+  await expectCloseToRespectFocus(temporary, temporary.getByRole('button', { name: 'Return to package', exact: true }), openTemporary,
+    completeness.getByRole('button', { name: 'Download Case JSON', exact: true }));
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   expect(lookupRequests).toBe(0);
 });

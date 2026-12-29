@@ -2,6 +2,7 @@
   import { onMount, tick, type Snippet } from 'svelte';
   import { goto } from '$app/navigation';
   import DocumentationSearchContent from './DocumentationSearchContent.svelte';
+  import { recoverDialogFocus } from '#lib/dialog-focus.ts';
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import DocumentationSearch from '#lib/components/DocumentationSearch.svelte';
   import { revealDocumentationTarget } from '#lib/documentation-anchors.ts';
@@ -52,15 +53,15 @@
   }
 
   async function navigatorClosed() {
-    if (navigator.open) return;
+    // A pending close event can arrive after the page has been left.
+    if (!navigator || navigator.open) return;
     navigatorOpen = false;
     const trigger = dismissedTrigger;
     dismissedTrigger = null;
+    // Link activation leaves focus on the destination.
     if (!trigger) return;
-    // Restore focus after native close and removal of the dialog contents.
-    // Link activation instead leaves focus on the destination.
     await tick();
-    if (!navigatorOpen && trigger.isConnected) trigger.focus({ preventScroll: true });
+    if (!navigatorOpen) recoverDialogFocus(trigger, navigator);
   }
 
   function followLink(event: MouseEvent, href: string) {

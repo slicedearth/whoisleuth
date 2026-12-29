@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import { openCaseSection } from './console-navigation';
+import { expectCloseToRespectFocus } from './dialog-focus';
 import { boundingBox, expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
@@ -576,6 +577,9 @@ test.describe('case report export', () => {
     expect(Buffer.concat(await (await download.createReadStream()).toArray()).toString('utf8')).toBe(currentBytes);
     await preview.getByRole('button', { name: 'Close report preview', exact: true }).click();
     await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expectCloseToRespectFocus(preview, preview.getByRole('button', { name: 'Close report preview', exact: true }), trigger,
+      page.locator('.export-controls').getByRole('checkbox').first());
     const savedAfter = await readBrowserLocalCollection(page, 'cases');
     expect(savedAfter.records).toEqual(savedBefore.records); expect(savedAfter.manifest.revision).toBe(savedBefore.manifest.revision);
     expect(requests).toEqual([]);

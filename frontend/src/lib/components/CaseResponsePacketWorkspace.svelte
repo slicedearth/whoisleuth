@@ -1,5 +1,6 @@
 <script lang="ts">
   import CaseRouteGuidance from './CaseRouteGuidance.svelte';
+  import { recoverDialogFocus } from '#lib/dialog-focus.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { assertCasePacketCurrent } from '#lib/case-review-package.ts';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
@@ -474,7 +475,7 @@
     printPreview = null;
     const generation = operationGeneration, caseId = record.id;
     await tick();
-    if (generation === operationGeneration && record.id === caseId && !printPreview && packetIsOpen() && packetWizardStep === 3 && printTrigger?.isConnected) printTrigger.focus();
+    if (generation === operationGeneration && record.id === caseId && !printPreview && packetIsOpen() && packetWizardStep === 3) recoverDialogFocus(printTrigger);
   }
 
   function printablePacketHandlers(prepared: PreparedPacket) {

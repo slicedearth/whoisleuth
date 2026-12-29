@@ -9,6 +9,7 @@ import { PUBLIC_EXAMPLES_INDEX } from '../frontend/src/lib/generated/public-exam
 import { expect, test } from './native-tab-fixtures';
 import { expectNoHorizontalOverflow, openNativeLinkInNewTab, useTheme } from './helpers';
 import { productionChunkPath } from './production-build';
+import { atNativeClose } from './dialog-focus';
 
 function collectInvestigationRequests(page: Page): string[] {
   const requests: string[] = [];
@@ -269,6 +270,79 @@ test('long reference labels remain distinct and the mobile navigator works by ke
       }
     }
   }
+});
+
+async function openDocumentation(page: Page) {
+  const trigger = page.getByRole('button', { name: 'Browse documentation', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Documentation', exact: true });
+  await expect(trigger).toBeEnabled();
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  return { trigger, dialog, close: dialog.getByRole('button', { name: 'Close', exact: true }) };
+}
+
+for (const dismissal of ['click', 'Enter', 'Escape'] as const) test(`focus already on the page outline stays there when Documentation closes by ${dismissal}`, { tag: '@cross-browser-critical' }, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/resources/reporting-and-takedown-guidance');
+  const outline = page.getByRole('navigation', { name: 'Reporting and takedown guidance sections' }).locator('details');
+  const summary = outline.locator('summary');
+  const { trigger, dialog, close } = await openDocumentation(page);
+  await expect(close).toBeFocused();
+  const movedOn = await atNativeClose(dialog, summary, 'focus');
+  if (dismissal === 'click') await close.click();
+  else await page.keyboard.press(dismissal);
+  await movedOn();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(summary).toBeFocused();
+  // The next key belongs to the outline, not to the button that opened Documentation.
+  await page.keyboard.press('Enter');
+  await expect(outline.getByRole('link').first()).toBeVisible();
+  await expect(dialog).toBeHidden();
+});
+
+test('closing Documentation recovers lost focus and respects a reopened menu or a chosen section', { tag: '@cross-browser-critical' }, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/link-inspector');
+  const { trigger, dialog, close } = await openDocumentation(page);
+  const lost = await atNativeClose(dialog, trigger, 'blur');
+  await close.click();
+  await lost();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await openDocumentation(page);
+  const reopened = await atNativeClose(dialog, trigger, 'click');
+  await close.click();
+  await reopened();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(dialog.locator(':focus')).toHaveCount(1);
+
+  const section = dialog.getByRole('navigation', { name: /sections$/u }).getByRole('link').last();
+  const href = await section.getAttribute('href');
+  expect(href).toMatch(/^#[a-z]/u);
+  await section.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(href!)).toBeFocused();
+});
+
+test('going back with Documentation open leaves the previous page ready to use', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/examples');
+  const title = page.getByRole('heading', { level: 1 });
+  const previous = (await title.textContent())!;
+  const { dialog } = await openDocumentation(page);
+  await dialog.getByRole('link', { name: 'Methodology', exact: true }).press('Enter');
+  await expect(page).toHaveURL('/methodology');
+  await expect(title).not.toHaveText(previous);
+  await openDocumentation(page);
+  // The shared page guard also fails this test if the abandoned dialog raises an error.
+  await page.goBack();
+  await expect(page).toHaveURL('/examples');
+  await expect(title).toHaveText(previous);
+  await expect(dialog).toBeHidden();
+  await openDocumentation(page);
 });
 
 test('reference pages expose the first recipe on mobile and constrain wide prose', async ({ page }, testInfo) => {

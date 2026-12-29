@@ -4,6 +4,7 @@
   import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS, MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES, MAX_INVESTIGATION_MANIFEST_TOTAL_BYTES, investigationFileMediaType, investigationImageParentIncluded } from '../../../../packages/investigation/investigation-manifest.mts';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
   import type { BrowserInvestigationPackageReview, SelectedInvestigationFile } from '#lib/investigation-package-worker-model.ts';
+  import { recoverDialogFocus } from '#lib/dialog-focus.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import ArtifactPreview from './ArtifactPreview.svelte';
   import { supportsArtifactPreview } from '#lib/artifact-preview.ts';
@@ -34,8 +35,8 @@
   $effect(() => { caseReview; temporaryCase = false; });
   $effect(() => { review; lookupGeneration++; lookupReview = null; lookupPending = false; });
 
-  async function closeTemporaryCase() { temporaryCase = false; await tick(); temporaryTrigger?.focus(); }
-  async function closeTemporaryLookup() { lookupReview = null; await tick(); lookupTrigger?.focus(); }
+  async function closeTemporaryCase() { temporaryCase = false; await tick(); recoverDialogFocus(temporaryTrigger); }
+  async function closeTemporaryLookup() { lookupReview = null; await tick(); recoverDialogFocus(lookupTrigger); }
   async function openLookup(id: string, trigger: HTMLButtonElement) {
     const current = review;
     if (!current || lookupPending) return;
