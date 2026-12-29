@@ -1,6 +1,6 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_CLI_INDEX = {
-  "version": "2.14.0",
+  "version": "3.0.0",
   "commandCount": 65,
   "groups": [
     "investigate",
