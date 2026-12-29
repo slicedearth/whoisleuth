@@ -25,7 +25,10 @@ test('installed check evidence records actual completed invocations, not declare
     assert.deepEqual(runner.completed(), []);
     assert.equal(await runner.run(['value', '', '0'], 'ordinary output'), 'value');
     const snapshot = runner.completed();
-    await assert.rejects(runner.run(['', '', '1'], 'unexpected exit'));
+    await assert.rejects(
+      runner.run(['private output', 'private diagnostics', '1'], 'sample review'),
+      { message: /^Installed CLI sample review exited with code 1 \(expected 0\) after \d+ ms\.$/u },
+    );
     await assert.rejects(runner.run(['', 'unexpected', '0'], 'unexpected diagnostics'));
     await assert.rejects(runner.run(['', '', '0'], 'missing refusal', 2));
     assert.deepEqual(runner.completed(), ['ordinary output']);
