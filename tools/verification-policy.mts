@@ -40,6 +40,12 @@ export type VerificationRule = Readonly<{
   browserRequired: boolean;
 }>;
 
+/** Code that a user, a server or a command runs, as opposed to its tests and maintainer tools. */
+export function isProductionSource(file: string): boolean {
+  return (file === 'server.mts' || /^(?:bin|cli|lib|packages|frontend\/src|netlify\/functions)\//u.test(file))
+    && /\.(?:[cm]?ts|svelte)$/u.test(file) && !/\.d\.[cm]?ts$/u.test(file);
+}
+
 /**
  * Tests that scan source files from disk, which no import can reveal. Each one is added to the unit checks for the
  * files that it reads. It is not an impact rule, so it cannot change which owner, route or browser check is selected.
@@ -48,6 +54,19 @@ export const SOURCE_CONTRACT_TESTS: readonly Readonly<{ test: string; reads: (ch
   Object.freeze({
     test: 'test/css-custom-properties.test.mts',
     reads: (value: string) => /^frontend\/src\/.+\.(?:css|svelte)$/u.test(value),
+  }),
+  Object.freeze({ test: 'test/raw-evidence-reads.test.mts', reads: isProductionSource }),
+]);
+
+/**
+ * Local suites that no portable or hosted lane runs, by the files that they are built from. A portable test can use one of
+ * those files too. Its selection stays as it is and cannot stand in for the suite, so a plan names the suite separately.
+ */
+export const OPT_IN_LOCAL_CHECKS = Object.freeze([
+  Object.freeze({
+    id: 'visual references',
+    suite: /^e2e\/(?:interface-lab|interface-reading|lookup-design-fixtures|reading-geometry|visual-checks|visual\.config)\.ts$/u,
+    command: 'npx --no-install playwright test --config=e2e/visual.config.ts',
   }),
 ]);
 
