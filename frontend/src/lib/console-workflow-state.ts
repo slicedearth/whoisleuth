@@ -8,6 +8,7 @@ import type { CandidateHandoff } from './candidate-handoff-core.ts';
 import { normalizeOpaqueReferenceId } from '../../../packages/cases/opaque-reference-id.mts';
 import { consoleNavigation, monitorNavigation, monitorViewNavigation, referenceNavigation, publicReferenceSectionNavigation, protectedReturnTarget, type NavigationItem } from './workspaces.ts';
 import { currentBrowserWorkspaceId } from './browser-workspace-context.ts';
+import { clearMonitorChoiceKey } from './monitor-choice-key.ts';
 import { CASE_WORKSPACE_SECTIONS, type CaseWorkspaceSection } from './analysis/case-response-stage.ts';
 import type { InfrastructureEntityType } from './analysis/investigation-infrastructure.ts';
 import type { InfrastructureSourcePin, InvestigationStoreName } from './analysis/investigation-projection.ts';
@@ -381,6 +382,7 @@ export function clearConsoleWorkflowState(): void {
   bulkWorkflowState = null;
   selectedCaseId = null;
   caseNavigationContext = null;
+  clearMonitorChoiceKey();
   clearConsoleReferenceView();
   for (const listener of [...caseSelectionListeners]) {
     try {

@@ -307,7 +307,7 @@ test('a reply in another version asks for a reload, and only a known refusal say
   const outcome = async (pending: Promise<unknown>) => {
     try { await pending; } catch (error) {
       assert.ok(error instanceof ScheduledMonitoringRequestError);
-      return { code: error.code, message: error.message };
+      return { code: error.code, message: error.message, otherVersion: error.otherVersion };
     }
     return assert.fail('Expected no confirmed result');
   };
@@ -322,16 +322,20 @@ test('a reply in another version asks for a reload, and only a known refusal say
   // This release's refusal and the one from hosts before the envelope both come before any write.
   for (const refused of [await replace(host(409, refusal)), await replace(host(400, earlierRefusal))]) {
     assert.equal(refused.code, SCHEDULED_MONITOR_VERSION_MISMATCH);
+    assert.equal(refused.otherVersion, true);
     assert.match(refused.message, /nothing was changed.*reload the page/iu);
   }
   // A successful reply in another version may follow a save, so it is not reported as that refusal.
   for (const version of [SCHEDULED_MONITOR_SCHEMA_VERSION - 1, SCHEDULED_MONITOR_SCHEMA_VERSION + 1]) {
     const state = { ...responseFixture().state, version };
-    for (const unconfirmed of [
-      await replace(host(200, responseFixture({ state, action: 'updated', id: plan.id }))),
-      await outcome(fetchScheduledMonitoring(host(200, responseFixture({ state })))),
-    ]) {
+    const change = await replace(host(200, responseFixture({ state, action: 'updated', id: plan.id })));
+    const read = await outcome(fetchScheduledMonitoring(host(200, responseFixture({ state }))));
+    // Only a change can have an unknown outcome. A read saved nothing either way.
+    assert.match(change.message, /not known whether the change was saved/iu);
+    assert.doesNotMatch(read.message, /saved/iu);
+    for (const unconfirmed of [change, read]) {
       assert.equal(unconfirmed.code, null);
+      assert.equal(unconfirmed.otherVersion, true);
       assert.match(unconfirmed.message, /reload the page/iu);
       assert.doesNotMatch(unconfirmed.message, /nothing was changed/iu);
     }
@@ -340,11 +344,12 @@ test('a reply in another version asks for a reload, and only a known refusal say
   for (const [status, body] of [[503, refusal], [400, refusal], [409, earlierRefusal], [500, earlierRefusal]] as const) {
     const unknown = await replace(host(status, body));
     assert.notEqual(unknown.code, SCHEDULED_MONITOR_VERSION_MISMATCH);
+    assert.equal(unknown.otherVersion, false);
     assert.doesNotMatch(unknown.message, /nothing was changed/iu);
   }
   // Another refusal of the same kind keeps the host's own explanation.
   const invalid = { error: 'The scheduled interval is unsupported.', errorCode: 'SCHEDULED_MONITOR_INVALID_REQUEST' };
-  assert.deepEqual(await replace(host(400, invalid)), { code: invalid.errorCode, message: invalid.error });
+  assert.deepEqual(await replace(host(400, invalid)), { code: invalid.errorCode, message: invalid.error, otherVersion: false });
 
   // Each attempt sent one request with the reviewed content; none was repeated.
   assert.equal(sent.length, 9);

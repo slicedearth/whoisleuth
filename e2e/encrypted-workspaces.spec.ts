@@ -16,6 +16,7 @@ import { mailWatchlistRows, noisyWatchlistRows, saveWatchlistRows } from './watc
 import { holdPageSave, LARGE_SAVE_WORKERS, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
 import { normalizeWatchlistStore, serializeWatchlistExport, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { SCHEDULED_MONITOR_SCHEMA, SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitoring-portability.mts';
 
 const cancelledLockDiagnostics = new WeakMap<Page, { events: unknown[]; omitted: number }>();
 test.afterEach(async ({ page }, testInfo) => {
@@ -292,6 +293,54 @@ test('leaving a large encrypted list while the page encrypts a review keeps the 
     await expect(list).toHaveCount(0);
     expect(await storedList()).toEqual(stored);
   }
+});
+
+test('a hosted monitoring choice is compared after a reload only when its encrypted workspace is unlocked again', async ({ page }) => {
+  let version = SCHEDULED_MONITOR_SCHEMA_VERSION, changes = 0;
+  await page.route('**/api/capabilities', route => route.fulfill({ json: { version: 1, runtime: 'netlify', authoritative: true, controls: null, limitations: [],
+    features: [{ id: 'scheduled_monitoring', status: 'supported', execution: 'worker', scanModes: ['fast'] }] } }));
+  await page.route('**/api/scheduled-monitor', async route => {
+    if (route.request().method() === 'POST') changes += 1;
+    await route.fulfill({ json: { state: { schema: SCHEDULED_MONITOR_SCHEMA, version, watchlists: [] }, capacity: { version: 1, triggerIntervalMinutes: 5, lookupLimitPerInvocation: 2,
+      theoreticalLookupsPerWeek: 4032, admittedLookupsPerWeek: 3024, projectedLookupsPerWeek: 0, remainingLookupsPerWeek: 3024, utilizationPercent: 0, reservePercent: 25 } } });
+  });
+  await page.goto('/dashboard');
+  const row = await createEncrypted(page, 'Monitored list'); await unlock(page, row.name);
+  await openConsoleView(page, 'watchlists');
+  const lists = saveWatchlistRows({}, 'Quiet list', mailWatchlistRows('quiet', 2, 0), 0);
+  await page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'quiet.json', mimeType: 'application/json', buffer: Buffer.from(serializeWatchlistExport(lists)) });
+  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 new' })).toBeVisible();
+  const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+  await expect(hosted.getByText('No watchlists are scheduled.')).toBeVisible();
+  await hosted.getByLabel('Saved watchlist').selectOption('Quiet list');
+  await hosted.getByLabel('Interval').selectOption('168');
+  version += 1;
+  await hosted.getByRole('button', { name: 'Schedule watchlist', exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), hosted.getByRole('button', { name: 'Download comparison note', exact: true }).click()]);
+  const note = await download.path();
+  // Only the sealed key is in tab storage, so the note cannot be tested against a guess while the workspace is locked.
+  const { session } = await storedBytes(page, namedDatabase(row.id));
+  const kept = JSON.parse(session['whoisleuth:monitor-choice-key:v1'] ?? 'null');
+  expect(Object.keys(kept).sort()).toEqual(['expiresAt', 'lookupKey', 'payload', 'workspace']);
+
+  version -= 1;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: `Unlock ${row.name}`, exact: true })).toBeVisible();
+  await expect(page.getByText('Compare a choice from before a reload', { exact: true })).toHaveCount(0);
+  await unlock(page, row.name);
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+  await expect(hosted.getByLabel('Comparison note')).toBeEnabled();
+  await hosted.getByLabel('Comparison note').setInputFiles(note);
+  const comparison = hosted.getByRole('region', { name: 'Your earlier choice and the current lists', exact: true });
+  await expect(comparison).toContainText('This choice was sent without a confirmed result. These lists do not show it, but it may still have been saved.');
+  await expect(comparison).toContainText('“Quiet list” has the same domains, save time and latest check time.');
+  await expect(comparison).toContainText('No copy with this name is listed now.');
+  await comparison.getByRole('button', { name: 'Fill in the form', exact: true }).click();
+  await expect(hosted.getByLabel('Saved watchlist')).toHaveValue('Quiet list');
+  await expect(hosted.getByLabel('Interval')).toHaveValue('168');
+  await expect(hosted.getByRole('button', { name: 'Schedule watchlist', exact: true })).toBeFocused();
+  expect(changes).toBe(1);
 });
 
 test('retained original bytes use encrypted keys and locking cancels an in-flight original export', async ({ page }) => {

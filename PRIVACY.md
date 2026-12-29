@@ -1,6 +1,6 @@
 # Privacy notice
 
-Last updated: 28 December 2026.
+Last updated: 29 December 2026.
 
 This notice describes the public WHOISleuth deployment. A self-hosted operator
 must adapt it when hosting, authentication, enabled providers, retention or
@@ -797,6 +797,20 @@ scheduled watchlist rewrites the encrypted logical state; it does not delete the
 Blob object or SQLite file. Disabling collection also leaves storage in place.
 Physical object deletion, removal of the SQLite file and backup removal are
 separate deployment-operator actions, as documented in the operations guide.
+
+If this page and hosted monitoring are different versions, Monitor can prepare a
+comparison note when you ask for one. The downloaded file holds the chosen
+action, the interval, times, whether its result was unknown, and keyed digests
+of the lists. It has no watchlist name, domain, ID or evidence, and it is not
+uploaded or sent. To match the file after a reload, tab storage keeps one random
+value and the local workspace identifier for one hour. An encrypted workspace
+seals that random value. Another note, discarding it, saving the compared choice
+or signing out removes it sooner. An expired value is refused, but can stay in
+tab storage until Scheduled checks is opened again or the browser clears that
+tab's storage. A duplicated tab can start with its own copy, which has the same
+expiry. In an unencrypted workspace, someone with both the file and that tab's
+storage could test guesses about the names and domains. The file stays where you
+saved it until you delete it.
 
 Each scheduled run uses the Fast compact collection contract: registration-led
 RDAP and the bounded authoritative DNS fallback where required. It omits WHOIS,

@@ -521,6 +521,19 @@ const SHARED_PRIVACY_FACTS: readonly PrivacyFact[] = Object.freeze([
     ],
   },
   {
+    id: 'monitoring-comparison-note',
+    clauses: [
+      /comparison note when you ask for one/iu,
+      /no watchlist name, domain, ID or evidence, and it is not uploaded or sent/iu,
+      /tab storage keeps one random value and the local workspace identifier for one hour/iu,
+      /encrypted workspace seals that random value/iu,
+      /signing out removes it sooner/iu,
+      /expired value is refused, but can stay in tab storage/iu,
+      /duplicated tab can start with its own copy/iu,
+      /could test guesses about the names and domains/iu,
+    ],
+  },
+  {
     id: 'monitoring-key-custody',
     clauses: [/worker runtime receives the encryption key through its deployment environment/iu],
   },

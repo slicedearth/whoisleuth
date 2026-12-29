@@ -4,7 +4,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { convertWorkspace, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, holdBrowserLocalReads, readBrowserLocalCollection, requiredValue, migrateLegacyBrowserData, useTheme } from './helpers';
 import { savedWatchlist, manageWatchlists, deleteWatchlist } from './console-navigation';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
 import { SCHEDULED_MONITOR_VERSION_MISMATCH, SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, unwrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
@@ -244,7 +244,7 @@ async function installManagementMock(
     commands, watchlists: () => structuredClone(watchlists), reads: () => readCount,
     setWatchlists: (next: HostedItem[]) => { watchlists = structuredClone(next); },
     failNextReads: (count: number) => { malformedReads = count; },
-    moveToOtherVersion: (behaviour: 'refuses' | 'saves') => { otherVersion = behaviour; }, refusals: () => refusals,
+    moveToOtherVersion: (behaviour: 'refuses' | 'saves' | null) => { otherVersion = behaviour; }, refusals: () => refusals,
   };
 }
 
@@ -389,6 +389,221 @@ test.describe('a hosted copy that changed after it was shown', () => {
     expect(mock.commands).toEqual([]);
     expect(mock.watchlists()).toEqual(kept);
     expect(mock.reads()).toBe(reads);
+  });
+});
+
+test.describe('a choice that a version mismatch interrupts', () => {
+  // The mocked host refuses changes from another version, and a stale review, with a handled 409.
+  test.use({ allowExpectedScheduledMonitor409Noise: true });
+
+  const KEPT_KEY = 'whoisleuth:monitor-choice-key:v1';
+  const offerIn = (hosted: Locator) => hosted.getByRole('region', { name: 'Keep your choice for after the reload', exact: true });
+  const comparisonIn = (hosted: Locator) => hosted.getByRole('region', { name: 'Your earlier choice and the current lists', exact: true });
+
+  async function openScheduledChecks(page: Page) {
+    await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+    const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
+    await expect(hosted.getByLabel('Saved watchlist')).toBeEnabled();
+    return hosted;
+  }
+
+  async function chooseWatchlist(hosted: Locator, interval: string) {
+    await hosted.getByLabel('Saved watchlist').selectOption('Priority domains');
+    await hosted.getByLabel('Interval').selectOption(interval);
+  }
+
+  async function downloadNote(page: Page, hosted: Locator) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), offerIn(hosted).getByRole('button', { name: 'Download comparison note', exact: true }).click(),
+    ]);
+    await expect(offerIn(hosted).getByRole('status')).toContainText('Reload the page');
+    expect(download.suggestedFilename()).toMatch(/^whoisleuth-comparison-note-\d{4}-\d{2}-\d{2}\.json$/u);
+    const path = await download.path(), kept = await page.evaluate(name => JSON.parse(sessionStorage.getItem(name) ?? 'null'), KEPT_KEY);
+    // The file names no list, domain or hosted copy and keeps nothing that could be sent. The tab keeps only the random value.
+    expect(await readFile(path, 'utf8')).not.toMatch(/Priority domains|\.invalid|hosted-watchlist|watchlist-content|expectedContent/u);
+    expect(Object.keys(kept).sort()).toEqual(['expiresAt', 'key', 'workspace']);
+    return path;
+  }
+
+  /** At 320px the text needs the panel's whole inner width, and each button stays inside the panel and apart from the others. */
+  async function expectPanelLayout(panel: Locator, buttonCount: number) {
+    const layout = await panel.evaluate(element => {
+      const style = getComputedStyle(element), box = element.getBoundingClientRect();
+      const inner = { left: box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) };
+      const boxes = (selector: string) => [...element.querySelectorAll(selector)].map(part => part.getBoundingClientRect()).filter(part => part.width > 0 && part.height > 0);
+      const text = boxes(':scope > h3, :scope > p, section > h3, section > p, section > dl'), buttons = boxes('button');
+      return {
+        textCount: text.length, buttonCount: buttons.length, innerWidth: inner.right - inner.left, narrowestText: Math.min(...text.map(part => part.width)),
+        overflow: Math.max(...[...text, ...buttons].map(part => Math.max(inner.left - part.left, part.right - inner.right))),
+        closestButtons: Math.min(...buttons.flatMap((one, index) => buttons.slice(index + 1).map(other => Math.max(
+          one.top - other.bottom, other.top - one.bottom, one.left - other.right, other.left - one.right)))),
+      };
+    });
+    expect(layout.textCount).toBeGreaterThanOrEqual(3);
+    expect(layout.buttonCount).toBe(buttonCount);
+    expect(layout.innerWidth).toBeGreaterThan(200);
+    expect(layout.narrowestText).toBeGreaterThanOrEqual(layout.innerWidth - 1);
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+    if (buttonCount > 1) expect(layout.closestButtons).toBeGreaterThanOrEqual(8);
+  }
+
+  async function expectReadable(page: Page, panel: Locator, buttonCount: number, name: string) {
+    for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await useTheme(page, theme);
+      await expectNoHorizontalOverflow(page);
+      if (width === 320) await expectPanelLayout(panel, buttonCount);
+      if (captureVisualEvidenceEnabled()) await panel.screenshot({ path: test.info().outputPath(`${name}-${theme}-${width}.png`) });
+    }
+  }
+
+  test('is compared with the current lists after a reload, and is saved only by a new review', async ({ page }) => {
+    await seedLocalWatchlist(page, localEntry('alpha.invalid', 'gamma.invalid'));
+    await mockCapability(page, 'supported');
+    const original = hostedWatchlist(localEntry('alpha.invalid', 'beta.invalid'));
+    const mock = await installManagementMock(page, [original]);
+    await page.goto('/monitor?view=watchlists');
+    let hosted = await openScheduledChecks(page);
+    const replace = () => hosted.locator('.schedule-form').getByRole('button', { name: 'Replace hosted snapshot', exact: true });
+    const review = () => hosted.getByRole('region', { name: 'Review hosted replacement: Priority domains', exact: true });
+    const confirm = () => review().getByRole('button', { name: 'Replace hosted snapshot', exact: true });
+    await expect(hosted.getByRole('article')).toBeVisible();
+    await chooseWatchlist(hosted, '168');
+    await replace().click();
+    await expect(offerIn(hosted)).toHaveCount(0);
+
+    mock.moveToOtherVersion('refuses');
+    await confirm().click();
+    await expect(offerIn(hosted)).toContainText('replace the hosted copy of “Priority domains”, Weekly. This page did not send it, or the host refused it.');
+    await expectReadable(page, offerIn(hosted), 1, 'choice-offer');
+    const note = await downloadNote(page, hosted);
+
+    // The hosted copy changes before the reload, which reads the lists once and sends nothing.
+    const changed = { ...original, revision: 2, intervalHours: 12, domainCount: 3, entry: localEntry('alpha.invalid', 'beta.invalid', 'delta.invalid') };
+    mock.setWatchlists([changed]);
+    mock.moveToOtherVersion(null);
+    const reads = mock.reads();
+    await page.reload();
+    hosted = await openScheduledChecks(page);
+    await expect(hosted.getByRole('article')).toContainText('3 domains');
+    await expect(hosted.getByLabel('Saved watchlist')).toHaveValue('');
+    await expect(comparisonIn(hosted)).toHaveCount(0);
+    await hosted.getByLabel('Comparison note').setInputFiles(note);
+    const comparison = comparisonIn(hosted);
+    await expect(comparison).toContainText('That page did not send this choice, or the host refused it.');
+    await expect(comparison).toContainText('“Priority domains” has the same domains, save time and latest check time.');
+    await expect(comparison).toContainText('It has different domains now.');
+    await expect(comparison).toContainText('You chose Weekly instead of Daily. The hosted copy now uses Every 12 hours.');
+    // Remove file, Review with the current lists, and Discard.
+    await expectReadable(page, hosted.locator('details').filter({ has: page.getByRole('region', { name: 'Your earlier choice and the current lists', exact: true }) }), 3, 'choice-comparison');
+    expect(mock.commands).toEqual([]);
+    expect(mock.reads()).toBe(reads + 1);
+
+    // The note opens the ordinary review of the current lists. A later change still refuses that review.
+    await comparison.getByRole('button', { name: 'Review with the current lists', exact: true }).click();
+    await expect(review().getByRole('heading', { level: 3 })).toBeFocused();
+    await expect(review()).toContainText('1 added · 2 removed · 1 retained.');
+    await expect(review()).toContainText('Every 12 hours → Weekly');
+    expect(mock.commands).toEqual([]);
+    mock.setWatchlists([{ ...changed, revision: 3 }]);
+    await confirm().click();
+    await expect(review().getByRole('alert').filter({ hasText: 'No replacement was saved' })).toBeVisible();
+    await expect(confirm()).toHaveCount(0);
+    expect(mock.watchlists()[0]?.revision).toBe(3);
+
+    // The refusal loaded the current copy. Reviewing again keeps the chosen interval, and nothing else from the refused review.
+    await review().getByRole('button', { name: 'Review again', exact: true }).click();
+    await expect(review().getByRole('alert')).toHaveCount(0);
+    await expect(review()).toContainText('Every 12 hours → Weekly');
+    expect(mock.commands).toHaveLength(1);
+    await confirm().click();
+    await expect(hosted.getByRole('status').filter({ hasText: 'Updated the hosted snapshot for "Priority domains".' })).toBeVisible();
+    expect(mock.commands).toHaveLength(2);
+    expect(mock.commands[1]?.expectedContent).toBe(scheduledWatchlistContentPrecondition({ ...changed, revision: 3 }));
+    expect(mock.watchlists()[0]).toMatchObject({ revision: 4, intervalHours: 168 });
+    expect(mock.watchlists()[0]?.entry.results.map(record => record.domain)).toEqual(['alpha.invalid', 'gamma.invalid']);
+    // The saved choice no longer needs its note, here or after another reload.
+    await expect(comparison).toHaveCount(0);
+    await expect(hosted.getByLabel('Comparison note')).toHaveCount(0);
+    await page.reload();
+    hosted = await openScheduledChecks(page);
+    await expect(hosted.getByText('Compare a choice from before a reload', { exact: true })).toHaveCount(0);
+    expect(mock.commands).toHaveLength(2);
+  });
+
+  test('says when an unconfirmed schedule may already be saved, and forgets a discarded or expired note', async ({ page }) => {
+    await seedLocalWatchlist(page);
+    await mockCapability(page, 'supported');
+    const mock = await installManagementMock(page);
+    await page.goto('/monitor?view=watchlists');
+    let hosted = await openScheduledChecks(page);
+    await expect(hosted.getByText('No watchlists are scheduled.')).toBeVisible();
+    await chooseWatchlist(hosted, '6');
+    mock.moveToOtherVersion('saves');
+    await hosted.getByRole('button', { name: 'Schedule watchlist', exact: true }).click();
+    await expect(hosted.getByRole('alert')).toContainText('it is not known whether the change was saved');
+    await expect(offerIn(hosted)).toContainText('schedule “Priority domains”, Every 6 hours. It was sent without a confirmed result, so it may have been saved.');
+    // An edit after that is a new selection. It is never described as the change that was sent.
+    await hosted.getByLabel('Interval').selectOption('168');
+    await expect(offerIn(hosted)).not.toContainText('It was sent');
+    await expect(offerIn(hosted)).toContainText('Weekly. This is your current selection, not a record of what was sent. An earlier change for this watchlist has no confirmed result and may have been saved.');
+    await hosted.getByLabel('Interval').selectOption('6');
+    await expect(offerIn(hosted)).toContainText('Every 6 hours. It was sent without a confirmed result');
+
+    // A later list without the change does not settle that, and neither does a refusal of the next attempt.
+    const saved = mock.watchlists();
+    mock.setWatchlists([]);
+    mock.moveToOtherVersion(null);
+    await hosted.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(offerIn(hosted)).toHaveCount(0);
+    await expect(hosted.getByRole('alert')).toHaveCount(0);
+    mock.moveToOtherVersion('refuses');
+    await hosted.getByRole('button', { name: 'Schedule watchlist', exact: true }).click();
+    await expect(offerIn(hosted)).toContainText('so it may have been saved');
+    const note = await downloadNote(page, hosted);
+
+    mock.setWatchlists(saved);
+    mock.moveToOtherVersion(null);
+    await page.reload();
+    hosted = await openScheduledChecks(page);
+    const file = hosted.getByLabel('Comparison note');
+    await file.setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from((await readFile(note, 'utf8')).replace('"delivery": "unknown"', '"delivery": "not_accepted"')) });
+    await expect(hosted.getByRole('alert')).toContainText('This comparison note was changed');
+    await expect(comparisonIn(hosted)).toHaveCount(0);
+    await file.setInputFiles(note);
+    await expect(comparisonIn(hosted)).toContainText('A copy with this name is listed now.');
+    await expect(comparisonIn(hosted)).toContainText('The hosted copy now has the domains and interval you chose, so it may already be saved.');
+    await expect(hosted.getByRole('alert')).toHaveCount(0);
+
+    await hosted.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(comparisonIn(hosted)).toHaveCount(0);
+    await expect(file).toHaveCount(0);
+    await expect(hosted.getByText('Compare a choice from before a reload', { exact: true })).toBeFocused();
+    await expect(hosted.getByRole('status').filter({ hasText: 'Discarded.' })).toBeVisible();
+    const kept = () => page.evaluate(name => sessionStorage.getItem(name), KEPT_KEY);
+    expect(await kept()).toBeNull();
+
+    // Pausing is refused too, but a selected list without a new interval is no choice to keep.
+    await hosted.getByLabel('Saved watchlist').selectOption('Priority domains');
+    await expect(hosted.getByLabel('Interval')).toHaveValue('6');
+    mock.moveToOtherVersion('refuses');
+    await hosted.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(hosted.getByRole('alert')).toContainText('nothing was changed');
+    await expect(offerIn(hosted)).toHaveCount(0);
+    await hosted.getByLabel('Interval').selectOption('12');
+    await expect(offerIn(hosted)).toContainText('replace the hosted copy of “Priority domains”, Every 12 hours. This page did not send it, or the host refused it.');
+    await hosted.locator('.schedule-form').getByRole('button', { name: 'Replace hosted snapshot', exact: true }).click();
+    await hosted.getByRole('region', { name: 'Review hosted replacement: Priority domains', exact: true }).getByRole('button', { name: 'Replace hosted snapshot', exact: true }).click();
+    await downloadNote(page, hosted);
+    // A note that is not used in time is refused at the next visit, and its key is removed then.
+    await page.evaluate(name => sessionStorage.setItem(name, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(name)!), expiresAt: Date.now() - 1 })), KEPT_KEY);
+    mock.moveToOtherVersion(null);
+    await page.reload();
+    hosted = await openScheduledChecks(page);
+    await expect(hosted.getByRole('status').filter({ hasText: 'has expired' })).toBeVisible();
+    await expect(file).toHaveCount(0);
+    expect(await kept()).toBeNull();
+    expect(mock.commands).toHaveLength(1);
   });
 });
 
@@ -706,7 +921,7 @@ test('replacing a hosted watchlist previews exact membership, cadence, history a
   const reserveReview = hosted.getByRole('region', { name: 'Review hosted replacement: Reserve domains', exact: true });
   await reserveReplace.press('Enter');
   await expect(reserveReview.getByRole('heading', { level: 3 })).toBeFocused();
-  await expect(reserveReview.getByRole('alert')).toContainText('Nothing was sent for this watchlist. Choose Review again to refresh hosted monitoring');
+  await expect(reserveReview.getByRole('alert')).toContainText('This review was not sent. Choose Review again to refresh hosted monitoring');
   await expect(reserveReview).not.toContainText('Preview the replacement again; nothing was changed.');
   await expect(reserveReview.getByRole('button', { name: 'Replace hosted snapshot', exact: true })).toHaveCount(0);
   await reserveReview.getByRole('button', { name: 'Cancel replacement', exact: true }).press('Enter');
@@ -758,6 +973,57 @@ test('replacing a hosted watchlist previews exact membership, cadence, history a
   expect(mock.commands).toHaveLength(sentCount);
 });
 
+test('a refused replacement keeps the chosen interval for the next review, until the analyst edits it', async ({ page }) => {
+  await seedLocalWatchlist(page, localEntry('alpha.invalid', 'gamma.invalid'), { 'Reserve domains': localEntry('delta.invalid') });
+  await mockCapability(page, 'supported');
+  const original = hostedWatchlist(localEntry('alpha.invalid', 'beta.invalid'));
+  const mock = await installManagementMock(page, [original]);
+  await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+  const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
+  const review = hosted.getByRole('region', { name: 'Review hosted replacement: Priority domains', exact: true });
+  const confirm = review.getByRole('button', { name: 'Replace hosted snapshot', exact: true });
+  const again = review.getByRole('button', { name: 'Review again', exact: true });
+  const interval = review.locator('dl > div').filter({ has: page.getByText('Interval', { exact: true }) }).locator('dd');
+  const list = hosted.getByLabel('Saved watchlist'), choice = hosted.getByLabel('Interval');
+  await list.selectOption('Priority domains');
+  await choice.selectOption('168');
+  await hosted.locator('.schedule-form').getByRole('button', { name: 'Replace hosted snapshot', exact: true }).click();
+  await expect(interval).toHaveText('Daily → Weekly');
+
+  // The hosted copy changes its interval before the save. The next review compares the same request with it.
+  mock.setWatchlists([{ ...original, revision: 2, intervalHours: 12 }]);
+  await confirm.click();
+  await expect(review.getByRole('alert').filter({ hasText: 'No replacement was saved' })).toBeVisible();
+  await again.click();
+  await expect(interval).toHaveText('Every 12 hours → Weekly');
+  await expect(choice).toHaveValue('168');
+
+  // Another list in the form does not change what this review asks for, even after a second refusal.
+  await list.selectOption('Reserve domains');
+  mock.setWatchlists([{ ...original, revision: 3, intervalHours: 12 }]);
+  await confirm.click();
+  await again.click();
+  await expect(interval).toHaveText('Every 12 hours → Weekly');
+  expect(mock.commands).toHaveLength(2);
+
+  // Going back shows the hosted interval in the form. Only a new choice there replaces the one under review.
+  await list.selectOption('Priority domains');
+  await expect(choice).toHaveValue('12');
+  await expect(confirm).toBeEnabled();
+  await choice.selectOption('6');
+  await expect(confirm).toHaveCount(0);
+  await again.click();
+  await expect(interval).toHaveText('Every 12 hours → Every 6 hours');
+  await confirm.click();
+  await expect(review).toHaveCount(0);
+  expect(mock.commands.map(command => command.intervalHours)).toEqual([168, 168, 6]);
+  expect(new Set(mock.commands.map(command => command.expectedContent)).size).toBe(3);
+  expect(mock.commands[2]?.expectedContent).toBe(scheduledWatchlistContentPrecondition({ ...original, revision: 3, intervalHours: 12 }));
+  expect(mock.watchlists()[0]).toMatchObject({ revision: 4, intervalHours: 6 });
+  await expect(choice).toHaveValue('6');
+});
+
 test('a replacement answered in another version stays unconfirmed, while a refused one is known to be unsaved', async ({ page }) => {
   await seedLocalWatchlist(page, localEntry('alpha.invalid', 'gamma.invalid'));
   await mockCapability(page, 'supported');
@@ -795,7 +1061,9 @@ test('a replacement answered in another version stays unconfirmed, while a refus
 
   // Only the reader sends it again, and the same content check stops a second save.
   await confirm.click();
-  await expect(review.getByRole('alert').filter({ hasText: 'No replacement was saved' })).toBeVisible();
+  // That refusal is for the second request. The first one may have been saved, and here it was.
+  await expect(review.getByRole('alert').filter({ hasText: 'An earlier request had no confirmed result and may have been saved.' })).toBeVisible();
+  await expect(hosted.getByText('No replacement was saved')).toHaveCount(0);
   await expect(confirm).toHaveCount(0);
   expect(mock.commands).toHaveLength(2);
   expect(mock.commands[1]?.expectedContent).toBe(mock.commands[0]?.expectedContent);

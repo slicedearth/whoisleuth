@@ -356,10 +356,14 @@ history, the update is refused with `409` and `SCHEDULED_MONITOR_PRECONDITION_FA
 and the browser retires that review at once: it can't be sent again until a
 hosted snapshot received after the refusal has been reviewed afresh. If a save
 isn't confirmed for another reason, the review says so, and sending it again
-repeats the same precondition. Deleting a hosted copy from the browser carries
-the same precondition for the copy that was on screen. If a scheduled run or
-another person changed it first, nothing is deleted and the browser loads the
-current copy, so the next confirmation counts any new unreviewed changes.
+repeats the same precondition. **Review again** plans the replacement afresh from
+the current lists. It keeps an interval that you chose, until you choose another
+one in the form.
+
+Deleting a hosted copy from the browser carries the same precondition for the
+copy that was on screen. If a scheduled run or another person changed it first,
+nothing is deleted and the browser loads the current copy, so the next
+confirmation counts any new unreviewed changes.
 
 A change sent to `POST /api/scheduled-monitor` has exactly two fields:
 
@@ -377,6 +381,56 @@ open during an update must therefore be reloaded before it can change a hosted
 watchlist. Releases before 3.0 accept only a bare command, so they also refuse
 this form without changing anything. See
 [Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
+
+Monitor says whether the change was refused, so it was not saved, or whether its
+outcome is unknown. An unknown outcome stays unknown: a later list without the
+change, or a refusal of another request, does not show that it was not saved.
+Monitor does not send the change again. Reloading clears a schedule or
+replacement that was chosen but not confirmed as saved, so Monitor offers a
+**comparison note** first. Without one, choose the watchlist and interval again
+after the reload.
+
+1. Choose **Download comparison note**, reload the page and return to
+   **Scheduled checks**.
+2. Open the note there. Monitor compares it with the saved watchlist in this
+   browser and the hosted copy that the new page loaded. It compares names,
+   domains, schedules, revisions and times, not the rest of the evidence. It shows
+   what differs, what is missing, and the chosen and current intervals. It also
+   repeats what was known when the note was made: the choice was refused or not
+   sent, it was sent without a confirmed result, or an earlier change for that
+   watchlist was. A selection edited after sending is not described as sent.
+3. Choose **Review with the current lists** for the ordinary replacement review,
+   or **Fill in the form** for a watchlist that is not scheduled. Nothing is sent
+   until you confirm that new review or choose **Schedule watchlist**.
+4. Choose **Discard** if you no longer need the choice.
+
+A note is a comparison, never an approval. It holds the action, the interval,
+its times, what was known about sending it and keyed digests, not watchlist names, domains, IDs, evidence or
+anything that the host would accept as a change. It records only new schedules
+and replacements. Repeat a pause, resume, deletion or review from the current
+lists.
+
+To match a note, the browser keeps one random value in tab storage, sealed with
+the workspace key when the workspace is encrypted. These limits apply:
+
+- The value and its note expire after one hour. Expiry is checked whenever the
+  value or an open note is used. While Scheduled checks is open, an expired value
+  is removed at that time. Otherwise it can stay in tab storage, unusable, until
+  Scheduled checks is next opened there, you sign out or the browser clears that
+  tab's storage.
+- A file that was changed, or whose fields, times or interval are not valid, is
+  refused before anything is compared.
+- Only the latest note works. Another note, **Discard**, saving the compared
+  choice or signing out removes the value sooner. After signing in again, or in
+  another workspace, an earlier note can't be opened.
+- Tab storage is not a security boundary. A duplicated tab can start with its own
+  copy, which **Discard** or signing out in the first tab does not remove at
+  once. That copy keeps the same expiry.
+- WHOISleuth has no accounts, so a note can't tell apart people who share the same
+  signed-in tab.
+- A browser that blocks tab storage, or a page not served over HTTPS or
+  `localhost`, can't make a note. Monitor then asks you to write the choice down.
+- Pages opened from releases before 3.0 don't offer notes.
 
 `expectedContent` is optional for an update: a command that omits it keeps the
 original update behaviour. It is required for every deletion. A `delete` command

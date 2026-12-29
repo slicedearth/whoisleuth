@@ -292,17 +292,21 @@ export function normalizeScheduledMonitoringResponse(value: unknown): ScheduledM
 /** A failed hosted request, keeping only the server's bounded error code. */
 export class ScheduledMonitoringRequestError extends Error {
   readonly code: string | null;
-  constructor(message: string, code: string | null) {
+  /** The host answered in another version, so this page must be reloaded. The code alone shows a refusal. */
+  readonly otherVersion: boolean;
+  constructor(message: string, code: string | null, otherVersion = false) {
     super(message);
     this.name = 'ScheduledMonitoringRequestError';
     this.code = code;
+    this.otherVersion = otherVersion;
   }
 }
 
 export const SCHEDULED_MONITOR_PRECONDITION_FAILED = 'SCHEDULED_MONITOR_PRECONDITION_FAILED';
 export { SCHEDULED_MONITOR_VERSION_MISMATCH };
-/** A successful reply in another state version. A change may have been saved, so this carries no refusal code. */
+/** A successful reply in another state version. After a change it may have been saved, so this carries no refusal code. */
 const STATE_VERSION_MESSAGE = 'This page and hosted monitoring are different versions. Reload the page, then check the current watchlists before you change anything.';
+const UNCONFIRMED_VERSION_MESSAGE = 'This page and hosted monitoring are different versions, so it is not known whether the change was saved. Reload the page, then check the current watchlists before you change anything.';
 
 /** The only replies known to precede any write: this release's refusal, and how earlier hosts refuse the envelope. */
 function refusedForVersion(status: number, code: string | null, message: string | null): boolean {
@@ -315,7 +319,7 @@ function responseError(response: Response, raw: unknown): Error {
   const message = boundedText(body?.error, 300);
   const code = typeof body?.errorCode === 'string' && /^[A-Z_]{1,64}$/u.test(body.errorCode) ? body.errorCode : null;
   if (refusedForVersion(response.status, code, message)) {
-    return new ScheduledMonitoringRequestError(SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, SCHEDULED_MONITOR_VERSION_MISMATCH);
+    return new ScheduledMonitoringRequestError(SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, SCHEDULED_MONITOR_VERSION_MISMATCH, true);
   }
   const failed = `Hosted monitoring request failed (${response.status}).`;
   // With any other status, the refusal code does not show that nothing was saved.
@@ -323,13 +327,13 @@ function responseError(response: Response, raw: unknown): Error {
   return new ScheduledMonitoringRequestError(message || failed, code);
 }
 
-function parseResponse(response: Response, body: unknown): ScheduledMonitoringResponse {
+function parseResponse(response: Response, body: unknown, request: 'read' | 'change'): ScheduledMonitoringResponse {
   if (!response.ok) throw responseError(response, body);
   const normalized = normalizeScheduledMonitoringResponse(body);
   if (normalized) return normalized;
   const state = record(record(body)?.state);
   if (state?.schema === SCHEDULED_MONITOR_SCHEMA && Number.isInteger(state.version) && state.version !== SCHEDULED_MONITOR_SCHEMA_VERSION) {
-    throw new ScheduledMonitoringRequestError(STATE_VERSION_MESSAGE, null);
+    throw new ScheduledMonitoringRequestError(request === 'change' ? UNCONFIRMED_VERSION_MESSAGE : STATE_VERSION_MESSAGE, null, true);
   }
   throw new Error('Hosted monitoring returned an invalid response.');
 }
@@ -345,7 +349,7 @@ export async function fetchScheduledMonitoring(
     maximumBytes: STANDARD_JSON_RESPONSE_BYTES,
     timeoutMs: 20_000,
   });
-  return parseResponse(result.response, result.body);
+  return parseResponse(result.response, result.body, 'read');
 }
 
 export async function mutateScheduledMonitoring(
@@ -368,5 +372,5 @@ export async function mutateScheduledMonitoring(
     maximumBytes: STANDARD_JSON_RESPONSE_BYTES,
     timeoutMs: 20_000,
   });
-  return parseResponse(result.response, result.body);
+  return parseResponse(result.response, result.body, 'change');
 }
