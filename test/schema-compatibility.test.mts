@@ -150,6 +150,7 @@ import {
   MAX_MAIL_TRANSPORT_INPUT_BYTES,
 } from '../lib/smtp-transport-review.mts';
 import { DOCTOR_SCHEMA, DOCTOR_VERSION } from '../cli/doctor.mts';
+import { CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_REPORT_VERSION } from '../packages/contracts/cli-doctor.mts';
 import { CLI_COMMAND_CATALOGUE_SCHEMA, CLI_COMMAND_CATALOGUE_VERSION } from '../cli/command-catalogue.mts';
 import { CLI_LOOKUP_PLAN_SCHEMA, CLI_LOOKUP_PLAN_VERSION } from '../cli/lookup-plan.mts';
 import {
@@ -339,6 +340,7 @@ describe('schema compatibility inventory', () => {
     assert.ok(Buffer.byteLength(JSON.stringify(CAPABILITY_MANIFEST), 'utf8') <= MAX_CAPABILITY_MANIFEST_BYTES);
     for (const [id, schema, version] of [
       ['cli.doctor', DOCTOR_SCHEMA, DOCTOR_VERSION],
+      ['cli.upgrade-report', CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_REPORT_VERSION],
       ['cli.command-catalogue', CLI_COMMAND_CATALOGUE_SCHEMA, CLI_COMMAND_CATALOGUE_VERSION],
       ['cli.workflow-recipe-catalogue', CLI_WORKFLOW_RECIPE_CATALOGUE_SCHEMA, CLI_WORKFLOW_RECIPE_CATALOGUE_VERSION],
       ['cli.lookup-plan', CLI_LOOKUP_PLAN_SCHEMA, CLI_LOOKUP_PLAN_VERSION],

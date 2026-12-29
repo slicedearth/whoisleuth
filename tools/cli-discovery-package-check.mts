@@ -31,6 +31,19 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   if (doctorDocument.schema !== 'whoisleuth.cli.doctor' || doctorDocument.networkRequested !== false) {
     throw new TypeError('Installed offline doctor command returned the wrong contract.');
   }
+  const upgrade = record(JSON.parse(await run(['doctor', '--upgrade-from', '2.14.0', '--json'], 'upgrade report')), 'Installed upgrade report');
+  if (upgrade.schema !== 'whoisleuth.cli.upgrade-report' || upgrade.version !== 1 || upgrade.previousRelease !== '2.14.0'
+    || upgrade.installedRelease !== packageVersion || !Array.isArray(upgrade.changes) || !upgrade.changes.length) {
+    throw new TypeError('Installed upgrade report returned the wrong contract.');
+  }
+  const upgradeText = await run(['doctor', '--upgrade-from', '2.14.0'], 'upgrade report text');
+  if (!upgrade.changes.every(item => upgradeText.includes(boundedString(record(item, 'Installed upgrade change').title, 'Installed upgrade change title', 200)))) {
+    throw new TypeError('Installed upgrade report text left out a change.');
+  }
+  if (await run(['doctor', '--upgrade-from', '2.14.0', '--network'], 'upgrade report refuses diagnostics', 2, /--upgrade-from cannot be combined with --network/u)
+    || await run(['doctor', '--upgrade-from', '2.13.0'], 'upgrade report refuses other releases', 2, /--upgrade-from requires 2\.14\.0/u)) {
+    throw new TypeError('Installed upgrade report wrote output for a refused request.');
+  }
   const commands = await run(['commands', '--json'], 'commands');
   const commandCatalogue = record(JSON.parse(commands), 'Installed command catalogue');
   if (commandCatalogue.schema !== 'whoisleuth.cli.command-catalogue'

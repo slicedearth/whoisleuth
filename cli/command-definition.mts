@@ -12,6 +12,7 @@ import { MAX_DKIM_SIGNATURES } from '../packages/contracts/dkim-verification.mts
 import { bulkQueryLimit, bulkConcurrencyLimit } from '../lib/bulk-limits.mts';
 import { RECON_JSONL_FORMATS } from '../packages/contracts/external-observation-interchange.mts';
 import { REGISTRATION_HISTORY_FIELDS } from '../packages/evidence/registration-history-fields.mts';
+import { CLI_UPGRADE_SOURCE_RELEASES } from '../packages/contracts/cli-doctor.mts';
 
 const LEGACY_WORKSPACE_ARCHIVE_VERSIONS = SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS
   .filter((version) => version !== WORKSPACE_ARCHIVE_VERSION);
@@ -219,6 +220,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--profile': text('Select a named profile from the supplied configuration.', true),
   '--palette': enumeration('Choose the terminal colour palette; redirected output and no-colour settings still take precedence.', ['auto', 'light', 'dark']),
   '--network': flag('Include the optional public DNS, HTTPS and WHOIS (port 43) runtime checks.'),
+  '--upgrade-from': enumeration('List compatibility changes for scripts since this earlier release, without running any checks. Other releases are refused.', CLI_UPGRADE_SOURCE_RELEASES),
   '--json': flag('Write structured JSON to stdout or the selected output file.'),
   '--reported-action': optionDefinition('enum', 'Record an analyst-reported identity action; repeat for separate actions.', { values: IDENTITY_ACTIONS.map(action => action.id), occurrence: 'repeatable' }),
   '--trusted-auth-header': optionDefinition('text', 'Select a recognised receiver header by part:header-index. This records analyst trust, not independent authentication; repeat for separate headers.', { occurrence: 'repeatable' }),

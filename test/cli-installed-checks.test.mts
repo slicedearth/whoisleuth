@@ -66,6 +66,8 @@ test('package paths are admitted independently of the host operating system', ()
 const packets = [
   { name: 'discovery', run: (directory: string, run: RunInstalledCli) => checkInstalledCliDiscovery(directory, version, run),
     label: 'doctor', corrupt: (value: any) => { value.networkRequested = true; }, expected: /Installed offline doctor/u },
+  { name: 'upgrade report', run: (directory: string, run: RunInstalledCli) => checkInstalledCliDiscovery(directory, version, run),
+    label: 'upgrade report', corrupt: (value: any) => { value.installedRelease = value.previousRelease; }, expected: /Installed upgrade report returned the wrong contract/u },
   { name: 'evidence', run: (directory: string, run: RunInstalledCli) => checkInstalledCliEvidence(root, directory, run),
     label: 'evidence package verification', corrupt: (value: any) => { value.package.entries[1].byteLength = 9; }, expected: /Installed package round trip/u },
   { name: 'image derivation', run: (directory: string, run: RunInstalledCli) => checkInstalledCliEvidence(root, directory, run),

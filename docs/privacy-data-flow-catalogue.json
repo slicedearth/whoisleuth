@@ -4802,7 +4802,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "The default check is offline. Public DNS, HTTPS and port 43 checks run only with --network. --summary-json omits private context and free-form diagnostic details.",
+        "The default check is offline. Public DNS, HTTPS and port 43 checks run only with --network. --summary-json omits private context and free-form diagnostic details. --upgrade-from prints a fixed report. It runs no checks, makes no requests and does not look for or read your scripts or saved results. The common file options still apply: --config or --profile reads a configuration file, and --output writes the report to the file you name.",
         "Network diagnostics are opt-in and use only fixed public diagnostic destinations."
       ],
       "variants": [

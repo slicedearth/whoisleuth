@@ -281,6 +281,36 @@ access rules; a Unix file mode does not make a shared destination private.
 For a failed save, see [recovery options](cli-lookup.md#recover-a-failed-save). To collect
 rendered pages, you need the [separate companion](cli-lookup.md#rendered-pages).
 
+### Check scripts after an upgrade
+
+If you have scripts that were written for release 2.14.0, list what changed:
+
+```bash
+whoisleuth doctor --upgrade-from 2.14.0
+whoisleuth doctor --upgrade-from 2.14.0 --json
+```
+
+Each entry names the commands, new options, output versions and exit statuses that
+changed. It describes the earlier and current behaviour, says what to do, and gives
+an example that makes no requests. The entries are in three groups:
+
+- `update`: a script that uses this can break.
+- `check`: the same field, file or exit status can now mean something else.
+- `added`: new, so no earlier script depends on it.
+
+The report is built into the package. It runs none of the examples, makes no
+requests, and does not look for or read your scripts or saved results. The common
+file options still apply: `--config` or `--profile` reads a configuration file, and
+`--output` writes the report to the file you name.
+
+The report lists differences that were confirmed between the two releases. It is not
+a comparison of every limit that applies while a command runs, such as file sizes and
+record counts.
+
+Other releases are refused with exit `2`, and so is adding `--network`,
+`--summary-json` or `--quiet`. The JSON has the schema
+`whoisleuth.cli.upgrade-report`, and is the same each time for one installed release.
+
 ## Exit codes
 
 See the [exit-code table](cli-reference.md#exit-codes).

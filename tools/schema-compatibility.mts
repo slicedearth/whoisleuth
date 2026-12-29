@@ -35,7 +35,7 @@ import {
   CAPABILITY_MANIFEST_VERSION,
   MAX_CAPABILITY_MANIFEST_BYTES,
 } from '../packages/contracts/capability-manifest.mts';
-import { DOCTOR_SCHEMA, DOCTOR_VERSION, DOCTOR_SUMMARY_SCHEMA, DOCTOR_SUMMARY_VERSION } from '../packages/contracts/cli-doctor.mts';
+import { CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_REPORT_VERSION, DOCTOR_SCHEMA, DOCTOR_VERSION, DOCTOR_SUMMARY_SCHEMA, DOCTOR_SUMMARY_VERSION } from '../packages/contracts/cli-doctor.mts';
 import {
   CLI_COMMAND_CATALOGUE_SCHEMA,
   CLI_COMMAND_CATALOGUE_VERSION,
@@ -600,6 +600,7 @@ const ENTRIES: SchemaCompatibilityEntry[] = [
   outputEntry({ id: 'cli.certificate-edition-batch-review', schema: CERTIFICATE_EDITION_BATCH_SCHEMA, currentVersion: 1, byteBudget: null, owner: 'cli/certificate-edition-review.mts', note: 'Offline exact leaf fingerprint membership across 1 to 12 selected saved Deep Lookups in two verified SSLBL editions. Identifiers omitted unless requested.' }),
   outputEntry({ id: 'cli.doctor', schema: DOCTOR_SCHEMA, currentVersion: DOCTOR_VERSION, byteBudget: null, owner: 'cli/doctor.mts', note: 'Bounded runtime and optional explicitly approved network-diagnostic report; normal operation remains offline.' }),
   outputEntry({ id: 'cli.doctor-summary', schema: DOCTOR_SUMMARY_SCHEMA, currentVersion: DOCTOR_SUMMARY_VERSION, byteBudget: null, owner: 'cli/doctor.mts', note: 'Output-only allowlisted troubleshooting summary; numeric versions, public format declarations and fixed check codes omit private context and free-form diagnostics.' }),
+  outputEntry({ id: 'cli.upgrade-report', schema: CLI_UPGRADE_REPORT_SCHEMA, currentVersion: CLI_UPGRADE_REPORT_VERSION, byteBudget: null, owner: 'cli/upgrade-report.mts', note: 'Fixed offline list of script-facing differences from one named earlier release; it contains no local data and runs none of its examples.' }),
   outputEntry({ id: 'cli.command-catalogue', schema: CLI_COMMAND_CATALOGUE_SCHEMA, currentVersion: CLI_COMMAND_CATALOGUE_VERSION, byteBudget: null, owner: 'packages/contracts/cli-command-catalogue.mts', note: 'Dependency-neutral identity for the installed command, usage, collection-mode, and boundary catalogue without target or evidence values.' }),
   outputEntry({ id: 'cli.lookup-plan', schema: CLI_LOOKUP_PLAN_SCHEMA, currentVersion: CLI_LOOKUP_PLAN_VERSION, byteBudget: null, owner: 'cli/lookup-plan.mts', note: 'Request-free preview of the sources and disclosures associated with an analyst-selected lookup mode.' }),
   entry({ ...outputEntry({ id: 'cli.lookup-timeline', schema: CLI_LOOKUP_TIMELINE_SCHEMA, currentVersion: CLI_LOOKUP_TIMELINE_VERSION, byteBudget: MAX_LOOKUP_TIMELINE_INPUT_BYTES, owner: 'cli/lookup-timeline.mts', note: 'Adjacent and same-scope comparisons of saved observations. Existing v1 workflow checkpoints retain their original adjacent-only report.' }), supportedVersions: [1, CLI_LOOKUP_TIMELINE_VERSION] }),

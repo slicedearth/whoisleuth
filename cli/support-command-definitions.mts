@@ -1,5 +1,5 @@
 import { RISK_CALIBRATION_DATASET_SCHEMA, RISK_CALIBRATION_REPORT_SCHEMA } from '../packages/contracts/risk-calibration.mts';
-import { DOCTOR_SCHEMA, DOCTOR_SUMMARY_SCHEMA } from '../packages/contracts/cli-doctor.mts';
+import { CLI_UPGRADE_REPORT_SCHEMA, DOCTOR_SCHEMA, DOCTOR_SUMMARY_SCHEMA } from '../packages/contracts/cli-doctor.mts';
 import { REGISTRAR_ROUTE_SCHEMA } from './registrar-route.mts';
 import { CLI_SOURCE_CACHE_SCHEMA, RETAINED_SOURCE_EDITION_SCHEMA, RETAINED_SOURCE_IDS } from '../packages/contracts/retained-source-edition.mts';
 import { positional, NO_POSITIONALS, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, text } from './command-definition.mts';
@@ -27,19 +27,22 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
   }),
   doctor: commandSeed({
     reference: {
-      description: 'Check the supported runtime and local terminal capabilities.',
-      example: 'whoisleuth doctor --json',
-      boundary: 'The default check is offline. Public DNS, HTTPS and port 43 checks run only with --network. --summary-json omits private context and free-form diagnostic details.',
+      description: 'Check the supported runtime and local terminal capabilities, or list compatibility changes for scripts since an earlier release.',
+      example: 'whoisleuth doctor --json\n  whoisleuth doctor --upgrade-from 2.14.0',
+      boundary: 'The default check is offline. Public DNS, HTTPS and port 43 checks run only with --network. --summary-json omits private context and free-form diagnostic details. --upgrade-from prints a fixed report. It runs no checks, makes no requests and does not look for or read your scripts or saved results. The common file options still apply: --config or --profile reads a configuration file, and --output writes the report to the file you name.',
     },
     collection: { scope: 'Network access is opt-in with --network and is limited to fixed public DNS, HTTPS, and WHOIS diagnostics.' },
     summary: 'Check the local CLI runtime',
-    options: ['--network', '--json', '--summary-json', '--quiet', '--no-color'],
+    options: ['--network', '--upgrade-from', '--json', '--summary-json', '--quiet', '--no-color'],
     positionals: NO_POSITIONALS,
-    constraints: Object.freeze([constraint({ kind: 'mutually_exclusive', options: ['--json', '--summary-json'] })]),
+    constraints: Object.freeze([
+      constraint({ kind: 'mutually_exclusive', options: ['--json', '--summary-json'] }),
+      constraint({ kind: 'excludes_all', option: '--upgrade-from', excludedOptions: ['--network', '--summary-json', '--quiet'] }),
+    ]),
     handlerOwner: 'support',
     networkEffect: 'conditional_network',
     common: true,
-    schemaIdentifiers: Object.freeze([DOCTOR_SCHEMA, DOCTOR_SUMMARY_SCHEMA]),
+    schemaIdentifiers: Object.freeze([DOCTOR_SCHEMA, DOCTOR_SUMMARY_SCHEMA, CLI_UPGRADE_REPORT_SCHEMA]),
     primaryArtefacts: Object.freeze([]),
     planSupport: false,
     additionalOutputFormats: Object.freeze([]),

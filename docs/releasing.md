@@ -329,7 +329,7 @@ has rewritten it. If you may need to go back, make these copies first:
 | --- | --- | --- |
 | Hosted monitoring state, now version 2 | At the first hosted change or scheduled check | The encrypted object, with its key and namespace. On a single host, copy the state directory after stopping the web process and the timers. |
 | Each browser or local application workspace, because Watchlists are now version 9 | When you choose **Convert and open** in the review that 3.0 shows first | A workspace backup made in 2.14, or the backup for 2.14 that the review offers, with the original files or evidence packages. For the local application, a copy of the workspace folder made while it is stopped. |
-| `monitor-tick` state file, now version 2 | When the next cycle or review is saved | The file |
+| `monitor-tick` state file, now version 2 | When the next cycle or review is saved | The file, and the plan with its version 7 Watchlists |
 
 Release 3.0 does not convert a workspace by opening or unlocking it. It first shows
 [what changes and how to keep a way back](browser-local-data.md#review-before-an-earlier-workspace-is-converted),
@@ -363,9 +363,13 @@ To upgrade:
 4. Update any other client of `/api/scheduled-monitor` to send the
    [current command form](operations.md#optional-hosted-monitoring), including
    `expectedContent` for each deletion.
-5. Update the CLI together with the site. An earlier CLI refuses a monitoring plan
-   that holds a version 9 Watchlist.
-6. Check scripts that use these commands:
+5. Update the CLI together with the site. In 2.14, `monitor-tick` exits `3` for a plan
+   that holds a version 9 Watchlist, whatever the version of its state file. With a
+   plan that it can read, it exits `2` for a version 2 state file.
+6. Check your scripts. `whoisleuth doctor --upgrade-from 2.14.0` lists the
+   confirmed changes that affect scripts, with an offline example of each. See
+   [Check scripts after an upgrade](cli.md#check-scripts-after-an-upgrade). Two of
+   them are easy to miss:
    - `workflow-run` with `--output <file> --force` but no `--json` now exits `2`
      and leaves the file alone when it holds a saved workflow. Release 2.14
      replaced it with a text report. Add `--json` to keep a file that can be
@@ -392,4 +396,4 @@ To return to 2.14:
    nothing was edited in it. The converted workspace stays in the original profile,
    where 3.0 can still open it. Work done in 3.0 is not in the backup. For the local
    application, open the copied folder instead.
-6. Use the copied `monitor-tick` state file with the 2.14 CLI.
+6. Use the copied `monitor-tick` state file and plan with the 2.14 CLI.

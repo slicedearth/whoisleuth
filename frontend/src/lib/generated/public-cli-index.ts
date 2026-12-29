@@ -27,7 +27,7 @@ export const PUBLIC_CLI_INDEX = {
       "common": true,
       "networkEffect": "conditional_network",
       "networkDefault": "Offline unless --network",
-      "options": "--help --output --force --config --profile --palette --network --json --summary-json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --network --upgrade-from --json --summary-json --quiet --no-color"
     },
     {
       "id": "commands",

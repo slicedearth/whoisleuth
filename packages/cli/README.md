@@ -37,7 +37,9 @@ Both installation and npx can download the package. The help itself is offline.
 Update an existing installation with
 `npm install -g --ignore-scripts @slicedearth/whoisleuth-cli@latest`, then
 check `whoisleuth --version` and `whoisleuth doctor` again. The package requires
-no lifecycle scripts; its version follows the application version.
+no lifecycle scripts; its version follows the application version. If you have
+scripts from release 2.14.0, `whoisleuth doctor --upgrade-from 2.14.0` lists what
+changed and makes no requests.
 
 ## First commands
 
