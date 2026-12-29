@@ -7,6 +7,7 @@ import { savedWatchlist, manageWatchlists, deleteWatchlist } from './console-nav
 import type { Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+import { SCHEDULED_MONITOR_VERSION_MISMATCH, SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, unwrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
 import { projectHostedWatchlistEntry } from '../packages/monitoring/scheduled-monitor-model.mts';
 import { appendWatchlistScan, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
@@ -156,6 +157,8 @@ async function installManagementMock(
   const commands: Array<Record<string, unknown>> = [];
   let readCount = 0;
   let malformedReads = 0;
+  let otherVersion: 'refuses' | 'saves' | null = null;
+  let refusals = 0;
   await page.route('**/api/scheduled-monitor', async (route: Route) => {
     if (route.request().method() === 'GET') {
       readCount += 1;
@@ -172,7 +175,15 @@ async function installManagementMock(
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(managementResponse(watchlists, null, null, recovery)) });
       return;
     }
-    const command = route.request().postDataJSON() as Record<string, unknown>;
+    // Mirrors the hosted rule: only a change from a page in the host's own version is read.
+    const command = otherVersion === 'refuses' ? null : unwrapScheduledMonitorCommand(route.request().postDataJSON());
+    if (!command) {
+      refusals += 1;
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({
+        error: SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, errorCode: SCHEDULED_MONITOR_VERSION_MISMATCH,
+      }) });
+      return;
+    }
     commands.push(structuredClone(command));
     // Mirrors the hosted rule: a deletion must name the reviewed content, an update may omit it, and named content must match the stored watchlist.
     const target = watchlists.find(item => item.id === command.id);
@@ -221,16 +232,19 @@ async function installManagementMock(
       watchlists = watchlists.filter((item) => item.id !== command.id);
     }
     if (mutationGate) await mutationGate;
+    const reply = managementResponse(watchlists, action, id, recovery);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(managementResponse(watchlists, action, id, recovery)),
+      body: JSON.stringify(otherVersion === 'saves'
+        ? { ...reply, state: { ...reply.state, version: SCHEDULED_MONITOR_SCHEMA_VERSION + 1 } } : reply),
     });
   });
   return {
     commands, watchlists: () => structuredClone(watchlists), reads: () => readCount,
     setWatchlists: (next: HostedItem[]) => { watchlists = structuredClone(next); },
     failNextReads: (count: number) => { malformedReads = count; },
+    moveToOtherVersion: (behaviour: 'refuses' | 'saves') => { otherVersion = behaviour; }, refusals: () => refusals,
   };
 }
 
@@ -351,6 +365,30 @@ test.describe('a hosted copy that changed after it was shown', () => {
     expect(questions[1]).toContain('Unreviewed changes to 1 domain');
     expect(mock.watchlists()).toEqual([]);
     expect(mock.commands.map(command => command.action)).toEqual(['delete', 'delete']);
+  });
+
+  test('stays unchanged when the host moves to another version, and the page asks for a reload', async ({ page }) => {
+    await seedLocalWatchlist(page);
+    await mockCapability(page, 'supported');
+    const mock = await installManagementMock(page, [hostedWatchlist()]);
+    page.on('dialog', dialog => dialog.accept());
+    await page.goto('/monitor?view=watchlists');
+    await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+    const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
+    const item = hosted.getByRole('article').filter({ hasText: 'Priority domains' });
+    await expect(item).toBeVisible();
+
+    mock.moveToOtherVersion('refuses');
+    const kept = mock.watchlists(), reads = mock.reads();
+    for (const [index, name] of ['Pause', 'Delete hosted copy'].entries()) {
+      await item.getByRole('button', { name }).click();
+      await expect.poll(mock.refusals).toBe(index + 1);
+      await expect(hosted.getByRole('alert').filter({ hasText: 'Reload the page' })).toContainText('nothing was changed');
+    }
+    expect(mock.refusals()).toBe(2);
+    expect(mock.commands).toEqual([]);
+    expect(mock.watchlists()).toEqual(kept);
+    expect(mock.reads()).toBe(reads);
   });
 });
 
@@ -717,5 +755,49 @@ test('replacing a hosted watchlist previews exact membership, cadence, history a
   const sentCount = mock.commands.length;
   await review.getByRole('button', { name: 'Cancel replacement', exact: true }).click();
   expect(mock.commands).toHaveLength(sentCount);
+});
+
+test('a replacement answered in another version stays unconfirmed, while a refused one is known to be unsaved', async ({ page }) => {
+  await seedLocalWatchlist(page, localEntry('alpha.invalid', 'gamma.invalid'));
+  await mockCapability(page, 'supported');
+  const mock = await installManagementMock(page, [hostedWatchlist(localEntry('alpha.invalid', 'beta.invalid'))]);
+  const domains = () => mock.watchlists()[0]?.entry.results.map(record => record.domain);
+  await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+  const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
+  const review = hosted.getByRole('region', { name: 'Review hosted replacement: Priority domains', exact: true });
+  const confirm = review.getByRole('button', { name: 'Replace hosted snapshot', exact: true });
+  const reload = hosted.getByRole('alert').filter({ hasText: 'Reload the page' });
+  const unsaved = hosted.getByRole('alert').filter({ hasText: /nothing was changed/iu });
+  const unconfirmed = review.getByRole('alert').filter({ hasText: 'no saved replacement was confirmed' });
+  await hosted.getByRole('article').filter({ hasText: 'Priority domains' }).getByRole('button', { name: 'Replace from browser' }).click();
+  const reads = mock.reads();
+
+  mock.moveToOtherVersion('refuses');
+  await confirm.click();
+  await expect(reload).toBeVisible();
+  await expect(unsaved).toBeVisible();
+  await expect(unconfirmed).toHaveCount(0);
+  expect(mock.refusals()).toBe(1);
+  expect(mock.commands).toEqual([]);
+  expect(domains()).toEqual(['alpha.invalid', 'beta.invalid']);
+
+  // This host saves the replacement, but its reply is in a version that the page cannot read.
+  mock.moveToOtherVersion('saves');
+  await confirm.click();
+  await expect(unconfirmed).toBeVisible();
+  await expect(reload).toBeVisible();
+  await expect(unsaved).toHaveCount(0);
+  expect(mock.commands).toHaveLength(1);
+  expect(domains()).toEqual(['alpha.invalid', 'gamma.invalid']);
+  expect(mock.reads()).toBe(reads);
+
+  // Only the reader sends it again, and the same content check stops a second save.
+  await confirm.click();
+  await expect(review.getByRole('alert').filter({ hasText: 'No replacement was saved' })).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect(mock.commands).toHaveLength(2);
+  expect(mock.commands[1]?.expectedContent).toBe(mock.commands[0]?.expectedContent);
+  expect(mock.watchlists()[0]?.revision).toBe(2);
 });
 });

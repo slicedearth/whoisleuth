@@ -13,6 +13,8 @@ import { MANAGEMENT_ERROR_CODES } from '../lib/scheduled-monitor-management.mts'
 import { encryptScheduledMonitorState } from '../lib/scheduled-monitor-crypto.mts';
 import { SCHEDULED_MONITOR_UNAVAILABLE_CODE } from '../lib/scheduled-monitor-runtime.mts';
 import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+import { SCHEDULED_MONITOR_VERSION_MISMATCH, wrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
+import { SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitoring-portability.mts';
 import {
   createScheduledWatchlist,
   emptyScheduledMonitorState,
@@ -69,6 +71,10 @@ function event(
   headers: Record<string, string> = authenticatedHeaders(),
 ): NetlifyFunctionEvent {
   return { httpMethod, body, headers };
+}
+
+function commandEvent(command: object, headers = authenticatedHeaders()): NetlifyFunctionEvent {
+  return event('POST', JSON.stringify(wrapScheduledMonitorCommand(command)), headers);
 }
 
 function fixtureEntry(domains: readonly string[] = ['alpha.invalid']) {
@@ -257,7 +263,7 @@ test('cancelling after an admitted write does not claim the hosted state was unc
   };
   const pending = runScheduledMonitorManagementRequest(new Request('https://console.example/api/scheduled-monitor', {
     method: 'POST', headers: authenticatedHeaders(), signal: controller.signal,
-    body: JSON.stringify({ action: 'create', name: 'Review domains', entry: fixtureEntry(), intervalHours: 24 }),
+    body: JSON.stringify(wrapScheduledMonitorCommand({ action: 'create', name: 'Review domains', entry: fixtureEntry(), intervalHours: 24 })),
   }), { deploy: { published: true } }, options);
   await entered.promise;
   controller.abort();
@@ -391,12 +397,12 @@ test('creates, reads, pauses, resumes, replaces, and deletes through one encrypt
     now: () => Date.parse(NOW),
     randomUUID: () => `generated-${String(++sequence).padStart(8, '0')}`,
   };
-  const create = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify({
+  const create = await runScheduledMonitorManagementFunction(commandEvent({
     action: 'create',
     name: 'Priority domains',
     entry: fixtureEntry(),
     intervalHours: 24,
-  })), options);
+  }), options);
   const created = JSON.parse(create.body || '');
   assert.equal(create.statusCode, 200);
   assert.equal(new Headers(create.headers).get('Cache-Control'), 'no-store');
@@ -412,7 +418,7 @@ test('creates, reads, pauses, resumes, replaces, and deletes through one encrypt
     { action: 'update', id, entry: fixtureEntry(['beta.invalid']) },
   ]) {
     const response = await runScheduledMonitorManagementFunction(
-      event('POST', JSON.stringify(command)),
+      commandEvent(command),
       options,
     );
     assert.equal(response.statusCode, 200);
@@ -425,9 +431,9 @@ test('creates, reads, pauses, resumes, replaces, and deletes through one encrypt
   assert.equal(current.state.watchlists[0].enabled, true);
   assert.equal(current.capacity.projectedLookupsPerWeek, 7);
 
-  const removed = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify({
+  const removed = await runScheduledMonitorManagementFunction(commandEvent({
     action: 'delete', id, expectedContent: scheduledWatchlistContentPrecondition(current.state.watchlists[0]),
-  })), options);
+  }), options);
   assert.equal(removed.statusCode, 200);
   assert.deepEqual(JSON.parse(removed.body || '').state.watchlists, []);
   assert.ok(names.every((name) => name === SCHEDULED_MONITOR_STORE_NAME));
@@ -452,7 +458,7 @@ test('a deletion needs the content that was confirmed, even when another write l
     }),
   };
   const send = async (command: Record<string, unknown>, headers = authenticatedHeaders()) => {
-    const response = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify(command), headers), options);
+    const response = await runScheduledMonitorManagementFunction(commandEvent(command, headers), options);
     return { status: response.statusCode, body: JSON.parse(response.body || '') };
   };
   const lists = async (): Promise<HostedWatchlistReviewBasis[]> => (
@@ -496,6 +502,79 @@ test('a deletion needs the content that was confirmed, even when another write l
   const removed = await send({ action: 'delete', id, expectedContent: current });
   assert.deepEqual([removed.status, removed.body.action], [200, 'deleted']);
   assert.deepEqual((await lists()).map(item => [item.id, item.enabled]), [[other, false]]);
+});
+
+test('a change from another version is refused before storage is opened, and the current page can then make it', async () => {
+  const item = createScheduledWatchlist({ id: 'watchlist-00000001', name: 'Priority domains', entry: fixtureEntry(), intervalHours: 24, now: NOW });
+  const store = new FakeBlobStore();
+  // Saved by the earlier release, whose lists did not record changes awaiting review, while its page was still open.
+  const earlier = { ...item, entry: { ...item.entry, outstanding: undefined } };
+  const original = encryptScheduledMonitorState({ ...emptyScheduledMonitorState(), version: 1, watchlists: [earlier] }, key, namespace);
+  store.entry = { data: original, etag: '"v0"', metadata: {} };
+  let opened = 0;
+  const options: ManagementFunctionOptions = {
+    env: readyEnv(), now: () => Date.parse(NOW), randomUUID: () => 'generated-00000001',
+    blobStoreFactory: () => { opened += 1; return store; },
+  };
+  const send = async (body: unknown) => {
+    const response = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify(body)), options);
+    return { status: response.statusCode, body: JSON.parse(response.body || '') };
+  };
+  const read = async () => JSON.parse((await runScheduledMonitorManagementFunction(event(), options)).body || '');
+
+  const pause = { action: 'update', id: item.id, enabled: false };
+  const remove = { action: 'delete', id: item.id, expectedContent: scheduledWatchlistContentPrecondition((await read()).state.watchlists[0]) };
+  const bare = [
+    { action: 'create', name: 'Second list', entry: fixtureEntry(['beta.invalid']), intervalHours: 24 },
+    pause, { action: 'update', id: item.id, entry: fixtureEntry(['beta.invalid']) },
+    { action: 'delete', id: item.id }, remove,
+    { action: 'review', id: item.id, reviews: [{ domain: 'alpha.invalid', token: 'fixture' }] },
+  ];
+  const stateVersion = SCHEDULED_MONITOR_SCHEMA_VERSION;
+  const mismatched = [
+    ...bare,
+    { command: pause }, { stateVersion }, { stateVersion, ...pause },
+    ...[stateVersion - 1, stateVersion + 1, String(stateVersion), null, [stateVersion]].map(version => ({ stateVersion: version, command: pause })),
+    ...bare.map(command => ({ ...command, stateVersion, command })),
+    { stateVersion, command: pause, commands: [pause] },
+    ...[null, 'update', [pause]].map(command => ({ stateVersion, command })),
+    [{ stateVersion, command: pause }], null, 'update',
+  ];
+  opened = 0;
+  for (const body of mismatched) {
+    const refused = await send(body);
+    assert.deepEqual([refused.status, refused.body.errorCode], [409, SCHEDULED_MONITOR_VERSION_MISMATCH], JSON.stringify(body));
+    assert.match(refused.body.error, /nothing was changed.*reload the page/iu);
+    // Released pages show a refusal only up to this length.
+    assert.ok(refused.body.error.length <= 300);
+  }
+  assert.equal(opened, 0);
+  // The deployed entry point applies the same rule.
+  const deployed = await runScheduledMonitorManagementRequest(new Request('https://console.example/api/scheduled-monitor', {
+    method: 'POST', headers: authenticatedHeaders(), body: JSON.stringify(pause),
+  }), { deploy: { published: true } }, options);
+  assert.equal(deployed.status, 409);
+  assert.equal(opened, 0);
+
+  // Inside a current envelope the existing command checks still decide, and none of these is saved.
+  for (const command of [{ stateVersion, command: pause }, { ...pause, stateVersion }, { ...pause, action: 'remove' }, { action: 'update', id: item.id }]) {
+    const malformed = await send(wrapScheduledMonitorCommand(command));
+    assert.deepEqual([malformed.status, malformed.body.errorCode], [400, MANAGEMENT_ERROR_CODES.INVALID_REQUEST], JSON.stringify(command));
+  }
+  assert.equal((await send(wrapScheduledMonitorCommand({ action: 'delete', id: item.id }))).body.errorCode, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED);
+
+  const reloaded = await read();
+  assert.equal(reloaded.state.version, stateVersion);
+  assert.deepEqual(reloaded.state.watchlists.map((list: { id: string; enabled: boolean }) => [list.id, list.enabled]), [[item.id, true]]);
+  assert.equal(store.writes, 0);
+  assert.equal(store.entry?.data, original);
+
+  assert.equal((await send(wrapScheduledMonitorCommand(pause))).body.action, 'updated');
+  const paused = (await read()).state.watchlists[0];
+  assert.equal(paused.enabled, false);
+  const removed = await send(wrapScheduledMonitorCommand({ ...remove, expectedContent: scheduledWatchlistContentPrecondition(paused) }));
+  assert.deepEqual([removed.status, removed.body.state.watchlists], [200, []]);
+  assert.equal(store.writes, 2);
 });
 
 test('surfaces count-only recovery before and during the write that cleans encrypted state', async () => {
@@ -548,11 +627,11 @@ test('surfaces count-only recovery before and during the write that cleans encry
   assert.doesNotMatch(read.body || '', /private watchlist value|private-target|placeholder/u);
   assert.equal(store.writes, 0);
 
-  const update = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify({
+  const update = await runScheduledMonitorManagementFunction(commandEvent({
     action: 'update',
     id: item.id,
     enabled: false,
-  })), options);
+  }), options);
   const updateBody = JSON.parse(update.body || '');
   assert.equal(update.statusCode, 200);
   assert.deepEqual(updateBody.recovery, readBody.recovery);
@@ -576,20 +655,20 @@ test('maps expected conflicts and hides unexpected storage failures', async () =
     action: 'create', name: 'Priority domains', entry: fixtureEntry(), intervalHours: 24,
   };
   const created = await runScheduledMonitorManagementFunction(
-    event('POST', JSON.stringify(command)), options,
+    commandEvent(command), options,
   );
   assert.equal(created.statusCode, 200);
   const createdId = JSON.parse(created.body || '').state.watchlists[0].id as string;
   const writes = store.writes, stored = store.entry?.data;
-  const stale = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify({
+  const stale = await runScheduledMonitorManagementFunction(commandEvent({
     action: 'update', id: createdId, entry: fixtureEntry(), expectedContent: `watchlist-content-v1:${'0'.repeat(64)}`,
-  })), options);
+  }), options);
   assert.equal(stale.statusCode, 409);
   assert.equal(JSON.parse(stale.body || '').errorCode, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED);
   assert.equal(store.writes, writes);
   assert.equal(store.entry?.data, stored);
   const duplicate = await runScheduledMonitorManagementFunction(
-    event('POST', JSON.stringify(command)), options,
+    commandEvent(command), options,
   );
   assert.equal(duplicate.statusCode, 409);
   assert.equal(JSON.parse(duplicate.body || '').errorCode, MANAGEMENT_ERROR_CODES.NAME_CONFLICT);

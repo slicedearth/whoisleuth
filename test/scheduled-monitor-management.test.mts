@@ -646,3 +646,39 @@ test('one shared review covers exactly the shown changes and a replacement keeps
   await harness.manager.execute({ action: 'update', id: item.id, entry: plan.entry, expectedContent: plan.expectedContent });
   assert.deepEqual((await waiting()).map(value => value.domain), ['beta.invalid']);
 });
+
+test('a host that expects a bare command refuses the envelope before it writes, and the page says to reload', async () => {
+  const { mutateScheduledMonitoring, SCHEDULED_MONITOR_VERSION_MISMATCH } = await import('../frontend/src/lib/scheduled-monitoring.ts');
+  const item = watchlist();
+  const harness = manager(state([item]));
+  let requests = 0;
+  // Releases before the envelope passed the request body straight to these command checks.
+  const earlierHost: typeof fetch = async (_input, options) => {
+    requests += 1;
+    try {
+      return Response.json(await harness.manager.execute(JSON.parse(String(options?.body))));
+    } catch (error) {
+      assert.ok(error instanceof ScheduledMonitorManagementError);
+      return Response.json({ error: error.message, errorCode: error.code }, { status: 400 });
+    }
+  };
+  const before = structuredClone(harness.repository.state);
+  const uploaded = { ...entry(['beta.invalid']), domainMetadata: [] } as never;
+  const commands: Parameters<typeof mutateScheduledMonitoring>[0][] = [
+    { action: 'create', name: 'Second list', entry: uploaded, intervalHours: 24 },
+    { action: 'update', id: item.id, enabled: false },
+    { action: 'update', id: item.id, entry: uploaded },
+    { action: 'delete', id: item.id, expectedContent: 'fixture' },
+    { action: 'review', id: item.id, reviews: [{ domain: 'alpha.invalid', token: 'fixture' }] },
+  ];
+  for (const command of commands) {
+    await assert.rejects(mutateScheduledMonitoring(command, earlierHost), (error: Error & { code?: string | null }) => {
+      assert.equal(error.code, SCHEDULED_MONITOR_VERSION_MISMATCH);
+      assert.match(error.message, /nothing was changed.*reload the page/iu);
+      return true;
+    });
+  }
+  assert.equal(requests, commands.length);
+  assert.equal(harness.repository.writes, 0);
+  assert.deepEqual(harness.repository.state, before);
+});

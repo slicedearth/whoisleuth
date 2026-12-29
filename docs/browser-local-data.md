@@ -168,8 +168,11 @@ does not fit, the save fails and the earlier data stays.
 Schemas 2–8 remain readable. Schema 8 opens without any change to its records.
 In schemas 2–7, changes still in the history become changes awaiting review,
 with an unknown check time and source, and the list records that earlier
-coverage is unknown. Earlier WHOISleuth versions cannot read schema 9, so keep
-an export made before an upgrade if you may need to go back.
+coverage is unknown. Earlier WHOISleuth versions cannot read schema 9. Release 3.0
+converts a workspace when it first opens or unlocks it, even without an edit, and
+2.14 then refuses that whole workspace. If you may need to go back, make a full
+backup of each workspace in 2.14 before that happens. A Watchlist export is not
+enough. See [Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
 
 A review from another copy counts only up to the first change here that it
 did not cover, so a Brand may be asked again about a change it reviewed only
@@ -398,9 +401,11 @@ On the first authenticated load after the IndexedDB transition, WHOISleuth:
 
 IndexedDB becomes authoritative after successful migration. Later writes do
 not automatically rewrite the retained legacy documents. The Dashboard can
-deliberately refresh compatible legacy copies before returning to an older
-build, subject to local-storage quota; a downloaded workspace remains the safer
-portable backup.
+deliberately overwrite those copies in the current formats, subject to
+local-storage quota. This is not a downgrade: an older build must already read
+those formats. Before an upgrade, make a full workspace backup in the older
+release, as described in
+[Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
 
 A malformed, unsupported or future source never triggers an empty replacement,
 reset or deletion. Browser-store future versions are preserved without write.

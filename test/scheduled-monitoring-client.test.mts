@@ -2,10 +2,13 @@ import { SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitori
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { planHostedWatchlistReplacement } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+import { SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE } from '../packages/monitoring/scheduled-monitor-command.mts';
 import {
   fetchScheduledMonitoring,
   mutateScheduledMonitoring,
   normalizeScheduledMonitoringResponse,
+  SCHEDULED_MONITOR_VERSION_MISMATCH,
+  ScheduledMonitoringRequestError,
 } from '../frontend/src/lib/scheduled-monitoring.ts';
 
 const NOW = '2026-07-16T12:00:00.000Z';
@@ -214,7 +217,9 @@ test('GET and POST use the canonical same-origin no-store endpoint contract', as
   assert.equal(new Headers(post.options.headers).get('Content-Type'), 'application/json');
   const postBody = post.options.body;
   assert.equal(typeof postBody, 'string');
-  const sent = JSON.parse(typeof postBody === 'string' ? postBody : '');
+  const envelope = JSON.parse(typeof postBody === 'string' ? postBody : '');
+  assert.deepEqual([Object.keys(envelope).sort(), envelope.stateVersion], [['command', 'stateVersion'], SCHEDULED_MONITOR_SCHEMA_VERSION]);
+  const sent = envelope.command;
   assert.equal(sent.action, 'create'); assert.equal(sent.name, 'Priority domains'); assert.equal(sent.intervalHours, 24);
   assert.deepEqual(Object.keys(sent.entry).sort(), ['baseline', 'history', 'results', 'updatedAt']);
   assert.equal(sent.entry.results[0].domain, 'alpha.invalid');
@@ -239,7 +244,7 @@ test('hosted creation and replacement admit every observed member or send nothin
   const hosted = publicWatchlist({ entry: entry('item-100.example') });
   const sent: string[][] = [];
   const fetcher: typeof fetch = async (_input, options) => {
-    const payload = JSON.parse(String(options?.body));
+    const payload = JSON.parse(String(options?.body)).command;
     sent.push(payload.entry.results.map((row: { domain: string }) => row.domain));
     return new Response(JSON.stringify(responseFixture()), { headers: { 'content-type': 'application/json' } });
   };
@@ -291,4 +296,58 @@ test('bounds server error text and rejects malformed successful responses', asyn
     error: `bad\n${'x'.repeat(500)}`,
   }), { status: 503 })), /Hosted monitoring request failed \(503\)/);
   await assert.rejects(fetchScheduledMonitoring(async () => new Response('{}', { status: 200 })), /invalid response/i);
+});
+
+test('a reply in another version asks for a reload, and only a known refusal says that nothing was changed', async () => {
+  const sent: { command: { expectedContent?: string } }[] = [];
+  const host = (status: number, body: unknown): typeof fetch => async (_input, options) => {
+    if (options?.body) sent.push(JSON.parse(String(options.body)));
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  };
+  const outcome = async (pending: Promise<unknown>) => {
+    try { await pending; } catch (error) {
+      assert.ok(error instanceof ScheduledMonitoringRequestError);
+      return { code: error.code, message: error.message };
+    }
+    return assert.fail('Expected no confirmed result');
+  };
+  const hosted = publicWatchlist({ entry: entry('beta.invalid') });
+  const plan = planHostedWatchlistReplacement({ hosted, localEntry: { ...entry(), domainMetadata: [] }, now: NOW });
+  const replace = (fetcher: typeof fetch) => outcome(mutateScheduledMonitoring({
+    action: 'update', id: plan.id, entry: plan.entry, expectedContent: plan.expectedContent,
+  }, fetcher));
+  const refusal = { error: SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, errorCode: SCHEDULED_MONITOR_VERSION_MISMATCH };
+  const earlierRefusal = { error: 'A scheduled monitoring action is required.', errorCode: 'SCHEDULED_MONITOR_INVALID_REQUEST' };
+
+  // This release's refusal and the one from hosts before the envelope both come before any write.
+  for (const refused of [await replace(host(409, refusal)), await replace(host(400, earlierRefusal))]) {
+    assert.equal(refused.code, SCHEDULED_MONITOR_VERSION_MISMATCH);
+    assert.match(refused.message, /nothing was changed.*reload the page/iu);
+  }
+  // A successful reply in another version may follow a save, so it is not reported as that refusal.
+  for (const version of [SCHEDULED_MONITOR_SCHEMA_VERSION - 1, SCHEDULED_MONITOR_SCHEMA_VERSION + 1]) {
+    const state = { ...responseFixture().state, version };
+    for (const unconfirmed of [
+      await replace(host(200, responseFixture({ state, action: 'updated', id: plan.id }))),
+      await outcome(fetchScheduledMonitoring(host(200, responseFixture({ state })))),
+    ]) {
+      assert.equal(unconfirmed.code, null);
+      assert.match(unconfirmed.message, /reload the page/iu);
+      assert.doesNotMatch(unconfirmed.message, /nothing was changed/iu);
+    }
+  }
+  // Neither body proves a refusal under a status that its host does not use for it.
+  for (const [status, body] of [[503, refusal], [400, refusal], [409, earlierRefusal], [500, earlierRefusal]] as const) {
+    const unknown = await replace(host(status, body));
+    assert.notEqual(unknown.code, SCHEDULED_MONITOR_VERSION_MISMATCH);
+    assert.doesNotMatch(unknown.message, /nothing was changed/iu);
+  }
+  // Another refusal of the same kind keeps the host's own explanation.
+  const invalid = { error: 'The scheduled interval is unsupported.', errorCode: 'SCHEDULED_MONITOR_INVALID_REQUEST' };
+  assert.deepEqual(await replace(host(400, invalid)), { code: invalid.errorCode, message: invalid.error });
+
+  // Each attempt sent one request with the reviewed content; none was repeated.
+  assert.equal(sent.length, 9);
+  assert.ok(sent.every(request => request.command.expectedContent === plan.expectedContent));
+  await assert.rejects(fetchScheduledMonitoring(host(200, { ...responseFixture(), state: { schema: 'whoisleuth.other', version: 1, watchlists: [] } })), /invalid response/i);
 });

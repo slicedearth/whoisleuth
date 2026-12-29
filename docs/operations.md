@@ -361,13 +361,29 @@ the same precondition for the copy that was on screen. If a scheduled run or
 another person changed it first, nothing is deleted and the browser loads the
 current copy, so the next confirmation counts any new unreviewed changes.
 
-The field is optional for an update: a client that omits it keeps the original
-update behaviour. It is required for every deletion. A `delete` action with only
-an `id` is refused with the same `409` and code, and nothing is deleted. A tab
-opened before this requirement can still update, but it has to be reloaded
-before it can delete a hosted copy. Any other client reads the current copy
-with `GET /api/scheduled-monitor`, passes that item of `state.watchlists` to
-`scheduledWatchlistContentPrecondition` in
+A change sent to `POST /api/scheduled-monitor` has exactly two fields:
+
+```json
+{ "stateVersion": 2, "command": { "action": "update", "id": "<watchlist id>", "enabled": false } }
+```
+
+`stateVersion` is the version of the hosted state that the client was written to
+read. Do not copy it from a reply, because it tells the host that the client
+understands the result. `command` holds the action and its own fields. A request
+that lacks this form, adds another field beside it or names another version is
+refused with `409` and `SCHEDULED_MONITOR_VERSION_MISMATCH` before storage is
+opened. Nothing is changed, and the message says to reload the page. A page left
+open during an update must therefore be reloaded before it can change a hosted
+watchlist. Releases before 3.0 accept only a bare command, so they also refuse
+this form without changing anything. See
+[Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
+
+`expectedContent` is optional for an update: a command that omits it keeps the
+original update behaviour. It is required for every deletion. A `delete` command
+with only an `id` is refused with `409` and
+`SCHEDULED_MONITOR_PRECONDITION_FAILED`, and nothing is deleted. Any other client
+reads the current copy with `GET /api/scheduled-monitor`, passes that item of
+`state.watchlists` to `scheduledWatchlistContentPrecondition` in
 [`scheduled-watchlist-replacement.mts`](../packages/monitoring/scheduled-watchlist-replacement.mts),
 and sends the result as `expectedContent`. Calculate it from the copy that was
 reviewed. After a refusal, read and review the current copy before you confirm

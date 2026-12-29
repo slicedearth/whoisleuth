@@ -344,7 +344,7 @@
     <p>Encrypted backups use PBKDF2-HMAC-SHA-256 and AES-256-GCM in the browser. A forgotten passphrase cannot be recovered.</p>
     <button class="btn unencrypted-download" type="button" onclick={downloadUnencrypted} disabled={busy}>Download unencrypted backup</button>
     {#if defaultWorkspace}
-      <p>The local-storage copies from before the IndexedDB migration are kept. To return to an older build after making changes here, update those copies first. This is not a backup, and it fails if the workspace no longer fits in local storage.</p>
+      <p>The local-storage copies from before the IndexedDB migration are kept until you update them. Updating overwrites them with the current data in the current formats. This is not a backup or a downgrade, so first check that the older build can read those formats. It fails if the workspace no longer fits in local storage.</p>
       <button class="btn rollback-copy" type="button" onclick={prepareRollbackCopy} disabled={busy}>Update legacy rollback copy</button>
     {:else if localApplication}<p>This filesystem workspace has no browser-storage rollback copy. Download a portable backup for recovery.</p>
     {:else}<p>Named workspaces have no historical local-storage copy. Download a portable backup for recovery; the default workspace is unchanged.</p>{/if}

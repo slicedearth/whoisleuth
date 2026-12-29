@@ -4,6 +4,9 @@ import { type EnvironmentInput, scheduledMonitorRuntimeConfiguration } from './s
 import { createScheduledMonitorManager, MANAGEMENT_ERROR_CODES, ScheduledMonitorManagementError } from './scheduled-monitor-management.mts';
 import { createScheduledMonitorRepository, SCHEDULED_MONITOR_UNAVAILABLE_CODE, ScheduledMonitorUnavailableError } from './scheduled-monitor-runtime.mts';
 import type { VersionedTextStore } from './versioned-text-store.mts';
+import {
+  SCHEDULED_MONITOR_VERSION_MISMATCH, SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, unwrapScheduledMonitorCommand,
+} from '../packages/monitoring/scheduled-monitor-command.mts';
 
 export const MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES = 1024 * 1024;
 const MANAGEMENT_STORAGE_TIMEOUT_MS = 15_000;
@@ -46,16 +49,21 @@ export async function executeScheduledMonitorManagement(
   const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline;
   try {
     signal.throwIfAborted();
-    let command: unknown;
+    let received: unknown;
     if (method === 'POST') {
       if (Buffer.byteLength(body, 'utf8') > MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES) return monitorManagementBodyFailure('too_large');
-      try { command = JSON.parse(body); } catch { return monitorManagementBodyFailure('invalid_encoding'); }
+      try { received = JSON.parse(body); } catch { return monitorManagementBodyFailure('invalid_encoding'); }
     }
     const env = options.env === undefined ? process.env : options.env;
     const configuration = scheduledMonitorRuntimeConfiguration(env);
     if (configuration.status !== 'ready' || !options.openStore) {
       return monitorManagementUnavailable(configuration.reason || 'Scheduled monitoring storage is unavailable.');
     }
+    // Every host reaches this check before storage is opened. The manager then validates the command itself.
+    const command = method === 'POST' ? unwrapScheduledMonitorCommand(received) : null;
+    if (method === 'POST' && !command) return json(409, {
+      error: SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, errorCode: SCHEDULED_MONITOR_VERSION_MISMATCH,
+    }, SCHEDULED_MONITOR_NO_STORE);
     const repository = createScheduledMonitorRepository({ env, store: options.openStore(signal) });
     const manager = createScheduledMonitorManager({ repository,
       ...(options.now ? { now: options.now } : {}), ...(options.randomUUID ? { randomUUID: options.randomUUID } : {}),

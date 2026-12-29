@@ -30,6 +30,7 @@ import { ScheduledMonitorRepository } from '../lib/scheduled-monitor-repository.
 import { MAX_CYCLE_LOOKUPS, runScheduledMonitorCycle } from '../lib/scheduled-monitor-cycle.mts';
 import { createScheduledMonitorManager } from '../lib/scheduled-monitor-management.mts';
 import { fetchScheduledMonitoring, mutateScheduledMonitoring } from '../frontend/src/lib/scheduled-monitoring.ts';
+import { unwrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 import { applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, planHostedWatchlistRestore, planWatchlistUpdate, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
@@ -602,7 +603,7 @@ test('member times and WHOIS sources survive the hosted API, store, worker, brow
   const h = await harness({ lookup: async domain => answers[domain] });
   const manager = createScheduledMonitorManager({ repository: h.repository, now: () => START, randomUUID: () => 'watchlist-00000001' });
   const api: typeof fetch = async (_input, options) => new Response(JSON.stringify(options?.body
-    ? await manager.execute(JSON.parse(String(options.body))) : await manager.read()), { headers: { 'content-type': 'application/json' } });
+    ? await manager.execute(unwrapScheduledMonitorCommand(JSON.parse(String(options.body)))) : await manager.read()), { headers: { 'content-type': 'application/json' } });
   type Collection = Parameters<typeof planWatchlistUpdate>[0];
   const row = { scanDepth: 'fast' as const, availability: 'registered', registrarName: 'One', nameservers: ['ns.one.example'], registrationSource: 'whois' as const };
   const save = (current: Collection, rows: Parameters<typeof planWatchlistUpdate>[2]) =>
@@ -1158,7 +1159,7 @@ test('hosted Fast changes outlast event rollover, and one shared review covers o
   const manager = createScheduledMonitorManager({ repository: h.repository, now: () => START, randomUUID: () => 'watchlist-00000001' });
   const api: typeof fetch = async (_input, options) => {
     try {
-      return new Response(JSON.stringify(options?.body ? await manager.execute(JSON.parse(String(options.body))) : await manager.read()), { headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify(options?.body ? await manager.execute(unwrapScheduledMonitorCommand(JSON.parse(String(options.body)))) : await manager.read()), { headers: { 'content-type': 'application/json' } });
     } catch (error) {
       return new Response(JSON.stringify({ error: (error as Error).message, errorCode: (error as { code: string }).code }), { status: 409, headers: { 'content-type': 'application/json' } });
     }

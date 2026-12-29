@@ -4,6 +4,7 @@
     fetchScheduledMonitoring,
     mutateScheduledMonitoring,
     SCHEDULED_MONITOR_PRECONDITION_FAILED,
+    SCHEDULED_MONITOR_VERSION_MISMATCH,
     ScheduledMonitoringRequestError,
     type ScheduledMonitoringCommand,
     type ScheduledMonitoringResponse,
@@ -215,9 +216,10 @@
       await tick();
       replacementHeading?.focus();
       await refresh();
-    } else if (failed !== 'busy') {
-      // The request was sent but no saved outcome was confirmed. Retrying repeats the same
-      // reviewed-content precondition, so a replacement that was saved is refused, not repeated.
+    } else if (failed !== 'busy' && failed !== SCHEDULED_MONITOR_VERSION_MISMATCH) {
+      // The request was sent but no saved outcome was confirmed; only a version refusal is
+      // known to have saved nothing. Retrying repeats the same reviewed-content precondition,
+      // so a replacement that was saved is refused, not repeated.
       replacement = { ...review, delivery: 'unconfirmed' };
     }
   }

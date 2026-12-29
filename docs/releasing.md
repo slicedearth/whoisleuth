@@ -315,3 +315,73 @@ an older application over newer persisted data unless its readers explicitly
 support those schema versions. If compatibility is uncertain, stop writes,
 export or back up the current local and hosted state, and resolve the migration
 path before rollback.
+
+### Upgrade from 2.14 to 3.0
+
+Release 3.0 changes how a page sends hosted monitoring changes, and how one CLI
+command treats a saved workflow. It needs no new environment setting, permission
+or encryption key.
+
+Release 3.0 reads the data below as 2.14 saved it, but 2.14 cannot read it once 3.0
+has rewritten it. If you may need to go back, make these copies before the upgrade:
+
+| Data | When 3.0 rewrites it | Copy to keep |
+| --- | --- | --- |
+| Hosted monitoring state, now version 2 | At the first hosted change or scheduled check | The encrypted object, with its key and namespace. On a single host, copy the state directory after stopping the web process and the timers. |
+| Each browser or local application workspace, because Watchlists are now version 9 | As soon as 3.0 opens or unlocks the workspace, without any edit or save | A workspace backup made in 2.14, with its original files or evidence packages. For the local application, a copy of the workspace folder made while it is stopped. |
+| `monitor-tick` state file, now version 2 | When the next cycle or review is saved | The file |
+
+Opening a workspace in 3.0 is enough to convert it, even if you change nothing:
+its Watchlists are rewritten as version 9 while it starts. Release 2.14 then
+refuses to open that workspace, including its Cases and other saved work, but
+deletes nothing. While the site still runs 2.14, back up every default, named and
+encrypted workspace in every browser. A Watchlist export holds only the
+Watchlists, and a backup made in 3.0 already uses the new format.
+
+**Update legacy rollback copy**, under the workspace backup options, cannot
+downgrade data. It writes the current formats to local storage again, including
+Watchlist version 9, and replaces the older copy there. Use it only to return to a
+build that reads those formats, never in place of a backup made before the upgrade.
+
+To upgrade:
+
+1. Make the copies above before you deploy 3.0. Afterwards, the next Console visit
+   can convert that browser's workspace before it has been backed up.
+2. Deploy the site and its functions from the same build. On a single host, stop
+   the web process and the timers, replace the build, then start both.
+3. Reload every open page. A 2.14 page cannot change hosted watchlists on 3.0. Its
+   request is refused before anything is saved, and it is told to reload. Until
+   then, its Refresh button reports only an invalid response. Reloading opens the
+   workspace in 3.0, so back it up first.
+4. Update any other client of `/api/scheduled-monitor` to send the
+   [current command form](operations.md#optional-hosted-monitoring), including
+   `expectedContent` for each deletion.
+5. Update the CLI together with the site. An earlier CLI refuses a monitoring plan
+   that holds a version 9 Watchlist.
+6. Check scripts that use these commands:
+   - `workflow-run` with `--output <file> --force` but no `--json` now exits `2`
+     and leaves the file alone when it holds a saved workflow. Release 2.14
+     replaced it with a text report. Add `--json` to keep a file that can be
+     resumed, or write the text report to another file.
+   - The nameserver review from `review-evidence` is now version 2. It adds what
+     the names share, and reports the addresses of a partial observation as
+     `unknown` instead of `ready`. Its input is still version 1 and its exit codes
+     are unchanged. Update a reader that accepts only version 1.
+
+To return to 2.14:
+
+1. Stop hosted writes: set `WHOISLEUTH_SCHEDULED_MONITORING=0` and redeploy. On a
+   single host, stop the web process and the timers.
+2. Restore the copied hosted state, or choose an unused namespace and schedule the
+   watchlists again. Without either, 2.14 reports hosted monitoring as unavailable
+   and leaves the newer state as it is. Checks and reviews made in 3.0 are not in
+   the earlier copy.
+3. Deploy 2.14 with its original key, then enable monitoring again.
+4. Reload every open page. A 3.0 page cannot change hosted watchlists on 2.14. The
+   request is refused before anything is saved, and the page asks for a reload.
+5. For each browser workspace that 3.0 has opened or unlocked, import its 2.14
+   backup into an empty workspace in a separate browser profile. 2.14 refuses the
+   converted workspace even if nothing was edited in it. The converted workspace
+   stays in the original profile, where 3.0 can still open it. Work done in 3.0 is
+   not in the backup. For the local application, open the copied folder instead.
+6. Use the copied `monitor-tick` state file with the 2.14 CLI.

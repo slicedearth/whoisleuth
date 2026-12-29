@@ -12,6 +12,7 @@ import { appendWatchlistScan, normalizeWatchlistEntry, watchlistOutstanding, typ
 import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
 import { holdPageSave, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
+import { unwrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
 import { reviewScheduledWatchlistChanges, createScheduledWatchlist, emptyScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 
 const START = Date.UTC(2026, 8, 1);
@@ -525,7 +526,7 @@ test('a hosted review is shared, covers only the shown changes and reloads after
     features: [{ id: 'scheduled_monitoring', status: 'supported', execution: 'worker', scanModes: ['fast'] }], controls: null, limitations: [] }) }));
   await page.route('**/api/scheduled-monitor', async route => {
     if (route.request().method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: response() });
-    const command = route.request().postDataJSON() as { action: string; id: string; reviews: { domain: string; token: string }[] };
+    const command = unwrapScheduledMonitorCommand(route.request().postDataJSON()) as { action: string; id: string; reviews: { domain: string; token: string }[] };
     commands.push(command);
     try { state = reviewScheduledWatchlistChanges(state, command.id, command.reviews, at(3)) as typeof state; }
     catch { return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'These changes were updated or reviewed after they were opened. Refresh them; no review was recorded.', errorCode: 'SCHEDULED_MONITOR_PRECONDITION_FAILED' }) }); }
