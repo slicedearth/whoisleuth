@@ -167,7 +167,7 @@
     autocomplete="off"
     autocapitalize="none"
     spellcheck="false"
-    placeholder={selectedFile ? 'Domain, Case or IP' : 'Domain, case, brand, or IP'}
+    placeholder={selectedFile ? 'Domain, Case or IP' : 'Domain, Case, brand, IP'}
   >
   <p class="search-note">{selectedFile ? 'Only this file is searched. Nothing is imported, uploaded or matched against workspace records.' : 'This searches only data already retained in this workspace. It does not contact a provider or start a new check.'}</p>
   {#if showingPreviousIndex}<p class="state-row" role="status">Updating saved work. Results shown are from the previous index.</p>{/if}

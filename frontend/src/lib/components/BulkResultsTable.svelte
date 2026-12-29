@@ -413,7 +413,10 @@
             {:else if caseSourceState === 'idle'}<span class="source-unavailable">Case not loaded</span>
             {:else if !caseAvailable}<span class="source-unavailable">Case unavailable</span>
             {:else}
-              <span class="fact case-fact">{row.caseRecord ? caseOptions.find(option => option.value === row.caseRecord?.disposition)?.label ?? row.caseRecord.disposition : incidents.length ? `${incidents.length} Cases` : 'No Case'}</span>
+              <span class="fact case-fact">
+                {#if row.caseRecord}Case: {caseOptions.find(option => option.value === row.caseRecord?.disposition)?.label ?? row.caseRecord.disposition}
+                {:else}{incidents.length ? `${incidents.length} Cases` : 'No Case'}{/if}
+              </span>
               <div class="control">
               {#if incidents.length>1||(incidents.length===1&&!row.caseRecord)}<CasePicker id={`bulk-incident-${row.resultIndex}`} records={incidents} selectedId={row.caseRecord?.id??''} select={(id)=>selectIncident(row.domain,id)} />{/if}
               {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={async ({ currentTarget }) => {
@@ -527,7 +530,7 @@
   .source-label[data-coverage="limited"]::before { border-block-start:2px dashed var(--amber); }
   .source-label[data-coverage="unrecorded"]::before { border-block-start:1px dotted currentColor; }
   @media screen and (min-height:32rem) {
-    @container bulk-list (width >= 56rem) {
+    @container bulk-list (width >= 60rem) {
       .results-table {
         position:relative;
       --domain-width:clamp(16rem, 24cqi, 24rem);
@@ -556,18 +559,22 @@
     }
   }
   td[data-label="Website"] { overflow-wrap: normal; }
-  @container bulk-list (width >= 56rem) {
+  @container bulk-list (width >= 60rem) {
     .results-table:not(.compact-reading) .mobile-row-toggle { display:none; }
     td .source-label { padding-left:31px; }
   }
-  @container bulk-list (width >= 56rem) {
+  @container bulk-list (width >= 60rem) {
     .fixed-heading { display:inline-flex; align-items:center; min-height:28px; }
     .case-cell { grid-template-columns:minmax(max-content,1fr); }
     .case-disp,.review-state { min-width:max-content; }
   }
-  @container bulk-list (56rem <= width < 72rem) {
+  @container bulk-list (60rem <= width < 72rem) {
     .results-table :is(th,td) { padding-inline:6px; }
     .results-table thead th { letter-spacing:.02em; }
+    .results-table :is(.case-disp,.review-state) {
+      padding-inline:8px 32px;
+      background-position:right 12px center, right 7px center, right 26px center;
+    }
   }
   .case-open{color:var(--accent);font-size:var(--text-2xs);font-weight:700}
   .case-track{white-space:nowrap}
@@ -576,7 +583,7 @@
   .open-lookup:is(:hover,:focus-visible){text-decoration-thickness:2px}
   .mobile-row-toggle{display:inline-flex;align-items:center;justify-content:center;min-width:36px}
   th,.draft-actions>a,.draft-actions>button{white-space:nowrap}
-  @container bulk-list (width < 56rem) {
+  @container bulk-list (width < 60rem) {
     .domain-content{min-width:0}
     .results-table tr.risk-row { display:block; border-top:0; padding:0; }
     .results-table tr.risk-row td { padding:0 var(--space-3) var(--space-3); }
@@ -586,7 +593,7 @@
     .results-table tr > td.mobile-secondary { overflow-wrap:anywhere }
     .open-lookup,.mobile-row-toggle{min-height:44px}
   }
-  @container bulk-list (48rem <= width < 56rem) {
+  @container bulk-list (48rem <= width < 60rem) {
     /* Keep sorting and every field available while the table is too narrow for eight columns. */
     thead,thead tr { display:flex; flex-wrap:wrap; width:100%; }
     thead tr { align-items:center; padding:0; border-top:1px solid var(--border); }
@@ -601,7 +608,7 @@
     .results-table tbody td[data-label="Actions"] { grid-column:1/-1; }
     .results-table td.no-actions { display:none; }
   }
-  @container bulk-list (width < 56rem) {
+  @container bulk-list (width < 60rem) {
     .compact-choice { display:none; }
     tr.chosen { box-shadow:inset 3px 0 var(--interface-accent) }
     tr.chosen td:first-child { box-shadow:none }
@@ -620,7 +627,7 @@
     .results-table tr:not(.mobile-expanded) td.mobile-secondary { display:block;grid-column:auto; }
     .results-table td.no-actions,.results-table tr:not(.mobile-expanded) td.mobile-secondary:not([data-label="Website"],[data-label="Review"],[data-label="Case"]:not(.no-case)){display:none}
   }
-  @container bulk-list (36rem <= width < 56rem) {
+  @container bulk-list (36rem <= width < 60rem) {
     .results-table tr { grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr)); align-items:start }
     .results-table tbody tr:not(.mobile-expanded) { grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) }
     .results-table td:first-child { grid-column:1; }
@@ -632,7 +639,7 @@
     .results-table tr.mobile-expanded > td[data-label="Review"] + td[data-label="Case"] { grid-column:span 2; }
   }
   .website-label{display:none}
-  @container bulk-list (width < 56rem) {
+  @container bulk-list (width < 60rem) {
     tr:not(.mobile-expanded) .website-label:not(.implicit){display:inline;margin-inline-end:.28em}
     .results-table tbody tr.mobile-expanded > td[data-label="Website"]:has(.implicit)::before{content:none}
     .results-table tbody tr.chosen{box-shadow:inset 3px 0 var(--interface-accent)}
@@ -660,9 +667,10 @@
     .results-table tbody tr:not(.mobile-expanded) > td[data-label="Review"]{color:var(--muted);font-size:.8rem}
   }
   @container bulk-list (width < 36rem){
-    .results-table tbody tr:not(.mobile-expanded){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,37%);gap:2px 10px;border-top:1px solid var(--border);align-items:center;padding:3px 0 8px 44px}
+    .results-table tbody tr:not(.mobile-expanded){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,46%);gap:2px 10px;border-top:1px solid var(--border);align-items:center;padding:3px 0 8px 44px}
     .results-table tbody tr:not(.mobile-expanded)>td:first-child{grid-column:1/-1;margin-left:-44px}
     .results-table tbody tr:not(.mobile-expanded)>td:not(:first-child){grid-column:auto;min-width:0}
+    .results-table tbody tr:not(.mobile-expanded)>td[data-label="Case"]{grid-column:1/-1}
     .domain .star{display:inline-grid;place-items:center;min-width:44px;min-height:44px;padding:0}
     .results-table tbody tr:not(.mobile-expanded) :global(.bulk-risk){min-width:0}
     .results-table tbody tr:not(.mobile-expanded) td[data-label=Risk] :global(.risk-band){white-space:normal;text-align:right;justify-self:end}
@@ -678,7 +686,7 @@
   @media (min-width:901px) {
     .domain .star { align-self:center }
     .results-table tbody tr.marked, .results-table tbody tr.marked:hover { background:var(--selection-surface) }
-    @container bulk-list (width >= 56rem) {
+    @container bulk-list (width >= 60rem) {
       .results-table tbody tr.marked > :is(td[data-label="Domain"],td[data-frozen=true]) {
         background:linear-gradient(var(--selection-surface),var(--selection-surface)),var(--panel);
       }
@@ -688,13 +696,17 @@
     .mark-actions {justify-content:space-between}
     .mark-actions button {min-height:44px}
   }
-  @container bulk-list (width >= 56rem){
+  @container bulk-list (width >= 60rem){
     .results-table.results-table{--domain-width:clamp(12rem,21cqi,20rem);max-block-size:calc(100dvh - var(--console-toolbar-height,62px) - 128px)}
     .results-table td[data-label="Domain"],.results-table th:first-child{min-width:var(--domain-width);max-width:var(--domain-width)}
     .results-table [data-frozen]{min-width:var(--chosen-width,auto)}
-    .results-table td[data-label="Risk"]{min-width:var(--chosen-width,6.5rem)}
+    .results-table td[data-label="Risk"]{min-width:var(--chosen-width,7rem)}
     .results-table [data-frozen=true]{position:sticky;left:var(--domain-width);z-index:1;background:var(--panel-raised);box-shadow:1px 0 var(--border)}
     .results-table th[data-frozen=true]{z-index:3}
     td .source-label{font-size:.78rem;line-height:1.4}
+  }
+  @container bulk-list (60rem <= width < 66rem) {
+    /* Only reserve space for the full set when all eight standard columns need it. */
+    .results-table:has(thead th:nth-child(8)) { --domain-width:min(21cqi,100cqi - 49rem); }
   }
 </style>

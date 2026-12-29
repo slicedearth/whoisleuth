@@ -41,6 +41,16 @@ for (const viewport of VIEWPORTS) {
         await page.evaluate(() => document.fonts.ready);
         await expect(header.getByRole('link', { name: 'WHOISleuth Dashboard', exact: true })).toBeVisible();
         await expect(workspace).toBeVisible();
+        await expect(workspace).toHaveAccessibleName('Workspace: Default');
+        const workspaceLabel = workspace.getByText('Workspace', { exact: true });
+        const workspaceIcon = workspace.locator('[data-icon="workspace"]');
+        if (viewport.width <= 480) {
+          await expect(workspaceIcon).toBeVisible();
+          await expect(workspaceLabel).toBeHidden();
+        } else {
+          await expect(workspaceLabel).toBeVisible();
+          await expect(workspaceIcon).toBeHidden();
+        }
         await workspace.press('Enter');
         await expect(settings.getByRole('note', { name: 'Backend', exact: true })).toBeVisible();
         await expect(settings.getByRole('note', { name: 'Active workspace' })).toContainText('Default');
@@ -149,6 +159,18 @@ for (const viewport of VIEWPORTS) {
       expect(drawerBox.y + drawerBox.height).toBeLessThanOrEqual(dock.y + 2);
       expect(dock.y + dock.height).toBeCloseTo(viewport.height, 0);
       expect(dock.height).toBeGreaterThanOrEqual(58);
+
+      if (viewport.width === 320) {
+        // A larger safe area can change the dock height while the drawer is open.
+        await bar.evaluate(element => { element.style.paddingBottom = '24px'; });
+        const enlarged = await boundingBox(bar);
+        expect(enlarged.height).toBeGreaterThan(dock.height);
+        await expect.poll(async () => {
+          const box = await boundingBox(drawer);
+          return box.y + box.height;
+        }).toBeLessThanOrEqual(enlarged.y + 2);
+        await bar.evaluate(element => { element.style.removeProperty('padding-bottom'); });
+      }
 
       await expect(page.locator('a[href="/privacy"]')).toHaveCount(1);
       await expect(page.getByRole('link', { name: 'Privacy' })).toHaveCount(0);

@@ -285,6 +285,8 @@ test('the console command palette filters destinations and remains keyboard oper
   await expect(mobileSearch).toHaveAttribute('aria-activedescendant', `command-option-${commandCount - 1}`);
   const lastMobileOption = dialog.getByRole('option').nth(commandCount - 1);
   await expect(lastMobileOption).toHaveAttribute('aria-selected', 'true');
+  const description = await boundingBox(lastMobileOption.locator('small'));
+  expect(description.width).toBeGreaterThan((await boundingBox(lastMobileOption)).width / 2);
   await expect.poll(() => lastMobileOption.evaluate((option) => {
     const list = option.closest('#command-results');
     const palette = option.closest('[role="dialog"]');

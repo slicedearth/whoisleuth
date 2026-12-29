@@ -1457,7 +1457,10 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
     const single = row('one-case.example');
-    if (width === 320 && theme === 'light') await single.getByRole('button', { name: 'Show details for one-case.example' }).click();
+    if (width === 320 && theme === 'light') {
+      await expect(single.getByText('Case: Unreviewed', { exact: true })).toBeVisible();
+      await single.getByRole('button', { name: 'Show details for one-case.example' }).click();
+    }
     const disposition = single.getByRole('combobox', { name: 'Disposition for one-case.example' });
     await expectOptionTextFits(disposition, 'all');
     await expectOptionTextFits(single.getByLabel('Review state for one-case.example'), 'all');

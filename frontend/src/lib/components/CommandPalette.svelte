@@ -432,8 +432,8 @@
     .local-actions button{flex:auto;min-height:44px;padding-inline:6px}
     .command-search{margin:10px}
     ul{grid-template-columns:minmax(0,1fr);gap:3px;max-height:none;padding:0 8px 12px;overflow-y:auto}
-    li button{min-height:44px;padding:7px 9px}
-    small,em[data-command-group]{display:none}
+    li button{min-height:44px;padding:7px 9px;flex-direction:column;align-items:stretch;gap:4px}
+    .command-meta{padding-inline-start:28px;flex-wrap:wrap}
     .command-current{font-size:var(--text-2xs)}
     strong{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
   }
@@ -446,7 +446,6 @@
     .command-palette label[for=command-search],.brief-hints{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
     #command-results{max-height:none;flex:1;min-height:90px}
     .command-palette .command-copy small{display:block;white-space:normal;overflow:visible;overflow-wrap:anywhere;font:400 .8rem/1.4 var(--font-sans);margin-top:2px}
-    .command-palette .command-meta em[data-command-group]{display:block;font-size:var(--text-2xs)}
     .command-palette .search-modes{padding:0;background:none;border:0;border-radius:0;margin-bottom:10px}
     .command-palette .search-modes button{border-radius:0;border:0;border-bottom:2px solid var(--border)}
     .command-palette .search-modes [aria-pressed=true]{background:none;border-color:var(--accent2);color:var(--text)}

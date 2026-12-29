@@ -221,7 +221,7 @@
     grid-column: 1/-1;
     white-space: normal;
   }
-  @container bulk-list (width >= 56rem) {
+  @container bulk-list (width >= 60rem) {
     .shell .triage .results-table:not(.compact-reading) .domain-cell {
       grid-template-columns: 24px minmax(0, 1fr);
     }
@@ -230,7 +230,7 @@
       column-gap: 4px;
     }
   }
-  @container bulk-list (56rem <= width < 66rem) {
+  @container bulk-list (60rem <= width < 66rem) {
     .shell .triage .results-table td {
       padding-inline: 5px;
     }

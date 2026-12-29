@@ -1151,13 +1151,11 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 @media (max-width: 380px) {
   .shell > header > a { gap: 6px; }
   .shell > header > a strong { font-size: .875rem; }
-  .console-header-actions { gap: 6px; }
   .console-sign-out { padding-inline: 9px; }
 }
 
 @media (max-width: 330px) {
   .shell > header { padding-inline: 8px; }
-  .console-header-actions { gap: 4px; }
   .console-sign-out { padding-inline: 8px; font-size: var(--text-2xs); }
 }
 
@@ -1180,8 +1178,8 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
   }
 }
 
-@container bulk-list (width < 56rem) {
-  /* A tablet with a side panel can leave less room than a phone in landscape. */
+@container bulk-list (width < 60rem) {
+  /* Below 60rem the standard columns and Case controls no longer fit side by side. */
   .results-table { overflow: visible; }
   .results-table table { display: block; }
   .results-table tbody { display: grid; }

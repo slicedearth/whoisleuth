@@ -68,7 +68,7 @@
   }
   .risk-toggle:hover,.risk-toggle[aria-expanded=true]{text-decoration-color:currentColor;text-decoration-thickness:2px}
   .risk-toggle:focus-visible,.risk-detail>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  @container bulk-list (width < 56rem) {
+  @container bulk-list (width < 60rem) {
     .bulk-risk{min-width:0;max-width:none}
     .risk-toggle{min-height:44px}
   }

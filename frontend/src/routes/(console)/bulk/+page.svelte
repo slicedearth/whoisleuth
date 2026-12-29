@@ -310,6 +310,7 @@
     rows: [],
   });
   let bulkReviewStatus = $state('');
+  const rowCountLabel = (count: number) => count === 1 ? '1 row' : count + ' rows';
   let bulkReviewSourceState = $state<BrowserLocalCollectionLoadState>('idle');
   let localContextStatus = $state('');
   let workspaceToolsOpen = $state(false);
@@ -1575,7 +1576,7 @@
       cancelled: session.state === 'cancelled',
     });
     view.page = 1;
-    status = `Loaded ${session.name}: ${results.length} of ${session.domains.length} rows settled. Contact records were not retained.${quarantined ? ` Withheld profile-derived trust, matches, and Risk for ${quarantined} row${quarantined === 1 ? '' : 's'} whose saved provenance does not match the current settled profile context.` : ''}`;
+    status = `Loaded ${session.name}: ${results.length} of ${rowCountLabel(session.domains.length)} settled. Contact records were not retained.${quarantined ? ` Withheld profile-derived trust, matches, and Risk for ${rowCountLabel(quarantined)} whose saved provenance does not match the current settled profile context.` : ''}`;
     void ensurePrimaryResultContext();
     void tick().then(() => {
       if (moduleController.signal.aborted || queueRestoreRequest !== restoreRequest
@@ -1643,8 +1644,9 @@
     try{
       const {store,previous,updated}=await api.reviewTogether(new Map(visible.map(r=>[r.domain,bulkReviewStateByDomain.get(r.domain)||'unreviewed'])),state);
       bulkReviewStore=store;
-      bulkReviewStatus=domains.length+' rows marked '+state+'.';
-      registerAnalystUndo({kind:'bulk_review_state',action:'Marked '+state,affectedRecord:domains.length+' rows',
+      const affectedRecord = rowCountLabel(domains.length);
+      bulkReviewStatus = affectedRecord + ' marked ' + state + '.';
+      registerAnalystUndo({kind:'bulk_review_state',action:'Marked '+state,affectedRecord,
         undo:async()=>{bulkReviewStore=await api.undoTogether(previous,updated);return 'Restored row review states.'}});
     }catch(error){bulkReviewStatus=error instanceof Error?error.message:'Row reviews could not be changed.';}
   }
@@ -2043,7 +2045,11 @@
   <section id="results" class={['triage',{drawer:filtersOpen}]} tabindex="-1" aria-labelledby="bulk-results-title">
     <div class="results-heading">
       <h2 id="bulk-results-title" tabindex="-1">Results</h2>
-      <p>{filtered.length} of {results.length} rows{results.length > filtered.length ? ` · ${results.length - filtered.length} hidden by filters` : ''}{#if shortlistSourceState !== 'ready'} · {shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}{/if}</p>
+      <p>
+        {results.length === 1 && filtered.length === 1 ? '1 row' : `${filtered.length} of ${rowCountLabel(results.length)}`}
+        {#if results.length > filtered.length} · {results.length - filtered.length} hidden by filters{/if}
+        {#if shortlistSourceState !== 'ready'} · {shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}{/if}
+      </p>
       {#if shortlistSourceState === 'ready' && (selectedRows.length || hiddenSelection)}
         <div class="selection-line">
           <button type="button" onclick={() => void openSelectionActions()} aria-label={selectedRows.length+' selected · Selection actions'}>

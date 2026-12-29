@@ -60,6 +60,7 @@
   let navOpen = $state(false);
   const comparing = $derived(desk.open && desk.page === 'Compare');
   let mobileBar = $state<HTMLElement>();
+  let mobileBarHeight = $state(0);
 
   let commandOpen = $state(false);
   let startInSavedWork = $state(false);
@@ -505,7 +506,9 @@
   {#if !localApplication}<section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading the other workspaces." unavailableLabel="The other workspaces could not be loaded. Reload the page to retry." /></section>{/if}
 {:else}
   <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
-  <div class={['shell', { reading, comparing, open: navOpen, 'rail-only': railOnly, 'menu-in-header': menuInHeader }]} data-sveltekit-preload-data="tap" style:--triage-notice-height="0px">
+  <div class={['shell', { reading, comparing, open: navOpen, 'rail-only': railOnly, 'menu-in-header': menuInHeader }]}
+    data-sveltekit-preload-data="tap" style:--triage-notice-height="0px"
+    style:--measured-dock-height={mobileBar && mobileBarHeight ? mobileBarHeight + 'px' : undefined}>
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       {#if !reading && menuInHeader}{@render menuButton()}{/if}
@@ -524,6 +527,7 @@
               title={`Workspace: ${workspaceName}`} aria-label={`Workspace: ${workspaceName}`}
               aria-haspopup="dialog" aria-controls="workspace-panel" onclick={openWorkspace}>
               {#if marker !== 'none'}<span class={['tab-marker',marker]} aria-hidden="true"></span>{/if}
+              <span class="workspace-icon"><IntelligenceIcon name="workspace" size={20}/></span>
               <span class="workspace-name">{workspaceName === 'Default' || workspaceName === 'Loading…' ? 'Workspace' : workspaceName}</span>
               <IntelligenceIcon name="chevron-down" size={14}/>
             </button>
@@ -606,7 +610,8 @@
       </div>
     </header>
     {#if !reading && !menuInHeader}
-      <nav class="phone-nav" aria-label="Main destinations" bind:this={mobileBar} inert={commandOpen}>
+      <nav class="phone-nav" aria-label="Main destinations" bind:this={mobileBar} inert={commandOpen}
+        bind:borderBoxSize={null, boxes => { mobileBarHeight = borderSize(boxes).height; }}>
         {#each quickDestinations as item}
           <a href={item.href} aria-current={isNavigationItemActive(item,page.url) ? 'page' : undefined}
             onclick={quickLink}><IntelligenceIcon name={item.icon} size={19}/>{item.label}</a>
@@ -698,7 +703,7 @@
   }
   .tab-marker{flex:none;width:9px;height:9px;border-radius:50%}
   .tab-marker.blue{background:#3687c4}.tab-marker.amber{background:#bc852d}.tab-marker.violet{background:#926dc9}
-  .sign-out-icon{display:none}
+  .sign-out-icon,.workspace-icon{display:none}
   .sign-out-control .console-sign-out{display:inline-flex;align-items:center;justify-content:center;background:none;color:var(--muted);border-color:transparent;cursor:pointer}
   .sign-out-control .console-sign-out:hover,.sign-out-control .console-sign-out:focus-visible{background:var(--control-hover);color:var(--text)}
   .sign-out-control .console-sign-out:disabled{cursor:wait}
@@ -709,8 +714,6 @@
     .sign-out-icon{display:grid;place-items:center}
   }
   @media(max-width:900px){.shell .workspace-trigger .workspace-name{max-inline-size:min(10rem,calc(100vw - 355px))}}
-  @media(max-width:480px){.shell .workspace-trigger .workspace-name{max-inline-size:calc(100vw - 260px)}}
-  @media(max-width:380px){.shell .workspace-trigger .workspace-name{max-inline-size:calc(100vw - 242px)}}
   .preferences label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:44px;font-size:var(--text-sm)}
   .reading-option { display:grid; gap:6px }
   .preferences select{max-width:100%}
@@ -747,9 +750,13 @@
     .workspace-tools button{padding-inline:4px}
   }
   @media(max-width:380px){
-    .shell .console-header-actions{--console-icon-control-width:44px;gap:2px}
     .shell>header{padding-inline:8px;gap:12px}
-    .workspace-trigger{padding-inline:6px;gap:4px}
+  }
+  @media(max-width:480px){
+    .workspace-trigger{width:var(--console-icon-control-width);padding:0}
+    .workspace-trigger .workspace-name,.workspace-trigger :global([data-icon="chevron-down"]){display:none}
+    .workspace-icon{display:grid;place-items:center}
+    .tab-marker{position:absolute;top:4px;right:4px;width:7px;height:7px}
   }
   .presentation-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
   .console-top,.investigation-content,.tab-references{min-width:0}
@@ -824,19 +831,18 @@
     .comparing .console-context,.comparing .investigation-content,.comparing main :global(footer){visibility:hidden}
   }
   @media screen and (max-width:900px), screen and (max-width:1000px) and (max-height:455px) {
-    /* Keep the same offset through rotation, including when an open menu changes sides. */
-    .shell {--console-toolbar-height:52px;--dock-height:calc(58px + env(safe-area-inset-bottom));--reading-top:var(--console-toolbar-height)}
+    /* The measured bar includes wrapped favourites, enlarged text and the safe area. */
+    .shell {--console-toolbar-height:52px;--dock-height:var(--measured-dock-height,calc(58px + env(safe-area-inset-bottom)));--reading-top:var(--console-toolbar-height)}
     .shell:not(.reading) > main{padding-bottom:calc(24px + var(--dock-height))}
     .phone-nav {
       position:fixed; z-index:40; inset:auto 0 0;
-      display:grid;grid-template-columns:1.2fr repeat(4,minmax(0,1fr));align-items:stretch;
+      display:grid;grid-template-columns:minmax(min(5.5rem,30%),1.2fr) repeat(4,minmax(0,1fr));align-items:stretch;
       background:var(--panel);border-top:1px solid var(--border-strong);padding-bottom:env(safe-area-inset-bottom);
     }
     .phone-nav :is(a,button) {display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;
       min-width:0;min-height:57px;padding:4px 1px;background:none;color:var(--muted);text-decoration:none;
       border:0;border-top:3px solid transparent;border-radius:0;font:580 clamp(.75rem,3.2vw,.8125rem)/1.25 var(--font-sans);overflow-wrap:anywhere}
     .phone-nav :is([aria-current],[aria-expanded=true]) {color:var(--interface-accent);border-color:currentColor;font-weight:700}
-    @media(max-width:400px){.phone-nav{grid-template-columns:clamp(72px,4.25rem,31%) repeat(4,minmax(0,1fr))}}
     .phone-nav :focus-visible{outline-offset:-3px}
     #console-navigation .console-nav-group:has(a.quick):not(:has(a:not(.quick))),#console-navigation nav a.quick {display:none}
     .shell > #console-navigation {inset:auto 0 var(--dock-height) auto;height:auto;max-height:calc(100dvh - var(--console-toolbar-height) - var(--dock-height));width:min(100%,34rem);padding:10px 0 0;border-radius:16px 16px 0 0;box-shadow:0 -4px 24px rgb(0 0 0/.14);transform:translateY(12px);scroll-padding-bottom:12px}
@@ -889,20 +895,11 @@
     .shell.menu-in-header .workspace-name {max-inline-size:min(10rem,calc(100vw - 404px))}
     @media (max-width:540px) {
       .menu-in-header > header {gap:6px;padding-inline:3px 8px}
-      .shell.menu-in-header .console-header-actions {--console-icon-control-width:44px;gap:2px}
-      .shell.menu-in-header .workspace-trigger {padding-inline:6px;gap:4px}
       .shell.menu-in-header .workspace-name {max-inline-size:calc(100vw - 304px)}
     }
     @media (max-width:380px) {
       .shell.menu-in-header > header {gap:8px;padding-inline:2px 6px}
       .shell.menu-in-header .menu-toggle {margin-inline-end:-4px}
-      .shell.menu-in-header .workspace-name {max-inline-size:calc(100vw - 282px)}
-    }
-    @media (max-width:364px) {
-      .shell.menu-in-header .workspace-trigger :global(svg){display:none}
-      .shell.menu-in-header .workspace-trigger:has(.tab-marker) {padding-inline:4px;gap:3px;font-size:.75rem}
-      .shell.menu-in-header .workspace-trigger {max-inline-size:calc(100vw - 232px)}
-      .shell.menu-in-header .workspace-name {max-inline-size:100%}
     }
   }
 </style>

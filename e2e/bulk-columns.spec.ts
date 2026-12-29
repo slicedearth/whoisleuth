@@ -53,6 +53,7 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
   await page.goto('/bulk');
   await runBulkScan(page, ['columns.example']);
   await selectBulkResultView(page, 'List');
+  await expect(page.locator('.results-heading > p')).toHaveText('1 row');
   const picker = page.locator('.column-picker');
   await picker.locator(':scope > summary').click();
   const empty = picker.getByRole('button', { name: /^Hide empty columns/u });
@@ -235,6 +236,8 @@ test('Bulk marks keep row positions, separate targets and return focus beside th
   const review = page.locator('.list-tools').getByRole('button', { name: 'Mark reviewed' });
   await review.press('Enter');
   await expect(table.getByLabel('Review state for ' + long)).toHaveValue('reviewed');
+  await expect(page.getByRole('status', { name: 'Bulk review action status' })).toHaveText('1 row marked reviewed.');
+  await expect(page.getByRole('region', { name: 'Undo analyst change' }).getByText('1 row', { exact: true })).toBeVisible();
   await expect(review).toBeFocused();
   await table.getByRole('button', { name: 'Create case for ' + long }).click();
   for (const width of [1440, 1280]) {
