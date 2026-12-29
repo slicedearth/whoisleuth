@@ -121,9 +121,15 @@ test('every reader of a DNS query withholds its conclusion when the status and d
     assert.equal(build(), settled, label);
     // Evidence saved before the detail was kept is still read.
     assert.equal(build(null), settled, label + ' without a detail');
-    const contradictions = (records ?? answers[family]!).length ? ['timeout', 'name_not_found'] : ['timeout', 'records'];
+    const present = (records ?? answers[family]!).length > 0;
+    const contradictions = present ? ['timeout', 'name_not_found'] : ['timeout', 'records'];
     for (const detail of contradictions) assert.equal(build(detail), withheld, label + ' with ' + detail);
     for (const limit of limits) assert.equal(read(dnsEvidence({ [family]: { ...(records ? { records } : {}), limit } })), limited, label + ' ' + JSON.stringify(limit));
+    // A settled status that reports no records contradicts the ones beside it, even when its own detail agrees with it.
+    if (present && label !== 'displayed records') {
+      const absent = { status: 'not_found', detail: 'no_data' };
+      assert.equal(read(dnsEvidence({ [family]: { ...(records ? { records } : {}), limit: absent } })), withheld, label + ' beside a status without records');
+    }
     // Another family's contradiction does not decide this one.
     const unrelated = family === 'spf' ? 'caa' : 'spf';
     if (family !== 'dmarc') assert.equal(read(dnsEvidence({ ...(records ? { [family]: { records } } : {}), [unrelated]: { detail: 'timeout' } })), settled, label + ' beside ' + unrelated);

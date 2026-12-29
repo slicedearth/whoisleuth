@@ -25,7 +25,19 @@ export type CriticalMutant = Readonly<{
     | 'retained_fixture_freshness'
     | 'retired_contract_refusal'
     | 'verification_inventory_identity'
-    | 'verification_run_integrity';
+    | 'verification_run_integrity'
+    | 'monitor_publisher_comparison'
+    | 'monitor_answer_completeness'
+    | 'monitor_receipt_time'
+    | 'monitor_member_order'
+    | 'monitor_history_continuity'
+    | 'monitor_score_model'
+    | 'monitor_unanswered_field'
+    | 'case_contact_first_answer'
+    | 'case_decision_order'
+    | 'publication_time_bound'
+    | 'contact_role'
+    | 'dns_absence_contradiction';
   search: string;
   replacement: string;
   focusedTests: readonly string[];
@@ -187,6 +199,102 @@ export const CRITICAL_MUTATION_MANIFEST: readonly CriticalMutant[] = Object.free
     search: '  if (!completeBulkSourceState(earlierState) || !completeBulkSourceState(laterState)) {',
     replacement: '  if (false) {',
     focusedTests: Object.freeze(['test/comparison-ledger.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'monitor-registrar-compares-one-publisher',
+    area: 'monitor_publisher_comparison',
+    search: '  if (registrationFieldSource(recorded, field) === source) return recorded;',
+    replacement: '  if (registrationFieldSource(recorded, field)) return recorded;',
+    focusedTests: Object.freeze(['test/monitor-check-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'monitor-partial-answer-stays-unknown',
+    area: 'monitor_answer_completeness',
+    search: "    if (value === null || coverage && !checked && compactRegistrationState(coverage, supplier) !== 'complete') return null;",
+    replacement: '    if (value === null) return null;',
+    focusedTests: Object.freeze(['test/monitor-check-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'monitor-receipt-time-is-not-an-observation',
+    area: 'monitor_receipt_time',
+    search: '  row ? suppliedObservationTime(row) : null;',
+    replacement: '  row ? retainedCheckTime(row).observedAt : null;',
+    focusedTests: Object.freeze(['test/monitor-check-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'monitor-older-member-check-is-not-newer',
+    area: 'monitor_member_order',
+    search: "  if (stored !== null && supplied !== null && supplied < stored) return 'older';",
+    replacement: '',
+    focusedTests: Object.freeze(['test/monitor-check-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'monitor-keeps-the-other-publisher-value',
+    area: 'monitor_history_continuity',
+    search: '      if (alternate && alternate.source !== primary) {',
+    replacement: '      if (alternate && alternate.source === primary) {',
+    focusedTests: Object.freeze(['test/monitor-check-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'monitor-score-requires-the-same-model',
+    area: 'monitor_score_model',
+    search: '(riskModelVersion === undefined || previous.riskModelVersion !== riskModelVersion)',
+    replacement: '(riskModelVersion === undefined)',
+    focusedTests: Object.freeze(['test/monitor-check-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'monitor-unanswered-field-confirms-nothing',
+    area: 'monitor_unanswered_field',
+    search: '  return row && isComparable(field, row[field], row) ? row[field] : undefined;',
+    replacement: '  return row ? row[field] : undefined;',
+    focusedTests: Object.freeze(['test/monitor-check-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'case-contact-keeps-its-first-answer',
+    area: 'case_contact_first_answer',
+    search: '    if (alreadyRecorded) {',
+    replacement: '    if (false) {',
+    focusedTests: Object.freeze(['test/case-contact-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'case-decision-follows-the-recorded-one',
+    area: 'case_decision_order',
+    search: '  if (Date.parse(occurredAt) < Date.parse(previous)) {',
+    replacement: '  if (false) {',
+    focusedTests: Object.freeze(['test/case-contact-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'publication-cannot-follow-its-lookup',
+    area: 'publication_time_bound',
+    search: '  const time = registrationTime(value, boundary ?? value).observedAt;',
+    replacement: '  const time = registrationTime(value, value).observedAt;',
+    focusedTests: Object.freeze(['test/case-contact-sequences.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'contact-role-follows-its-holder',
+    area: 'contact_role',
+    search: "contact.abuseContactOf === 'publisher' ? publisher : contact.abuseContactOf === 'registrar' ? registrar : null",
+    replacement: "contact.abuseContactOf === 'publisher' ? registrar : contact.abuseContactOf === 'registrar' ? publisher : null",
+    focusedTests: Object.freeze(['test/browser-case-workflows.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'dns-records-contradict-an-absence',
+    area: 'dns_absence_contradiction',
+    search: "present && state === 'not_found' || !present && readDnsQueryOutcome(value) === 'records'",
+    replacement: "!present && readDnsQueryOutcome(value) === 'records'",
+    focusedTests: Object.freeze(['test/dns-query-outcome.test.mts']),
     timeoutMs: 20_000,
   }),
 ]);
