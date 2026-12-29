@@ -2,8 +2,9 @@ import { openCaseSection, openConsoleView } from './console-navigation';
 import type { Page, TestInfo } from '@playwright/test';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { updateCase } from '../packages/cases/case-record-operations.mts';
+import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { expect } from './fixtures';
-import { migrateLegacyBrowserData } from './helpers';
+import { convertWorkspace, migrateLegacyBrowserData } from './helpers';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 
 export interface SnapshotOverrides {
@@ -146,6 +147,7 @@ export async function openSeededTimelineCase(
   await migrateLegacyBrowserData(page, {
     'whois-rdap-cases-v1': { version: schemaVersion, cases: records },
   }, { destination: '/monitor' });
+  if (schemaVersion < CASE_SCHEMA_VERSION) await convertWorkspace(page);
   await openConsoleView(page, 'cases');
   await page.locator('.case-head', { hasText: domain }).click();
   await openCaseSection(page, 'Evidence');

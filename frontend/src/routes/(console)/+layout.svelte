@@ -26,7 +26,8 @@
   import { borderSize } from '#lib/resize-entry.ts';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import { reloadDeferredModulePage } from '#lib/deferred-module.ts';
-  import { initializeBrowserLocalData, type BrowserLocalDataServiceState } from '#lib/browser-local-data-service.ts';
+  import { approveBrowserLocalDataUpgrade, initializeBrowserLocalData, type BrowserLocalDataServiceState } from '#lib/browser-local-data-service.ts';
+  import type { BrowserLocalDataUpgradeReview } from '#lib/browser-local-data.ts';
   import { clearConsoleWorkflowState, subscribeSelectedConsoleCase, clearConsoleReferenceView, readConsoleReferenceView, subscribeConsoleReferenceView, CONSOLE_SAVED_WORK_SEARCH } from '#lib/console-workflow-state.ts';
   import { hasUnlockedBrowserWorkspace, lockBrowserWorkspace } from '#lib/browser-workspace-unlock.ts';
   import { isLocalApplication } from '#lib/local-application-context.ts';
@@ -269,6 +270,14 @@
     localData=await initializeBrowserLocalData();
   }
 
+  async function convertWorkspace(review: BrowserLocalDataUpgradeReview){
+    localData={state:'initializing'};
+    localData=await approveBrowserLocalDataUpgrade(review);
+    await tick();
+    // A changed review focuses its own heading.
+    (localData.state === 'ready' ? document.querySelector<HTMLElement>('#main-content') : storageErrorHeading)?.focus();
+  }
+
   async function createSavedViewStorage(){
     if (localData.state !== 'error' || localData.code !== 'LOCAL_DATA_MISSING') return;
     if (!window.confirm('Create empty saved case view storage in this workspace? This does not recover lost views. If views were previously saved here, restore a verified backup instead. Existing records and files will not be replaced.')) return;
@@ -486,6 +495,14 @@
     </section>
   </div>
   <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading workspace recovery options." unavailableLabel="Workspace recovery could not be loaded. Reload the page to retry." /></section>
+{:else if localData.state==='upgrade'}
+  <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/WorkspaceUpgradePreview.svelte')}
+    props={{review:localData.review,changed:localData.changed,localApplication,onconvert:convertWorkspace,onrefresh:retryLocalData,
+      onreview:(review: BrowserLocalDataUpgradeReview)=>{localData={state:'upgrade',review,changed:true};}}}
+    loadingLabel="Loading the workspace review." unavailableLabel="The workspace review could not be loaded. Nothing was changed. Reload the page to retry." />
+    <p class="login-links"><a href="/privacy">Review storage and privacy details</a></p>
+  </section>
+  {#if !localApplication}<section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading the other workspaces." unavailableLabel="The other workspaces could not be loaded. Reload the page to retry." /></section>{/if}
 {:else}
   <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
   <div class={['shell', { reading, comparing, open: navOpen, 'rail-only': railOnly, 'menu-in-header': menuInHeader }]} data-sveltekit-preload-data="tap" style:--triage-notice-height="0px">

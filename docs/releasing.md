@@ -323,20 +323,25 @@ command treats a saved workflow. It needs no new environment setting, permission
 or encryption key.
 
 Release 3.0 reads the data below as 2.14 saved it, but 2.14 cannot read it once 3.0
-has rewritten it. If you may need to go back, make these copies before the upgrade:
+has rewritten it. If you may need to go back, make these copies first:
 
 | Data | When 3.0 rewrites it | Copy to keep |
 | --- | --- | --- |
 | Hosted monitoring state, now version 2 | At the first hosted change or scheduled check | The encrypted object, with its key and namespace. On a single host, copy the state directory after stopping the web process and the timers. |
-| Each browser or local application workspace, because Watchlists are now version 9 | As soon as 3.0 opens or unlocks the workspace, without any edit or save | A workspace backup made in 2.14, with its original files or evidence packages. For the local application, a copy of the workspace folder made while it is stopped. |
+| Each browser or local application workspace, because Watchlists are now version 9 | When you choose **Convert and open** in the review that 3.0 shows first | A workspace backup made in 2.14, or the backup for 2.14 that the review offers, with the original files or evidence packages. For the local application, a copy of the workspace folder made while it is stopped. |
 | `monitor-tick` state file, now version 2 | When the next cycle or review is saved | The file |
 
-Opening a workspace in 3.0 is enough to convert it, even if you change nothing:
-its Watchlists are rewritten as version 9 while it starts. Release 2.14 then
-refuses to open that workspace, including its Cases and other saved work, but
-deletes nothing. While the site still runs 2.14, back up every default, named and
-encrypted workspace in every browser. A Watchlist export holds only the
-Watchlists, and a backup made in 3.0 already uses the new format.
+Release 3.0 does not convert a workspace by opening or unlocking it. It first shows
+[what changes and how to keep a way back](browser-local-data.md#review-before-an-earlier-workspace-is-converted),
+and writes nothing until you choose **Convert and open**. Every default, named and
+encrypted workspace in every browser has its own review. After the conversion,
+2.14 refuses to open that workspace, including its Cases and other saved work, but
+deletes nothing. A Watchlist export holds only the Watchlists, and a backup made
+after the conversion already uses the new format.
+
+Until it is converted, a workspace cannot be used in 3.0. **Leave unchanged** keeps
+it for 2.14, for example while you make a backup there. A workspace without saved
+records, or already in the current formats, opens directly.
 
 **Update legacy rollback copy**, under the workspace backup options, cannot
 downgrade data. It writes the current formats to local storage again, including
@@ -345,14 +350,16 @@ build that reads those formats, never in place of a backup made before the upgra
 
 To upgrade:
 
-1. Make the copies above before you deploy 3.0. Afterwards, the next Console visit
-   can convert that browser's workspace before it has been backed up.
+1. Copy the hosted state and the `monitor-tick` state file before you deploy 3.0.
+   Back up important workspaces in 2.14 as well. The review in 3.0 can still
+   prepare a backup for 2.14, but unfinished Case drafts, evidence-first Cases and
+   certificate-search history are in neither backup. Save or download those first.
 2. Deploy the site and its functions from the same build. On a single host, stop
    the web process and the timers, replace the build, then start both.
 3. Reload every open page. A 2.14 page cannot change hosted watchlists on 3.0. Its
    request is refused before anything is saved, and it is told to reload. Until
-   then, its Refresh button reports only an invalid response. Reloading opens the
-   workspace in 3.0, so back it up first.
+   then, its Refresh button reports only an invalid response. After reloading, the
+   review appears for each workspace that has not been converted.
 4. Update any other client of `/api/scheduled-monitor` to send the
    [current command form](operations.md#optional-hosted-monitoring), including
    `expectedContent` for each deletion.
@@ -379,9 +386,10 @@ To return to 2.14:
 3. Deploy 2.14 with its original key, then enable monitoring again.
 4. Reload every open page. A 3.0 page cannot change hosted watchlists on 2.14. The
    request is refused before anything is saved, and the page asks for a reload.
-5. For each browser workspace that 3.0 has opened or unlocked, import its 2.14
-   backup into an empty workspace in a separate browser profile. 2.14 refuses the
-   converted workspace even if nothing was edited in it. The converted workspace
-   stays in the original profile, where 3.0 can still open it. Work done in 3.0 is
-   not in the backup. For the local application, open the copied folder instead.
+5. A workspace that was left unchanged opens in 2.14 as before. For each browser
+   workspace that was converted, import its backup for 2.14 into an empty workspace
+   in a separate browser profile. 2.14 refuses the converted workspace even if
+   nothing was edited in it. The converted workspace stays in the original profile,
+   where 3.0 can still open it. Work done in 3.0 is not in the backup. For the local
+   application, open the copied folder instead.
 6. Use the copied `monitor-tick` state file with the 2.14 CLI.

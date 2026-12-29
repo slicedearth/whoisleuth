@@ -1,10 +1,13 @@
 import {
   BrowserLocalDataError,
   BrowserLocalDataProvider,
+  BrowserLocalDataUpgradeError,
   captureBrowserLocalDataUpdateOptions,
   type AnyLocalDataCollectionDefinition,
   type BrowserLocalDataInitialization,
   type BrowserLocalDataInitializationOptions,
+  type BrowserLocalDataUpgradeReview,
+  type BrowserLocalDataUpgradeSource,
   type BrowserLocalDataCommitListener,
   type LocalDataCollectionDefinition,
   type BrowserLocalDataUpdater,
@@ -26,6 +29,8 @@ import { isLocalApplication } from './local-application-context.ts';
 export type BrowserLocalDataServiceState =
   | Readonly<{ state: 'idle' | 'initializing' }>
   | Readonly<{ state: 'ready'; initialization: BrowserLocalDataInitialization }>
+  /** Saved work is in an older format. It stays as it is until this review is approved, and every other reader is refused. */
+  | Readonly<{ state: 'upgrade'; review: BrowserLocalDataUpgradeReview; changed: boolean }>
   | Readonly<{ state: 'error'; code: string; detail: string }>;
 
 /** Loading one collection is distinct from initialising the shared provider. */
@@ -33,6 +38,7 @@ export type BrowserLocalCollectionLoadState = 'idle' | 'loading' | 'ready' | 'un
 
 export type BrowserLocalDataProviderBoundary = Readonly<{
   initialize: BrowserLocalDataProvider['initialize'];
+  readUpgradeSource?: BrowserLocalDataProvider['readUpgradeSource'];
   restoreLegacyCopies: BrowserLocalDataProvider['restoreLegacyCopies'];
   read: BrowserLocalDataProvider['read'];
   readMeasured?: BrowserLocalDataProvider['readMeasured'];
@@ -152,15 +158,17 @@ export function createBrowserLocalDataService(
         return nextProvider;
       } catch (cause) {
         providerPromise = null;
-        serviceState = Object.freeze({
-          state: 'error',
-          code: cause instanceof BrowserLocalDataError
-            ? cause.code
-            : isDeferredModuleLoadError(cause)
-              ? 'DEFERRED_MODULE_UNAVAILABLE'
-              : 'LOCAL_DATA_INITIALIZATION_FAILED',
-          detail: boundedDetail(cause),
-        });
+        serviceState = cause instanceof BrowserLocalDataUpgradeError
+          ? Object.freeze({ state: 'upgrade', review: cause.review, changed: cause.changed })
+          : Object.freeze({
+            state: 'error',
+            code: cause instanceof BrowserLocalDataError
+              ? cause.code
+              : isDeferredModuleLoadError(cause)
+                ? 'DEFERRED_MODULE_UNAVAILABLE'
+                : 'LOCAL_DATA_INITIALIZATION_FAILED',
+            detail: boundedDetail(cause),
+          });
         throw cause;
       }
     })();
@@ -168,10 +176,31 @@ export function createBrowserLocalDataService(
   }
 
   async function initialize(options: BrowserLocalDataInitializationOptions = {}): Promise<BrowserLocalDataServiceState> {
-    const captured = options.createMissingCollections ? { createMissingCollections: [...options.createMissingCollections] } : {};
+    const captured = {
+      ...(options.createMissingCollections ? { createMissingCollections: [...options.createMissingCollections] } : {}),
+      ...(options.reviewedUpgrade === undefined ? {} : { reviewedUpgrade: options.reviewedUpgrade }),
+    };
+    // An opening that began before this approval cannot use it. Let it end first, so the approval is not lost.
+    while (captured.reviewedUpgrade !== undefined && providerPromise) {
+      try { await providerPromise; break; } catch { /* its own caller received the failure */ }
+    }
     try { await activeProvider(captured); }
     catch { /* the explicit error state is returned below */ }
     return serviceState;
+  }
+
+  /** Convert exactly the reviewed data. If it changed, nothing is converted and the state holds its new review. */
+  function approveUpgrade(review: BrowserLocalDataUpgradeReview): Promise<BrowserLocalDataServiceState> {
+    return initialize({ createMissingCollections: review.createMissingCollections, reviewedUpgrade: review.identity });
+  }
+
+  /** The reviewed data before its conversion, through a provider of its own that writes nothing. */
+  async function readUpgradeSource(review: BrowserLocalDataUpgradeReview): Promise<BrowserLocalDataUpgradeSource> {
+    const definitions = await collections(), provider = await createProvider(notifyCommitted);
+    try {
+      if (!provider.readUpgradeSource) throw new BrowserLocalDataError('LOCAL_DATA_UNSUPPORTED', 'This workspace cannot be read before its conversion.');
+      return await provider.readUpgradeSource(definitions, { createMissingCollections: review.createMissingCollections, reviewedUpgrade: review.identity });
+    } finally { await provider.close?.(); }
   }
 
   async function restoreLegacyCopies() {
@@ -259,6 +288,8 @@ export function createBrowserLocalDataService(
     state: () => serviceState,
     provider: activeProvider,
     initialize,
+    approveUpgrade,
+    readUpgradeSource,
     restoreLegacyCopies,
     read,
     readMeasured,
@@ -287,6 +318,9 @@ export async function browserLocalDataProvider(): Promise<BrowserLocalDataProvid
 export async function initializeBrowserLocalData(options: BrowserLocalDataInitializationOptions = {}): Promise<BrowserLocalDataServiceState> {
   return defaultService.initialize(options);
 }
+
+export const approveBrowserLocalDataUpgrade = defaultService.approveUpgrade;
+export const readBrowserLocalDataUpgradeSource = defaultService.readUpgradeSource;
 
 export async function restoreLegacyBrowserData() {
   return defaultService.restoreLegacyCopies();

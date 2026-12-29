@@ -8,8 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from 'fflate';
-import { checkLocalApplicationContents, checkLocalApplicationWorkspace, LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
-import { BrowserLocalDataError, BrowserLocalDataProvider, type AnyLocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
+import { checkLocalApplicationContents, checkLocalApplicationWorkspace, localApplicationOpening, LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
+import { BrowserLocalDataError, BrowserLocalDataProvider, BrowserLocalDataUpgradeError, type AnyLocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_DRAFTS_COLLECTION, SHORTLIST_COLLECTION, WATCHLISTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { encodeLocalApplicationCommit, decodeLocalApplicationCommit, LOCAL_APPLICATION_MAX_TRANSFER_BYTES } from '../packages/workspace/local-application-protocol.mts';
 import { localDataRecordContent, type LocalDataManifest, type LocalDataStorage, type LocalDataStorageCommit } from '../packages/workspace/local-data-storage.mts';
@@ -373,7 +373,7 @@ test('a contents check verifies saved collections and originals without changing
   } finally { await provider.close(); }
   const file = path.join(directory, LOCAL_WORKSPACE_FILE), before = await readFile(file);
   const cases = (await checkLocalApplicationContents(directory)).find(({ label }) => label === 'Cases');
-  assert.deepEqual(cases && { ...cases, files: { ...cases.files } }, { label: 'Cases', records: 1,
+  assert.deepEqual(cases && { ...cases, files: { ...cases.files } }, { id: 'cases', label: 'Cases', records: 1,
     savedVersion: CASES_COLLECTION.schemaVersion, currentVersion: CASES_COLLECTION.schemaVersion, files: { checked: 1, missing: 0 } });
   assert.deepEqual(await readFile(file), before);
   assert.deepEqual(await readdir(directory), [LOCAL_WORKSPACE_FILE]);
@@ -438,6 +438,11 @@ test('a contents check finds records and files that lost their collection, throu
   const passed = command();
   assert.deepEqual([passed.status, passed.stderr], [0, '']);
   assert.match(passed.stdout, /contents check passed.*\n(?:.*\n)*Cases: 1 record, 0 of 1 original files/u);
+  // The Case still opens in 2.14, which would refuse the empty collection that opening adds.
+  assert.deepEqual([localApplicationOpening(found).reviewed, localApplicationOpening(found).added.map(({ id }) => id)], [true, ['watchlists']]);
+  assert.match(passed.stdout, /Watchlists: not saved yet.*\n.*review first.*\n.*2\.14.*\n.*copy the whole workspace folder/u);
+  await writeFile(file, sound);
+  assert.doesNotMatch(command().stdout, /review first|convert/u);
 }));
 
 type SavedRecords = readonly Readonly<{ id: string; value: unknown }>[];
@@ -463,11 +468,16 @@ function replaceCollection(directory: string, collection: string, records: Saved
 }
 
 /** What the application does with one collection: null once it is open, or the reason that it is not. */
-async function openingProblem(directory: string, collection: string): Promise<string | null> {
+/** The failure of opening a workspace, once an older format was reviewed. `reviewed` says whether it was. */
+async function openingProblem(directory: string, collection: string, reviewed?: () => void): Promise<string | null> {
   const provider = providerFor(await LocalApplicationStore.open(directory));
   const definitions: readonly AnyLocalDataCollectionDefinition[] = FILESYSTEM_COLLECTIONS;
   try {
-    await provider.initialize(definitions);
+    await provider.initialize(definitions).catch((cause: unknown) => {
+      if (!reviewed || !(cause instanceof BrowserLocalDataUpgradeError)) throw cause;
+      reviewed();
+      return provider.initialize(definitions, { reviewedUpgrade: cause.review.identity });
+    });
     await provider.readMany(definitions.filter(({ id }) => id === collection));
     return null;
   } catch (cause) { return cause instanceof BrowserLocalDataError ? cause.code : String(cause); }
@@ -554,10 +564,14 @@ test('a contents check accepts every earlier format that the application still o
     // The recorded size is what the earlier writer measured, which the current writer cannot repeat.
     replaceCollection(directory, collection, records, { schemaVersion: version, serializedBytes: 1 });
     const saved = await readFile(file), definition = FILESYSTEM_COLLECTIONS.find(({ id }) => id === collection)!;
-    const found = (await checkLocalApplicationContents(directory)).find(({ label }) => label === definition.label);
+    const contents = await checkLocalApplicationContents(directory), found = contents.find(({ label }) => label === definition.label);
     assert.deepEqual([found?.records, found?.savedVersion, found?.currentVersion], [records.length, version, definition.schemaVersion], `${collection} ${version}`);
     assert.deepEqual(await readFile(file), saved, 'the check migrated nothing');
-    assert.equal(await openingProblem(directory, collection), null, `${collection} ${version}`);
+    // The check says what opening it does: an older format is reviewed first, unless the workspace holds no record.
+    let reviews = 0;
+    assert.equal(await openingProblem(directory, collection, () => { reviews++; }), null, `${collection} ${version}`);
+    const opening = localApplicationOpening(contents);
+    assert.deepEqual([opening.reviewed, opening.converts, reviews], [records.length > 0, true, records.length ? 1 : 0], `${collection} ${version}`);
     // The same records under a version that no reader supports.
     replaceCollection(directory, collection, records, { schemaVersion: definition.schemaVersion + 1 });
     await assert.rejects(checkLocalApplicationContents(directory), { code: 'LOCAL_DATA_FUTURE_SCHEMA' });

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, reopenDisclosureAtOnce, requiredValue, useTheme } from './helpers';
+import { convertWorkspace, currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, reopenDisclosureAtOnce, requiredValue, useTheme } from './helpers';
 import { createCase as makeCase } from '../packages/cases/case-record-operations.mts';
 import { readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
@@ -764,6 +764,7 @@ test('public HTML baselines migrate unchanged and a deliberate recapture adopts 
     [ACTIVE_KEY]: 'baseline-profile',
     [LEGACY_WEBSITE_SNAPSHOTS_KEY]: archive.sections.websiteSnapshots,
   }, { clearStorage: true });
+  await convertWorkspace(page);
   const migrated = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
   expect(migrated.records[0]?.value.pageBaseline).toEqual(publishedBaseline);
   const website = await readBrowserLocalCollection(page, 'website_snapshots', { minimumRecords: 1 });

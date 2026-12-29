@@ -2,7 +2,7 @@ import { expect, test } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
-import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, holdBrowserLocalReads, readBrowserLocalCollection, requiredValue, migrateLegacyBrowserData, useTheme } from './helpers';
+import { convertWorkspace, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, holdBrowserLocalReads, readBrowserLocalCollection, requiredValue, migrateLegacyBrowserData, useTheme } from './helpers';
 import { savedWatchlist, manageWatchlists, deleteWatchlist } from './console-navigation';
 import type { Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
@@ -551,6 +551,7 @@ test('older overflow watchlists remain reviewable and exportable without blockin
   await mockCapability(page,'disabled');
   await page.goto('/monitor?view=watchlists');
   await migrateLegacyBrowserData(page,{[WATCHLIST_KEY]:bytes});
+  await convertWorkspace(page);
   const affected=savedWatchlist(page,'Retained');
   await expect(affected).toContainText('Paused: recovery required');
   await expect(affected.getByRole('button',{name:'Rescan in Bulk'})).toBeDisabled();

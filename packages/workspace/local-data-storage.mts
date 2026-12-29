@@ -79,7 +79,7 @@ export class LocalDataDocumentError extends Error {
 
 /**
  * Rebuild a document from its verified records, and check that saving it again would take the recorded size. A document of an
- * older schema only has to fit the current limit, because the next save writes the current schema.
+ * older schema only has to fit the current limit, because opening the workspace writes the current schema.
  */
 export function rebuildLocalDataDocument<T>(
   definition: LocalDataDocumentReader<T> & Readonly<{ label: string; schemaVersion: number; maximumBytes: number }>,

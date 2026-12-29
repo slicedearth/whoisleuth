@@ -8,8 +8,9 @@ import { test, expect, openLocalApplication } from './local-application-fixtures
 import { createCase, openCasesView, openCaseResponseWorkspace, populatedCaseSourceJourney, populatedJourneyStore } from './case-test-fixtures';
 import { selectOriginal, openRetainedFiles, FILE_BYTES, FILE_NAME } from './case-attachment-fixtures';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
-import { expectNoHorizontalOverflow, useTheme } from './helpers';
+import { convertWorkspace, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { consoleWorkspaceIdentity, openCaseSection } from './console-navigation';
+import { earlierWatchlists } from '../test/support/earlier-watchlists.mts';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
@@ -295,6 +296,34 @@ test('a historical Case retains its identity and qualified response history afte
     actions: [{ id: action.id, reference: action.reference, state: 'acknowledged', routeObservedAt: null, providerOutcome: null,
       history: [{ id: action.history[0]!.id, occurredAt: action.history[0]!.occurredAt, sourceClass: 'migration', providerOutcome: null }] }] });
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+test('an earlier filesystem workspace shows the folder to copy before it is converted', async ({ page, localApplication }) => {
+  await openLocalApplication(page, localApplication);
+  await openCasesView(page); await createCase(page, 'earlier-workspace.example');
+  const { directory } = localApplication.instance, earlier = await earlierWatchlists();
+  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'), { timeout: 1_000 });
+  try {
+    const manifest = JSON.parse(String(database.prepare('SELECT manifest FROM collections WHERE id=?').get('watchlists')!.manifest));
+    database.exec('BEGIN IMMEDIATE');
+    database.prepare('UPDATE collections SET manifest=? WHERE id=?').run(JSON.stringify({ ...manifest, ...earlier.manifest, revision: manifest.revision + 1 }), 'watchlists');
+    for (const { lookupKey, ordinal, payload, payloadBytes } of earlier.records) {
+      database.prepare('INSERT INTO records(collection,key,ordinal,payload,bytes) VALUES(?,?,?,?,?)').run('watchlists', lookupKey, ordinal, payload, payloadBytes);
+    }
+    database.exec('COMMIT');
+  } finally { database.close(); }
+  await localApplication.restart();
+  let commits = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/local-workspace/commit') commits++; });
+  await page.goto(localApplication.instance.launchUrl);
+  await expect(page.getByRole('heading', { name: 'Review this workspace before it is converted', exact: true })).toBeFocused();
+  const preview = page.locator('.workspace-upgrade');
+  await expect(preview).toContainText(directory);
+  await expect(preview.getByRole('button', { name: /backup/iu })).toHaveCount(0);
+  expect(commits).toBe(0);
+  await convertWorkspace(page);
+  await expect(page.locator('#main-content')).toBeFocused();
+  expect(readFilesystemCases(directory).map(({ domain }) => domain)).toEqual(['earlier-workspace.example']);
 });
 
 for (const theme of ['light', 'dark'] as const) {

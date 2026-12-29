@@ -92,10 +92,17 @@ records. It prints counts, saved formats and missing originals, but no records,
 names or paths. It needs no session or port, and it never repairs, migrates or
 rewrites anything. A Case can refer to an original that was not restored, so a
 missing original is counted rather than reported as damage. A collection that
-was never saved is left out. The check fails if records or files remain for a
-collection whose own entry is missing. It accepts every earlier saved format
-that the Console can open. A passing check shows that the saved records are
+was never saved is left out, unless opening the workspace would add it in a
+format that closes the workspace to 2.14. The check fails if records or files
+remain for a collection whose own entry is missing. It accepts every earlier saved
+format that the Console can open. A passing check shows that the saved records are
 intact, not that their evidence is accurate.
+
+The check also says what opening the workspace would do. If collections would be
+converted, it lists each saved format beside the current one, and says whether
+WHOISleuth 2.14 can open the workspace afterwards. The Console then shows a review
+first and writes nothing until you choose **Convert and open**. A workspace without
+saved records is converted without a review.
 
 The selected folder contains `workspace.sqlite` and may briefly contain its
 transaction journal. Saved collections and evidence files share atomic writes;
@@ -143,9 +150,11 @@ portable backup instead.
    the new installation, again without `--init`. Retain the earlier application
    and untouched recovery copy until verification is complete.
 
-Saving with a newer application can move a collection to a newer format. The
-earlier application then shows that the whole workspace is unavailable, and
-changes nothing. An older installation may say only that the workspace request
+Before a newer application converts saved collections to a newer format, the
+Console lists them and waits for **Convert and open**. **Leave unchanged** writes
+nothing, so the earlier application can still open the folder. After the
+conversion, the earlier application shows that the whole workspace is unavailable,
+and changes nothing. An older installation may say only that the workspace request
 failed validation. To go back, open a fresh copy of the untouched recovery copy
 with the earlier installation. Work saved only in the newer application is not
 in that copy, so export it from the newer application first if you need to keep

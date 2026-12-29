@@ -108,7 +108,10 @@ against the current production build. For an existing workspace, run
 `npm run local:app -- --workspace ../review-workspace --check-workspace` with
 all instances stopped to check its header, access and journal state without
 starting the app. Use `--check-contents` instead to verify its database, saved
-collections and original files as well. Neither changes the workspace.
+collections and original files as well. It also says whether opening the
+workspace would convert it. Neither changes the workspace. Before it converts an
+earlier workspace, the Console shows a review and waits for your choice. To keep a
+way back, copy the whole folder while the app is stopped.
 
 To assemble an installable archive with its checksum, report and instructions,
 choose a new folder outside the checkout:

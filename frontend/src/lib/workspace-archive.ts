@@ -1,9 +1,11 @@
 import {
   MAX_WORKSPACE_ARCHIVE_BYTES,
   archivedBrandProfiles,
+  buildSavedWorkspaceArchive,
   buildWorkspaceArchive,
   mergeReadyWorkspaceArchiveData,
   prepareWorkspaceArchive,
+  readWorkspaceArchive,
   summarizeWorkspaceArchivePreview,
   WORKSPACE_ARCHIVE_SECTION_IDS,
 } from './analysis/workspace-archive.ts';
@@ -19,10 +21,11 @@ import { THEME_CHANGE_EVENT, THEME_STORAGE_KEY, applyThemePreference, normalizeT
 import {
   browserLocalDataCollection,
   browserLocalDataProvider,
+  readBrowserLocalDataUpgradeSource,
   readBrowserLocalDataSnapshot,
   readBrowserLocalDataSnapshotIdentity,
 } from './browser-local-data-service.ts';
-import type { AnyLocalDataCollectionDefinition } from './browser-local-data-content.ts';
+import type { AnyLocalDataCollectionDefinition, BrowserLocalDataUpgradeReview } from './browser-local-data-content.ts';
 import { guardedWorkspaceRollback, guardedWorkspaceSettingsRollback } from './analysis/workspace-rollback.ts';
 import { rethrowUnknownWorkspaceCommit } from './analysis/workspace-import-outcome.ts';
 import { isWorkspaceRecordReviewSection, prepareWorkspaceRecordMergeReview, type WorkspaceRecordMergeReview } from './analysis/workspace-record-merge-review.ts';
@@ -30,6 +33,8 @@ import { WORKSPACE_ARCHIVE_COLLECTIONS as SECTION_COLLECTIONS } from '../../../p
 import { conflictingBrandProfileIds } from '../../../packages/workspace/brand-profile-model.mts';
 import { caseStoreSavePreviewIsCurrent, prepareCaseImport, type CaseImportPreview } from '../../../packages/cases/case-storage-model.mts';
 import type { CaseRecord } from '../../../packages/cases/case-record-contracts.mts';
+import { WATCHLIST_SCHEMA } from '../../../packages/contracts/workspace-portability.mts';
+import { backupOpensIn214, VERSION_2_14_FORMATS } from '../../../packages/workspace/workspace-upgrade.mts';
 
 export { MAX_WORKSPACE_ARCHIVE_BYTES } from './analysis/workspace-archive.ts';
 export {
@@ -115,8 +120,9 @@ export async function createWorkspaceArchive(generatedAt = new Date().toISOStrin
   return buildWorkspaceArchive(input, { generatedAt });
 }
 
-export async function createWorkspaceArchiveDownload(generatedAt = new Date().toISOString()) {
-  const archive = await createWorkspaceArchive(generatedAt);
+type PackedArchive = Readonly<{ generatedAt: string }>;
+
+function plainDownload<Archive extends PackedArchive>(archive: Archive, name = 'whoisleuth-workspace') {
   const content = `${JSON.stringify(archive)}\n`;
   if (new TextEncoder().encode(content).byteLength > MAX_WORKSPACE_ARCHIVE_BYTES) {
     throw new Error(`Workspace archives are limited to ${MAX_WORKSPACE_ARCHIVE_BYTES / 1024 / 1024} MiB. Export smaller collections separately before trying again.`);
@@ -124,16 +130,12 @@ export async function createWorkspaceArchiveDownload(generatedAt = new Date().to
   return {
     archive,
     content,
-    filename: `whoisleuth-workspace-${archive.generatedAt.slice(0, 10)}.json`,
+    filename: `${name}-${archive.generatedAt.slice(0, 10)}.json`,
     mimeType: 'application/json;charset=utf-8',
   };
 }
 
-export async function createEncryptedWorkspaceArchiveDownload(
-  passphrase: string,
-  generatedAt = new Date().toISOString(),
-) {
-  const archive = await createWorkspaceArchive(generatedAt);
+async function encryptedDownload<Archive extends PackedArchive>(archive: Archive, passphrase: string, name = 'whoisleuth-workspace-encrypted') {
   const envelope = await encryptWorkspaceArchive(archive, passphrase);
   const content = `${JSON.stringify(envelope, null, 2)}\n`;
   if (new TextEncoder().encode(content).byteLength > MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES) {
@@ -143,9 +145,47 @@ export async function createEncryptedWorkspaceArchiveDownload(
     archive,
     envelope,
     content,
-    filename: `whoisleuth-workspace-encrypted-${archive.generatedAt.slice(0, 10)}.json`,
+    filename: `${name}-${archive.generatedAt.slice(0, 10)}.json`,
     mimeType: 'application/json;charset=utf-8',
   };
+}
+
+export async function createWorkspaceArchiveDownload(generatedAt = new Date().toISOString()) {
+  return plainDownload(await createWorkspaceArchive(generatedAt));
+}
+
+export async function createEncryptedWorkspaceArchiveDownload(
+  passphrase: string,
+  generatedAt = new Date().toISOString(),
+) {
+  return encryptedDownload(await createWorkspaceArchive(generatedAt), passphrase);
+}
+
+/**
+ * A backup of a workspace that has not been converted, which version 2.14 can import. Watchlists stay exactly as they are
+ * saved. A passphrase of null asks for a plain file, which an encrypted workspace never gives.
+ */
+export async function createUpgradeBackupDownload(review: BrowserLocalDataUpgradeReview, passphrase: string | null, generatedAt = new Date().toISOString(), readSource = readBrowserLocalDataUpgradeSource) {
+  if (review.encrypted && passphrase === null) throw new Error('An encrypted workspace is backed up only into an encrypted file. Set a backup passphrase.');
+  if (!backupOpensIn214(review.collections)) throw new Error('Version 2.14 could not open a backup of this workspace. Leave it unchanged, and back it up with the version that saved it.');
+  const { documents, older } = await readSource(review);
+  const saved = older.get('watchlists'), document = saved?.document;
+  const lists = document && typeof document === 'object' && 'watchlists' in document ? document.watchlists : {};
+  const archive = await buildSavedWorkspaceArchive({
+    ...Object.fromEntries(SECTION_COLLECTIONS.map(([section, collection]) => [section, documents.get(collection)])),
+    watchlists: {}, settings: reviewSettings(),
+  }, {
+    watchlists: { schema: WATCHLIST_SCHEMA, version: saved?.version ?? VERSION_2_14_FORMATS.watchlists[1], exportedAt: generatedAt, watchlists: lists },
+  }, { generatedAt });
+  // Read the file back before it is offered. A section that lost a record, or that cannot be read, is never handed out as a backup.
+  const sections = new Map((await readWorkspaceArchive(archive)).sections.map(section => [section.id, section]));
+  for (const [section, collection] of SECTION_COLLECTIONS) {
+    const kept = sections.get(section), expected = review.collections.find(({ id }) => id === collection)?.records ?? 0;
+    if (kept?.status !== 'ready' || kept.recordCount !== expected) {
+      throw new Error(`The backup could not keep every saved record of ${kept?.label ?? section}, so no file was prepared. Leave this workspace unchanged, and back it up with the version that saved it.`);
+    }
+  }
+  return passphrase === null ? plainDownload(archive, 'whoisleuth-workspace-for-2.14') : encryptedDownload(archive, passphrase, 'whoisleuth-workspace-encrypted-for-2.14');
 }
 
 export async function decryptLocalWorkspaceArchive(raw: unknown, passphrase: string) {

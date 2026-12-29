@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { openCaseClassification, openCaseMetadata, openCaseSection, openConsoleView, openInboxReview, inboxReviewControls } from './console-navigation';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures';
-import { currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalReads, holdBrowserLocalTransaction, migrateLegacyBrowserData, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
+import { convertWorkspace, currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalReads, holdBrowserLocalTransaction, migrateLegacyBrowserData, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
 import { caseRecord, createCase, openCaseResponseWorkspace, openCasesView, snapshot } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { DETECTION_RULE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
@@ -1298,6 +1298,7 @@ test('shows saved custom rules when the tab opens before browser-local loading f
       }],
     },
   });
+  await convertWorkspace(page);
   await expect(page.locator('a[href="/monitor?view=watchlists"]').first()).toBeVisible();
   await holdBrowserLocalReads(page, 4_000, 'a[href="/monitor?view=watchlists"]');
   await page.waitForURL(/\/monitor(?:\?|$)/u);

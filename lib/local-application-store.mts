@@ -14,6 +14,7 @@ import {
   readLocalApplicationManifest,
 } from '../packages/workspace/local-application-protocol.mts';
 import { localDataManifestMatches, rebuildLocalDataDocument, type LocalDataCapture, type LocalDataDocumentReader, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
+import { blocks214WhenAdded, closesTo214, convertsOnOpening, openingNeedsReview } from '../packages/workspace/workspace-upgrade.mts';
 import { FILESYSTEM_COLLECTION_MANIFEST } from '../packages/contracts/browser-local-collection-manifest.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { LocalWorkspaceError } from './local-application-errors.mts';
@@ -34,7 +35,7 @@ const TABLES = ['metadata', 'collections', 'records', 'files', 'receipts'];
 type FileIdentity = Readonly<{ dev: bigint; ino: bigint }>;
 
 export type LocalWorkspaceContent = Readonly<{
-  label: string; records: number; savedVersion: number; currentVersion: number;
+  id: string; label: string; records: number; savedVersion: number; currentVersion: number;
   /** Originals that Cases refer to. Only Cases keep files. */
   files: Readonly<{ checked: number; missing: number }> | null;
 }>;
@@ -179,6 +180,13 @@ export async function checkLocalApplicationContents(selected: string): Promise<r
   finally { store.close(); }
 }
 
+/** What opening these checked collections in the application would do. The application follows the same rule, and asks first. */
+export function localApplicationOpening(saved: readonly LocalWorkspaceContent[]) {
+  const added = FILESYSTEM_COLLECTION_MANIFEST.filter(({ id }) => !saved.some(item => item.id === id))
+    .map(({ id, label, schemaVersion: currentVersion }) => ({ id, label, currentVersion })).filter(blocks214WhenAdded);
+  return { reviewed: openingNeedsReview(saved, added), converts: saved.some(convertsOnOpening), added, closesTo214: closesTo214(saved, added) };
+}
+
 /** One explicit folder; database paths and SQL never come from HTTP input. */
 export class LocalApplicationStore {
   readonly directory: string;
@@ -280,7 +288,15 @@ export class LocalApplicationStore {
   async manifests(ids: readonly string[]): Promise<(LocalDataManifest | undefined)[]> {
     localApplicationCollections(ids); await this.#check();
     this.#database.exec('BEGIN');
-    try { const result = ids.map(id => this.#manifest(id)); this.#database.exec('COMMIT'); return result; }
+    try {
+      const result = ids.map(id => {
+        const manifest = this.#manifest(id);
+        if (!manifest) this.#requireUnused(id);
+        return manifest;
+      });
+      this.#database.exec('COMMIT');
+      return result;
+    }
     catch (cause) { this.#database.exec('ROLLBACK'); throw cause; }
   }
 
@@ -318,13 +334,8 @@ export class LocalApplicationStore {
       const { id, label, schemaVersion } = definition;
       let problem = 'this collection could not be verified';
       try {
-        if (!(await this.manifests([id]))[0]) {
-          // A collection that was never saved has nothing here. Anything else lost its metadata, and starting the application would stop at it.
-          if (this.#count('records', id) || id === 'cases' && this.#count('files')) {
-            throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'An absent collection still has retained records or files.');
-          }
-          continue;
-        }
+        // A collection that was never saved has nothing here. One that only lost its metadata is refused.
+        if (!(await this.manifests([id]))[0]) continue;
         known += this.#count('records', id);
         const capture = (await this.capture([id]))[0]!, { manifest } = capture, reader = readers[id];
         if (!reader || manifest.legacyKey !== reader.legacyKey || capture.records.some(({ lookupKey }) => lookupKey.trim() !== lookupKey)) {
@@ -343,7 +354,7 @@ export class LocalApplicationStore {
             files[original ? 'checked' : 'missing'] += 1;
           }
         }
-        found.push(Object.freeze({ label, records: manifest.recordCount, savedVersion: manifest.schemaVersion, currentVersion: schemaVersion, files }));
+        found.push(Object.freeze({ id, label, records: manifest.recordCount, savedVersion: manifest.schemaVersion, currentVersion: schemaVersion, files }));
       } catch (cause) {
         if (cause instanceof LocalWorkspaceError && cause.code !== 'LOCAL_DATA_INTEGRITY' && cause.code !== 'LOCAL_DATA_BINARY_INTEGRITY') throw cause;
         throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', `${label}: ${problem}. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.`, { cause });
@@ -357,6 +368,13 @@ export class LocalApplicationStore {
       throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'This workspace holds records that belong to no saved collection. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.');
     }
     return Object.freeze(found);
+  }
+
+  /** An absent collection holds nothing. Records or files without their metadata are damage, not an empty collection. */
+  #requireUnused(id: string): void {
+    if (this.#count('records', id) || id === 'cases' && this.#count('files')) {
+      throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'An absent collection still has retained records or files. Nothing was replaced.');
+    }
   }
 
   #count(table: 'records' | 'files' | 'collections', collection?: string): number {
@@ -440,11 +458,7 @@ export class LocalApplicationStore {
       for (const [id, expected] of change.expected) {
         localApplicationCollection(id);
         if (!localDataManifestMatches(this.#manifest(id), expected)) throw new LocalWorkspaceError('LOCAL_DATA_CONFLICT', 'The workspace changed in another tab or instance.');
-        if (expected === null) {
-          const records = this.#database.prepare('SELECT count(*) AS count FROM records WHERE collection=?').get(id)?.count;
-          const files = id === 'cases' ? this.#database.prepare('SELECT count(*) AS count FROM files').get()?.count : 0;
-          if (records !== 0 || files !== 0) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'An absent collection still has retained records or files. Nothing was replaced.');
-        }
+        if (expected === null) this.#requireUnused(id);
       }
       if (removals.size) {
         if (!expectedCases || !beforeCases || !localDataManifestMatches(beforeCases.manifest, expectedCases)) {

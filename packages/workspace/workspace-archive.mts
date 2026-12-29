@@ -160,14 +160,18 @@ export interface WorkspaceArchiveSectionMap {
   settings: WorkspaceSettingsDocument;
 }
 
-export interface WorkspaceArchiveDocument {
+export interface WorkspaceArchiveDocument<Sections = WorkspaceArchiveSectionMap> {
   schema: typeof WORKSPACE_ARCHIVE_SCHEMA;
   version: typeof WORKSPACE_ARCHIVE_VERSION;
   generatedAt: string;
   manifest: WorkspaceArchiveManifest;
-  sections: WorkspaceArchiveSectionMap;
+  sections: Sections;
   limitations: string[];
 }
+
+/** A section exactly as an earlier version saved it. Its own version names the format, so that version can read it again. */
+export type SavedWorkspaceArchiveSection = Readonly<{ schema: string; version: number } & Record<string, unknown>>;
+export type SavedWorkspaceArchiveSections = Readonly<Partial<Record<WorkspaceArchiveSectionId, SavedWorkspaceArchiveSection>>>;
 
 export interface WorkspaceArchiveSection extends WorkspaceArchiveManifestEntry {
   label: string;
@@ -596,11 +600,38 @@ function ensureArchiveBudget(value: unknown): { serialized: string; bytes: numbe
 }
 
 /** Build one deterministic, unencrypted archive from normalized local stores. */
-export async function buildWorkspaceArchive(input: unknown, options: WorkspaceArchiveOptions = {}) {
+export async function buildWorkspaceArchive(input: unknown, options: WorkspaceArchiveOptions = {}): Promise<WorkspaceArchiveDocument> {
+  const now = generationTime(options);
+  return packSections(workspaceArchiveSections(normalizedInput(input), now), {}, now, options);
+}
+
+/**
+ * The same archive, with some sections kept as an earlier version saved them. Those are never written again in the current
+ * format, so that version can still open them. Every other section comes from `input`.
+ */
+export async function buildSavedWorkspaceArchive(input: unknown, saved: SavedWorkspaceArchiveSections, options: WorkspaceArchiveOptions = {},
+): Promise<WorkspaceArchiveDocument<Readonly<Record<WorkspaceArchiveSectionId, unknown>>>> {
+  const now = generationTime(options), versions: Partial<Record<WorkspaceArchiveSectionId, number>> = {};
+  for (const definition of SECTION_DEFINITIONS) {
+    const section = saved[definition.id];
+    if (!section) continue;
+    if (section.schema !== definition.schema || !(definition.supportedVersions ?? [definition.version]).includes(section.version)) {
+      throw new Error(`${definition.label} are saved in a format that this backup cannot keep.`);
+    }
+    versions[definition.id] = section.version;
+  }
+  return packSections({ ...workspaceArchiveSections(normalizedInput(input), now), ...saved }, versions, now, options);
+}
+
+function generationTime(options: WorkspaceArchiveOptions): string {
   const now = timestamp(options.generatedAt ?? new Date().toISOString());
   if (!now) throw new Error('Workspace archive generation time must use an explicit timezone.');
-  const source = normalizedInput(input);
-  const sections = workspaceArchiveSections(source, now);
+  return now;
+}
+
+async function packSections<Sections extends Readonly<Record<WorkspaceArchiveSectionId, unknown>>>(
+  sections: Sections, versions: Readonly<Partial<Record<WorkspaceArchiveSectionId, number>>>, now: string, options: WorkspaceArchiveOptions,
+): Promise<WorkspaceArchiveDocument<Sections>> {
   const manifestSections: WorkspaceArchiveManifestEntry[] = [];
   let totalRecords = 0;
 
@@ -614,7 +645,7 @@ export async function buildWorkspaceArchive(input: unknown, options: WorkspaceAr
     manifestSections.push({
       id: definition.id,
       schema: definition.schema,
-      version: definition.version,
+      version: versions[definition.id] ?? definition.version,
       recordCount,
       bytes: sectionBytes,
       checksum: await checksum(data, options.cryptoProvider),
@@ -622,7 +653,7 @@ export async function buildWorkspaceArchive(input: unknown, options: WorkspaceAr
     totalRecords += recordCount;
   }
 
-  const archive: WorkspaceArchiveDocument = {
+  const archive: WorkspaceArchiveDocument<Sections> = {
     schema: WORKSPACE_ARCHIVE_SCHEMA,
     version: WORKSPACE_ARCHIVE_VERSION,
     generatedAt: now,

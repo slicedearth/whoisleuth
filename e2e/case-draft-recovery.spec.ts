@@ -5,7 +5,7 @@ import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { caseRecord, createCase, openCasesView, openCaseResponseWorkspace, openSeededTimelineCase } from './case-test-fixtures';
 import { addFixtureCasePin, currentActionFixture } from './case-response-fixtures';
 import { openCaseSection } from './console-navigation';
-import { expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, failNextBrowserLocalManifestWrite, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { convertWorkspace, expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, failNextBrowserLocalManifestWrite, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { downloadWorkspaceArchive, workspaceArchiveRegion } from './workspace-backup';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { beginBrowserInteractionReadiness, readBrowserInteractionReadiness } from './performance-sampling';
@@ -446,6 +446,7 @@ test('recovered malformed event times remain drafts instead of becoming current-
       id: 'recovered-event', revision: 'original-draft', caseId: record.id, form: 'action-transition', formVersion: 1, updatedAt: now, fields,
     }] },
   }, { destination: `/cases?case=${record.id}&section=response`, clearStorage: true });
+  await convertWorkspace(page);
   const workspace = await openCaseResponseWorkspace(page, '', 'advanced', 'Response');
   const stage = workspace.getByRole('region', { name: 'Case response actions', exact: true });
   const disclosure = stage.locator(':scope > details');

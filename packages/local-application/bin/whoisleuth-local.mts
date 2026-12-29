@@ -24,6 +24,7 @@ The workspace is not encrypted; protect the folder and use encrypted portable ba
 --offline disables product collection. Without it, existing explicit network actions use this machine.
 --check-workspace checks an existing, stopped workspace's header, access and journal without starting the app or reading saved records.
 --check-contents also reads a stopped workspace, without changing it, and verifies its database, saved collections and original files. It prints counts and formats, not records.
+It also says when opening the workspace would convert it. Copy the stopped folder first: the copy keeps the saved formats and the original files.
 Stop with Ctrl+C before moving, deleting or copying the workspace folder.
 Exit 0 means normal completion; exit 2 means invalid input or an operation failure.
 `;
@@ -36,12 +37,20 @@ try {
     const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
     if (major < 24 || major === 24 && minor < 19) throw new Error('The local application requires Node.js 24.19 or newer.');
     if (options.operation === 'check') {
-      const { checkLocalApplicationContents, checkLocalApplicationWorkspace } = await import('../../../lib/local-application-store.mts');
+      const { checkLocalApplicationContents, checkLocalApplicationWorkspace, localApplicationOpening } = await import('../../../lib/local-application-store.mts');
       if (options.contents) {
         const collections = await checkLocalApplicationContents(options.workspace);
         const rows = collections.map(({ label, records, savedVersion, currentVersion, files }) => `${label}: ${records} ${records === 1 ? 'record' : 'records'}`
-          + (savedVersion === currentVersion ? '' : `, saved in format ${savedVersion}; the next save uses format ${currentVersion}`)
+          + (savedVersion === currentVersion ? '' : `, saved in format ${savedVersion}; this version uses format ${currentVersion}`)
           + (files && files.checked + files.missing ? `, ${files.checked} of ${files.checked + files.missing} original files present and verified` : ''));
+        const opening = localApplicationOpening(collections);
+        const afterwards = opening.closesTo214 ? 'WHOISleuth 2.14 and earlier cannot open it after that' : 'The version that saved it may not open it after that';
+        if (opening.reviewed) {
+          rows.push(...opening.added.map(({ label, currentVersion }) => `${label}: not saved yet; opening this workspace adds an empty collection in format ${currentVersion}`),
+            'Opening this workspace shows a review first. It is converted only when you choose "Convert and open" there.',
+            `${afterwards}. An earlier version refuses all of it, including Cases.`,
+            'Before you open it, copy the whole workspace folder while the application is stopped. The copy keeps the saved formats and the original files.');
+        } else if (opening.converts) rows.push(`This workspace holds no records, so opening it converts it without a review. ${afterwards}.`);
         process.stdout.write(`Workspace contents check passed. Nothing was changed.\n${rows.length ? rows.join('\n') : 'No collections are saved yet.'}\n`);
       } else {
         await checkLocalApplicationWorkspace(options.workspace);

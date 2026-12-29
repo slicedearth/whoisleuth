@@ -4,6 +4,7 @@ import { openCaseClassification, openCaseMetadata, openCaseSection } from './con
 
 import { expect, test } from './fixtures';
 import {
+  convertWorkspace,
   currentBrowserLocalDocument,
   expandLookupFamilies,
   expectNoHorizontalOverflow,
@@ -61,6 +62,7 @@ test('a recheck across hostnames retains reported registration values without of
     inputHostname: `other.${CASE_DOMAIN}`, registrar: 'Earlier Registrar', pageTitle: 'Earlier page',
   })] });
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: 13, cases: [record] } }, { destination: '/lookup' });
+  await convertWorkspace(page);
   await page.route('**/api/lookup?*', async (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(responseLoopFixture(2)),
   }));
@@ -88,6 +90,7 @@ test('Lookup recheck owns an explicit outcome draft and retains a saved question
     recheck: { targetHostname: LOOKUP_TARGET, baselinePinId: null, conditions } }] }),
     evidenceHistory: [{ ...snapshot({ inputHostname: LOOKUP_TARGET, pageTitle: 'Earlier page' }), observationHostname: LOOKUP_TARGET }] };
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: 16, cases: [record] } }, { destination: '/lookup' });
+  await convertWorkspace(page);
   let requests = 0;
   let releaseRecheck!: () => void;
   const recheckHeld = new Promise<void>(resolve => { releaseRecheck = resolve; });

@@ -11,6 +11,7 @@ import {
   type LocalDataManifest as BrowserLocalCollectionManifest,
   type LocalDataCapture as CapturedLocalDataCollection,
 } from '../../../packages/workspace/local-data-storage.mts';
+import type { SavedCollectionFormat } from '../../../packages/workspace/workspace-upgrade.mts';
 export type {
   LocalDataStoredRecord as BrowserLocalStoredRecord,
   LocalDataManifest as BrowserLocalCollectionManifest,
@@ -42,6 +43,32 @@ export type LocalDataRecord<Value = unknown> = Readonly<{
 export type BrowserLocalDataInitializationOptions = Readonly<{
   /** Explicit approval to create only these absent, record-free collections. */
   createMissingCollections?: readonly string[];
+  /** The identity of the reviewed conversion that a person approved. It approves no other saved data. */
+  reviewedUpgrade?: string;
+}>;
+
+/** One collection as it is saved before a conversion. `files` are the original files that its records refer to. */
+export type BrowserLocalDataUpgradeCollection = SavedCollectionFormat & Readonly<{
+  label: string;
+  source: 'workspace' | 'legacy-localstorage';
+  files: Readonly<{ count: number; bytes: number }> | null;
+}>;
+
+/** What opening this workspace would write. Every saved collection was read and verified, and nothing was written. */
+export type BrowserLocalDataUpgradeReview = Readonly<{
+  /** Names exactly this saved data, the formats it converts to and the approved creations. */
+  identity: string;
+  encrypted: boolean;
+  createMissingCollections: readonly string[];
+  collections: readonly BrowserLocalDataUpgradeCollection[];
+  /** Collections that are not saved here yet, whose empty new format is already more than version 2.14 reads. */
+  added: readonly Readonly<{ id: string; label: string; currentVersion: number }>[];
+}>;
+
+/** The reviewed data before its conversion: each current document, and each older one exactly as it is saved. */
+export type BrowserLocalDataUpgradeSource = Readonly<{
+  documents: ReadonlyMap<string, unknown>;
+  older: ReadonlyMap<string, Readonly<{ version: number | null; document: unknown }>>;
 }>;
 
 type LocalDataCollectionMetadata = Readonly<{
@@ -319,6 +346,21 @@ export class BrowserLocalDataError extends Error {
     super(message, options);
     this.name = 'BrowserLocalDataError';
     this.code = code;
+  }
+}
+
+/** Opening stopped before it converted saved work. `changed` means that an earlier review no longer describes the saved data. */
+export class BrowserLocalDataUpgradeError extends BrowserLocalDataError {
+  readonly review: BrowserLocalDataUpgradeReview;
+  readonly changed: boolean;
+
+  constructor(review: BrowserLocalDataUpgradeReview, changed: boolean) {
+    super('LOCAL_DATA_UPGRADE_REVIEW', changed
+      ? 'The saved workspace changed after its conversion was reviewed. Nothing was converted. Review it again.'
+      : 'This workspace is saved in an older format. Review its conversion before opening it. Nothing was changed.');
+    this.name = 'BrowserLocalDataUpgradeError';
+    this.review = review;
+    this.changed = changed;
   }
 }
 

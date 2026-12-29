@@ -168,11 +168,11 @@ does not fit, the save fails and the earlier data stays.
 Schemas 2–8 remain readable. Schema 8 opens without any change to its records.
 In schemas 2–7, changes still in the history become changes awaiting review,
 with an unknown check time and source, and the list records that earlier
-coverage is unknown. Earlier WHOISleuth versions cannot read schema 9. Release 3.0
-converts a workspace when it first opens or unlocks it, even without an edit, and
-2.14 then refuses that whole workspace. If you may need to go back, make a full
-backup of each workspace in 2.14 before that happens. A Watchlist export is not
-enough. See [Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
+coverage is unknown. Earlier WHOISleuth versions cannot read schema 9, and refuse a
+whole workspace that holds it. Release 3.0 therefore
+[shows a review](#review-before-an-earlier-workspace-is-converted) before it
+converts an earlier workspace. A Watchlist export is not a way back to 2.14. See
+[Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
 
 A review from another copy counts only up to the first change here that it
 did not cover, so a Brand may be asked again about a change it reviewed only
@@ -390,7 +390,8 @@ interface.
 
 ## Migration from legacy browser storage
 
-On the first authenticated load after the IndexedDB transition, WHOISleuth:
+On the first authenticated load after the IndexedDB transition, and after the
+review below when one is needed, WHOISleuth:
 
 1. reads each supported legacy local-storage document within its byte and
    structure limits;
@@ -403,13 +404,65 @@ IndexedDB becomes authoritative after successful migration. Later writes do
 not automatically rewrite the retained legacy documents. The Dashboard can
 deliberately overwrite those copies in the current formats, subject to
 local-storage quota. This is not a downgrade: an older build must already read
-those formats. Before an upgrade, make a full workspace backup in the older
-release, as described in
+those formats. To keep a way back, use the backup described below or in
 [Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
 
 A malformed, unsupported or future source never triggers an empty replacement,
 reset or deletion. Browser-store future versions are preserved without write.
 Portable future archives are rejected before preview or merge.
+
+## Review before an earlier workspace is converted
+
+The Console reads and checks an existing workspace before it writes to it. If
+opening the workspace would convert saved records, it stops at a review instead.
+It also stops when adding a missing collection would close saved work to 2.14.
+For example, a workspace that has Cases but no Watchlists would gain an empty
+Watchlist collection in schema 9, which 2.14 refuses. A new workspace, one that is
+already current and one without any saved records open without a review.
+
+The review lists each collection that changes, with its saved and current format,
+and says whether 2.14 can open the workspace afterwards. Until you choose
+**Convert and open**, nothing is written, and other Console pages cannot open the
+workspace. An encrypted workspace is reviewed after each unlock, and **Leave
+unchanged** locks it again.
+
+Your choice covers only the data that was reviewed. If the workspace changes
+first, for example in another tab, nothing is converted and a new review appears.
+The conversion is one atomic write, so either every listed collection changes or
+none does. Damaged records, a missing collection that should exist and a format
+newer than this version are refused before any review, as before.
+
+Older copies in local storage are compared once more while the new records are
+being saved. If one was changed, removed or added by then, nothing is saved. A
+review appears if the current data needs one. A backup is refused in the same way
+if a copy changes while it is prepared. No browser lock covers local storage and
+IndexedDB together, so a change in the instant that the save completes is not
+converted. It stays in the older copy, which is kept.
+
+In a browser, the review offers a backup for 2.14. It is an ordinary workspace
+archive, except that Watchlists keep the format and records they were saved with.
+2.14 can import it into an empty workspace, while a backup made after the
+conversion holds Watchlists that 2.14 cannot read. A workspace without Watchlists
+gets an empty section in schema 7. An encrypted workspace offers only an encrypted
+backup.
+
+The backup has the same gaps as any workspace backup. Original Case files,
+evidence-first Cases, unfinished Case drafts, saved review positions and
+certificate-search history are not in it. The review names those that this
+workspace holds. The conversion does not change original files, so their file
+groups can be downloaded afterwards. If 2.14 could not open such a backup, none is
+offered. Leave the workspace unchanged and make the backup in the version that
+saved it.
+
+The local application shows the same review, but its way back is a copy of the
+stopped workspace folder. Its
+[`--check-contents` command](../packages/local-application/README.md#storage-and-recovery)
+gives the same answer before you start it.
+
+The browser database has its own container version. A database from before the
+release that first kept original files gains an empty file store as soon as this
+version opens it, before the review. Its saved records do not change, but the
+release that created it can no longer open it. Version 2.14 can.
 
 ## Workspace export, import and recovery
 

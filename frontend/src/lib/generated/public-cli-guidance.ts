@@ -90,7 +90,7 @@ export const PUBLIC_CLI_GUIDANCE = {
       "Stop every instance using the workspace, then keep an unchanged private whole-folder recovery copy. SQLite and that copy are plaintext.",
       "Verify the new archive against its own report and install it in a separate folder. Make a second copy to rehearse with, and leave the recovery copy untouched.",
       "Run --check-contents on the rehearsal copy, then open it offline without --init. Check saved records, recovery drafts and original files, not just that it starts.",
-      "Saving with the newer application can move a collection to a newer format. The earlier application then refuses the whole workspace and changes nothing. To go back, open a copy of the untouched recovery copy with the earlier installation. Keep both until you have finished checking.",
+      "If saved collections need a newer format, --check-contents lists them, and the Console waits for “Convert and open” before it writes anything. The earlier application then refuses the converted workspace and changes nothing. To go back, open a copy of the untouched recovery copy with the earlier installation. Keep both until you have finished checking.",
       "An unsupported workspace version must remain unchanged. Use a compatible application or supported portable backup; never edit a schema marker to force opening."
     ]
   },

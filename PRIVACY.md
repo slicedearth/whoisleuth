@@ -1392,6 +1392,15 @@ encryption. The passphrase and derived key are not persisted or sent. Encryption
 protects the downloaded file while locked, not an open Console or an unencrypted working workspace,
 malicious extension, compromised device or weak passphrase.
 
+Before it converts a workspace saved by an earlier version, the Console reads it in
+page memory and shows what would change. It writes and sends nothing until you
+choose to convert. The review can prepare a backup for the earlier version, with
+the same contents and exclusions as other workspace backups. An unencrypted backup
+is readable by anyone who has the file. An encrypted workspace offers only an
+encrypted one. Leaving the workspace unchanged keeps its saved data as it is. The
+local application offers no download here. Its folder copy is as readable as the
+original folder.
+
 The backup file check reads only selected originals or evidence packages and
 keeps matches by digest and byte length in the open preview. It does not write
 files or create, restore or change a workspace.

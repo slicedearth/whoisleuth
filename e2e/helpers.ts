@@ -5,7 +5,7 @@ import type {
   BrowserLocalCollectionManifest,
   BrowserLocalStoredRecord,
 } from '../frontend/src/lib/browser-local-data';
-import { BROWSER_LOCAL_COLLECTIONS, decodeBrowserLocalCollectionRecord } from '../frontend/src/lib/browser-local-data-definitions';
+import { BROWSER_LOCAL_COLLECTIONS, WATCHLISTS_COLLECTION, decodeBrowserLocalCollectionRecord } from '../frontend/src/lib/browser-local-data-definitions';
 import type {
   BrowserLocalDecodedCollectionRecord,
   BrowserLocalCollectionId,
@@ -631,10 +631,19 @@ export async function readBrowserLocalCollection<Collection extends BrowserLocal
   return snapshot!;
 }
 
+/** Approve the review of an earlier workspace. A test that seeds one calls this itself, so a review never passes unnoticed. */
+export async function convertWorkspace(page: Page) {
+  await page.getByRole('button', { name: 'Convert and open', exact: true }).click();
+}
+
 /**
  * Recreates a browser that has legacy localStorage data but has not completed
  * the IndexedDB migration yet. This is intentionally test-only: production
  * code migrates once and then treats IndexedDB as authoritative.
+ *
+ * Documents that all state the current format stand for a workspace this version saved. Such a workspace always has a
+ * Watchlist collection, so an empty one is added when the test has none. Nothing is added beside an older, newer or
+ * damaged document, or without any saved document, and nothing is approved. Pass null for Watchlists to leave them out.
  */
 export async function migrateLegacyBrowserData(
   page: Page,
@@ -648,7 +657,9 @@ export async function migrateLegacyBrowserData(
   // closes any live IndexedDB connection without starting another application
   // session or storage load that the fixture would immediately abort.
   await page.goto('/robots.txt');
-  await page.evaluate(async ({ databaseName, values, clearStorage }) => {
+  const watchlists = { key: WATCHLISTS_COLLECTION.legacyKey, value: JSON.stringify(currentBrowserLocalDocument('watchlists', {})) };
+  const currentVersions = BROWSER_LOCAL_COLLECTIONS.map(({ id, legacyKey, empty }) => [legacyKey, currentBrowserLocalDocument(id, empty()).version] as const);
+  await page.evaluate(async ({ databaseName, values, clearStorage, watchlists, currentVersions }) => {
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.deleteDatabase(databaseName);
       request.onsuccess = () => resolve();
@@ -660,7 +671,15 @@ export async function migrateLegacyBrowserData(
       if (value === null) localStorage.removeItem(key);
       else localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
     }
-  }, { databaseName: LOCAL_DATA_DATABASE_NAME, values: entries, clearStorage: options.clearStorage === true });
+    const current = currentVersions.flatMap(([key, version]) => {
+      const saved = localStorage.getItem(key);
+      if (saved === null) return [];
+      try { return [JSON.parse(saved)?.version === version]; } catch { return [false]; }
+    });
+    if (current.length && current.every(Boolean) && !(watchlists.key in values) && localStorage.getItem(watchlists.key) === null) {
+      localStorage.setItem(watchlists.key, watchlists.value);
+    }
+  }, { databaseName: LOCAL_DATA_DATABASE_NAME, values: entries, clearStorage: options.clearStorage === true, watchlists, currentVersions });
   await page.goto(destination);
 }
 
