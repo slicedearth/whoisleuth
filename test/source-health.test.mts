@@ -7,10 +7,14 @@ import { TECHNOLOGY_REVIEWED_FIXTURES } from '../fixtures/technology-reviewed-fi
 
 import { registryCompatibilityMatrix } from '../lib/registry-capabilities.mts';
 import { sslblSnapshotHealth } from '../lib/sslbl-intelligence.mts';
+import { platformReportingCatalogueHealth } from '../packages/cases/platform-reporting-routes.mts';
+import { registrarReportingCatalogueHealth } from '../packages/investigation/registrar-reporting-routes.mts';
 import { SOURCE_RELEASED_AT } from '../tools/cisa-kev-catalog.mts';
 import { buildCatalogStatus } from '../tools/cisa-kev-catalog-status.mts';
+import { commonInfrastructureHealth } from '../tools/common-infrastructure-snapshot.mts';
 import { buildRegistryFixtureFreshnessReport } from '../tools/registry-fixture-freshness.mts';
 import { browserCatalogueHealth } from '../tools/retire-browser-catalog.mts';
+import { auditServiceDependencySignatures } from '../tools/service-dependency-signature-audit.mts';
 import {
   buildSourceHealthReport,
   formatSourceHealthAnnotations,
@@ -92,29 +96,58 @@ describe('offline source-health composition', () => {
   });
 
   test('a fresh file does not hide a profile with no usable fixture mapping', async () => {
-    const now = new Date('2026-12-24T00:00:00.000Z');
-    const bytes = Buffer.from('synthetic fixture');
+    const now = daysAfterKevRelease(1), verifiedAt = SOURCE_RELEASED_AT.slice(0, 10);
+    const bytes = Buffer.from('synthetic fixture'), sha256 = createHash('sha256').update(bytes).digest('hex');
     const profile = registryCompatibilityMatrix().find(item => item.coverageState === 'fixture_verified');
     assert.ok(profile);
-    for (const verificationFiles of [[], ['fixtures/not-mapped.mts']]) {
+    // These sources are refreshed on their own dates, which must not decide this exit code.
+    const otherSources: Partial<SourceHealthBuilders> = {
+      browserCatalogue: async () => ({ ...await browserCatalogueHealth(now), state: 'limited' }),
+      infrastructure: () => ({ ...commonInfrastructureHealth(now), state: 'current' }),
+      serviceDependencies: () => ({ ...auditServiceDependencySignatures({ now: () => now }), status: 'current' }),
+      registrarStanding: () => ({ state: 'current', sourceObservedAt: verifiedAt, ageDays: 1, itemCount: 1,
+        detail: '1 IANA registrar IDs and 0 2026 ICANN notices passed local digest and shape checks.' }),
+      platformReporting: () => ({ ...platformReportingCatalogueHealth(now), state: 'current' }),
+      registrarReporting: () => ({ ...registrarReportingCatalogueHealth(now), state: 'current' }),
+    };
+    const strictRun = async (verificationFiles: string[]) => {
       const fixtures = await buildRegistryFixtureFreshnessReport({
         now: () => now,
         provenance: [{
-          path: 'fixtures/example.mts', sourceDate: '2026-12-23', verifiedAt: '2026-12-23',
-          sha256: createHash('sha256').update(bytes).digest('hex'),
+          path: 'fixtures/example.mts', sourceDate: verifiedAt, verifiedAt, sha256,
           sourceUrls: ['https://source.example/'], interpretation: 'Synthetic fixture.',
         }],
         capabilities: [{ ...profile, verificationFiles }],
         readFixture: async () => bytes,
       });
       assert.equal(fixtures.summary.fileStates.current, 1);
-      assert.equal(fixtures.summary.profileStates.inconclusive, 1);
-      const builders = { registryFixtures: async () => fixtures };
-      const report = await buildSourceHealthReport({ now, builders });
+      const output = writer();
+      const code = await main(['--strict', '--json'], {
+        now, builders: { ...otherSources, registryFixtures: async () => fixtures }, stdout: output.stream,
+      });
+      const report: Awaited<ReturnType<typeof buildSourceHealthReport>> = JSON.parse(output.read());
       const entry = report.entries.find(item => item.id === 'registry_fixtures');
-      assert.equal(entry?.state, 'unavailable');
-      assert.match(entry.detail, /Fixture files: 1 current.*Profiles: 0 current.*1 unavailable/u);
-      assert.equal(await main(['--strict'], { now, builders, stdout: writer().stream }), 1);
+      assert.ok(entry);
+      assert.deepEqual([entry.sourceObservedAt, entry.ageDays, entry.itemCount], [verifiedAt, 1, 1]);
+      assert.ok(entry.detail.includes(`verified ${verifiedAt}; its recorded digest sha256:${sha256} matches the file`));
+      return {
+        code, entry, profiles: fixtures.summary.profileStates, strictFailures: report.summary.strictFailures,
+        failing: report.entries.filter(item => ['stale', 'unavailable', 'malformed'].includes(item.state)).map(item => item.id),
+        others: report.entries.filter(item => item !== entry),
+      };
+    };
+
+    const mapped = await strictRun(['fixtures/example.mts']);
+    assert.deepEqual(mapped.failing, []);
+    assert.deepEqual([mapped.code, mapped.strictFailures, mapped.entry.state, mapped.profiles.current], [0, 0, 'current', 1]);
+    assert.match(mapped.entry.detail, /Fixture files: 1 current.*Profiles: 1 current.*0 unavailable/u);
+
+    for (const verificationFiles of [[], ['fixtures/not-mapped.mts']]) {
+      const unusable = await strictRun(verificationFiles);
+      assert.deepEqual(unusable.failing, ['registry_fixtures']);
+      assert.deepEqual([unusable.code, unusable.strictFailures, unusable.entry.state, unusable.profiles.inconclusive], [1, 1, 'unavailable', 1]);
+      assert.match(unusable.entry.detail, /Fixture files: 1 current.*Profiles: 0 current.*1 unavailable/u);
+      assert.deepEqual(unusable.others, mapped.others);
     }
   });
 
