@@ -261,6 +261,26 @@ test('a changed save encrypts every list again, including the ones that nobody t
   assert.equal((await saved()).texts.filter((text, index) => text === texts[index]).length, 2, 'although the other lists hold what they held');
 });
 
+test('encrypted lists that were changed open again after a reload, for this workspace only', async () => {
+  const unlock = async () => (await unlockBrowserWorkspaceEncryption(ID, encryption, PASSPHRASE)).codec, first = await workspace(await unlock()), { storage } = first;
+  const reload = async () => workspace(await unlock(), { storage }), once = (await first.edit(review(LISTS, 0, 1), first.shown.document)).watchlists;
+  const second = await reload();
+  assert.deepEqual(second.shown.document, once);
+  // The page that was reloaded saves, and the earlier page still shows what it had. A review that is out of date there changes nothing.
+  const twice = (await second.edit(review(once, 0, 1), once)).watchlists, held = structuredClone(storage.held);
+  await assert.rejects(first.edit(review(once, 0, 1), once), (cause: Error) => cause.message === refusal(() => applyWatchlistEdit(structuredClone(twice), review(once, 0, 1))));
+  assert.deepEqual(storage.held, held);
+  // Its next valid review keeps both earlier ones.
+  const all = (await first.edit(review(twice, 0, 1), once)).watchlists;
+  assert.equal(rows(all).length, 57);
+  assert.deepEqual((await reload()).shown.document, all);
+  // What is stored is ordinary unpadded base64url, which any other reader accepts.
+  for (const { payload } of storage.held.get('watchlists')!.records) for (const part of payload.split('.')) assert.equal(Buffer.from(part, 'base64url').toString('base64url'), part);
+  const kept = structuredClone(storage.held), other = '00000000-0000-4000-8000-000000000003', foreign = await unlockBrowserWorkspaceEncryption(other, await createBrowserWorkspaceEncryption(other, PASSPHRASE), PASSPHRASE);
+  await assert.rejects(workspace(foreign.codec, { storage }), has('LOCAL_DATA_INTEGRITY'));
+  assert.deepEqual(storage.held, kept);
+});
+
 test('a lock at any time ends a save of a part of encrypted lists, and an old document opens nothing afterwards', async () => {
   for (const moment of ['before', 'read', 'write'] as const) {
     const { codec, lock } = await unlockBrowserWorkspaceEncryption(ID, encryption, PASSPHRASE), { edit, storage, shown } = await workspace(codec), held = structuredClone(storage.held);

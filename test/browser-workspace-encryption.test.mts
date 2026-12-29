@@ -34,6 +34,13 @@ test('base64url is canonical, bounded before allocation and agrees with independ
     assert.deepEqual(decodeBase64url(encoded, length, length), bytes);
     assert.throws(() => decodeBase64url(encoded, length - 1));
   }
+  // Longer records are converted in parts, whose ends must not show. A part of a longer buffer stands for that part only.
+  const record = Uint8Array.from({ length: 100_003 }, (_, i) => i * 197 + (i >> 8));
+  for (const [from, to] of [[0, 4_095], [0, 4_096], [0, 4_097], [0, 8_192], [0, 8_194], [1, 4_098], [5, 90_000], [0, record.length]] as const) {
+    const part = record.subarray(from, to), encoded = Buffer.from(part).toString('base64url');
+    assert.equal(encodeBase64url(part), encoded);
+    assert.deepEqual(decodeBase64url(encoded, part.length, part.length), part.slice());
+  }
   for (const malformed of ['', 'A', 'AB', 'AAB', 'AA=', 'AA+', 'AA/', ' A', null, {}, 'A'.repeat(100)]) assert.throws(() => decodeBase64url(malformed, 16));
   assert.throws(() => decodeBase64url('AA', 16, 2));
 });

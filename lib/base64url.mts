@@ -1,9 +1,10 @@
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 export function encodeBase64url(bytes: Uint8Array): string {
-  // Bounded argument lists and one join avoid a string node for every quartet.
+  // Bounded argument lists and one join avoid a string node for every quartet. The bytes are passed as they are, because spreading
+  // them takes several times longer, and a page waits for this whenever it saves encrypted records.
   const chunks: string[] = [];
-  for (let index = 0; index < bytes.length; index += 4_096) chunks.push(String.fromCharCode(...bytes.subarray(index, index + 4_096)));
+  for (let index = 0; index < bytes.length; index += 4_096) chunks.push(Reflect.apply(String.fromCharCode, null, bytes.subarray(index, index + 4_096)));
   return btoa(chunks.join('')).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '');
 }
 
