@@ -26,6 +26,7 @@ import { lockPlainData } from '../../../packages/workspace/locked-plain-data.mts
 import type { BrowserLocalBinaryCodec, BrowserLocalStoredBinary } from './browser-local-binaries.ts';
 import { captureRetainedFiles, readRetainedFileReference, type RetainedFileInput, type RetainedFileReference } from '../../../packages/evidence/retained-file.mts';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../../../packages/contracts/selected-file-limits.mts';
+import { operationOutcome, type OperationOutcome } from '../../../packages/contracts/operation-outcome.mts';
 import {
   localDataManifestMatches as manifestMatchesExpected,
   type LocalDataManifest as BrowserLocalCollectionManifest,
@@ -1086,7 +1087,7 @@ export class BrowserLocalDataProvider {
         const outcome = await this.#classifyTimedOutCommit(prepared, expected, manifests);
         this.#commitState = outcome === 'unknown' ? 'unknown' : 'confirmed';
         if (outcome === 'committed') return manifests;
-        if (outcome === 'not_committed') throw cause;
+        if (outcome === 'rejected') throw cause;
       }
       if (!(cause instanceof BrowserLocalDataError) || ['LOCAL_DATA_TIMEOUT', 'LOCAL_DATA_COMMIT_UNKNOWN'].includes(cause.code)) {
         this.#commitState = 'unknown';
@@ -1100,7 +1101,7 @@ export class BrowserLocalDataProvider {
     prepared: readonly PreparedCollection[],
     expectedManifests: ReadonlyMap<string, ExpectedManifest>,
     proposedManifests: ReadonlyMap<string, BrowserLocalCollectionManifest>,
-  ): Promise<'committed' | 'not_committed' | 'unknown'> {
+  ): Promise<OperationOutcome> {
     try {
       const snapshots = await this.#readSnapshots(prepared.map((item) => item.definition));
       const committed = snapshots.every((snapshot, index) => {
@@ -1111,7 +1112,7 @@ export class BrowserLocalDataProvider {
           && manifestMatchesExpected(snapshot.manifest, proposedManifest)
           && collectionContentMatches(item, snapshot.manifest, this.codec.id);
       });
-      if (committed) return 'committed';
+      if (committed) return operationOutcome({ acknowledged: null, verification: 'exact' });
     } catch {
       // A missing or temporarily unreadable snapshot can still be an exact
       // pre-write state. Compare the bounded manifests separately below.
@@ -1123,9 +1124,11 @@ export class BrowserLocalDataProvider {
         return expectedManifest !== undefined
           && manifestMatchesExpected(current.get(item.definition.id), expectedManifest);
       });
-      return notCommitted ? 'not_committed' : 'unknown';
+      // The recovery transaction runs after the timed-out transaction settles. Only
+      // the complete original revision set can establish that it did not commit.
+      return operationOutcome({ acknowledged: null, verification: notCommitted ? 'not_written' : 'different' });
     } catch {
-      return 'unknown';
+      return operationOutcome({ acknowledged: null, verification: 'unavailable' });
     }
   }
 

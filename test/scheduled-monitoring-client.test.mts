@@ -6,6 +6,7 @@ import {
   fetchScheduledMonitoring,
   mutateScheduledMonitoring,
   normalizeScheduledMonitoringResponse,
+  scheduledMutationResult,
   SCHEDULED_MONITOR_VERSION_MISMATCH,
   ScheduledMonitoringRequestError,
 } from '../frontend/src/lib/scheduled-monitoring.ts';
@@ -249,7 +250,14 @@ test('hosted creation and replacement admit every observed member or send nothin
   const fetcher: typeof fetch = async (_input, options) => {
     const payload = JSON.parse(String(options?.body)).command;
     sent.push(payload.entry.results.map((row: { domain: string }) => row.domain));
-    return new Response(JSON.stringify(responseFixture({ action: payload.action === 'create' ? 'created' : 'updated', id: hosted.id })), { headers: { 'content-type': 'application/json' } });
+    const created = payload.action === 'create';
+    const list = publicWatchlist({ entry: payload.entry, domainCount: payload.entry.results.length,
+      revision: created ? 1 : 2, contentToken: 'saved-copy/2' });
+    const { state, capacity } = responseFixture();
+    const projected = list.domainCount * 7;
+    return Response.json({ action: created ? 'created' : 'updated', id: hosted.id, state: { ...state, watchlists: [list] },
+      capacity: { ...capacity, projectedLookupsPerWeek: projected, remainingLookupsPerWeek: 3024 - projected,
+        utilizationPercent: Number((projected / 3024 * 100).toFixed(2)) } });
   };
   for (const count of [99, 100, 101, 0]) {
     const domains = Array.from({ length: count }, (_, i) => `item-${i}.example`);
@@ -338,6 +346,106 @@ test('a change is confirmed only by a reply that names its own action and list',
   await assert.rejects(send({ action: 'update', id, enabled: false }, { action: 'unchanged', id }), unconfirmed);
   await assert.rejects(send({ action: 'create', name: 'Second list', entry: entry(), intervalHours: 24 }, { action: 'created', id }), unconfirmed);
   assert.equal(requests, cases.length * 7 + 3);
+});
+
+test('only the submitted hosted evidence confirms a creation or replacement, even with the same list and member count', async () => {
+  const id = 'watchlist-00000001', expectedContent = 'reviewed-copy/1';
+  const local = entry('changed.example');
+  const create = { action: 'create', name: 'Priority domains', entry: local, intervalHours: 24 } as const;
+  const replace = { action: 'update', id, entry: local, expectedContent } as const;
+  const answer = (action: string, entry: typeof local, contentToken = 'next-copy/2'): typeof fetch =>
+    async () => Response.json(responseFixture({ action, id, state: { ...responseFixture().state,
+      watchlists: [publicWatchlist({ entry, contentToken, revision: action === 'created' ? 1 : 2 })] } }));
+  const uncertain = (cause: unknown) => {
+    assert.ok(cause instanceof ScheduledMonitoringRequestError);
+    assert.equal(scheduledMutationResult({ cause }).outcome, 'unknown');
+    return true;
+  };
+  const stale = entry('changed.example');
+  stale.results[0]!.availability = 'available';
+  const future = { ...local, results: [{ ...local.results[0]!, observedAt: '2026-07-18T12:00:00.000Z' }] };
+  for (const [command, success] of [[create, 'created'], [replace, 'updated']] as const) {
+    await assert.rejects(mutateScheduledMonitoring(command, answer(success, entry('prior.example'))), uncertain);
+    await assert.rejects(mutateScheduledMonitoring(command, answer(success, stale)), uncertain);
+    await assert.rejects(mutateScheduledMonitoring(command, answer(success, { ...local, updatedAt: '2026-07-15T12:00:00.000Z' })), uncertain);
+    assert.equal((await mutateScheduledMonitoring(command, answer(success, local))).action, success);
+    // A host drops an observation time later than its own admission time.
+    assert.equal((await mutateScheduledMonitoring({ ...command, entry: future }, answer(success, local))).action, success);
+  }
+  await assert.rejects(mutateScheduledMonitoring(replace, answer('updated', local, expectedContent)), uncertain);
+  await assert.rejects(mutateScheduledMonitoring(replace, answer('unchanged', local)), uncertain);
+  const toggle = { action: 'update', id, enabled: true } as const;
+  assert.equal((await mutateScheduledMonitoring(toggle, answer('unchanged', local, expectedContent))).action, 'unchanged');
+});
+
+test('local admission failures have no uncertain delivery, but a network TypeError remains unconfirmed', async () => {
+  const change = (local: ReturnType<typeof entry>) => ({ action: 'create', name: 'Priority domains', intervalHours: 24, entry: local } as const);
+  let sent = 0;
+  const broken: typeof fetch = async () => { sent++; throw new TypeError('No response'); };
+  const failure = (outcome: 'unknown' | 'rejected') => (cause: unknown) => {
+    assert.equal(scheduledMutationResult({ cause }).outcome, outcome);
+    return true;
+  };
+  const local = entry();
+  for (const results of [[], Array.from({ length: 101 }, (_, i) => entry(`item-${i}.example`).results[0]!)]) {
+    await assert.rejects(mutateScheduledMonitoring(change({ ...local, results }), broken), failure('rejected'));
+  }
+  assert.equal(sent, 0);
+  await assert.rejects(mutateScheduledMonitoring(change(local), broken), failure('unknown'));
+  assert.equal(sent, 1);
+});
+
+test('only a matching status and management refusal can settle a sent change as rejected', async () => {
+  assert.deepEqual(scheduledMutationResult('accepted'), { outcome: 'committed', code: null });
+  assert.deepEqual(scheduledMutationResult('busy'), { outcome: 'rejected', code: 'busy' });
+  assert.deepEqual(scheduledMutationResult('superseded'), { outcome: 'unknown', code: 'superseded' });
+  for (const code of [null, 'SCHEDULED_MONITOR_UNAVAILABLE', 'NEW_CODE']) {
+    const cause = new ScheduledMonitoringRequestError('Unconfirmed', code);
+    assert.deepEqual(scheduledMutationResult({ cause }), { outcome: 'unknown', code });
+  }
+  assert.deepEqual(scheduledMutationResult({ cause: new Error('Reply lost') }), { outcome: 'unknown', code: null });
+  let requests = 0;
+  for (const [code, status] of [
+    ['SCHEDULED_MONITOR_INVALID_REQUEST', 400],
+    ['SCHEDULED_MONITOR_NOT_FOUND', 404],
+    ['SCHEDULED_MONITOR_NAME_CONFLICT', 409],
+    ['SCHEDULED_MONITOR_LIMIT_REACHED', 409],
+    ['SCHEDULED_MONITOR_CAPACITY_EXCEEDED', 409],
+    ['SCHEDULED_MONITOR_PRECONDITION_FAILED', 409],
+    ['SCHEDULED_MONITOR_VERSION_MISMATCH', 409],
+  ] as const) {
+    for (const reply of [status, 503]) {
+      const pending = mutateScheduledMonitoring({ action: 'update', id: 'watchlist-00000001', enabled: false }, async () => {
+        requests++;
+        return Response.json({ error: 'Refused.', errorCode: code }, { status: reply });
+      });
+      await assert.rejects(pending, error => {
+        assert.ok(error instanceof ScheduledMonitoringRequestError);
+        assert.equal(error.code, reply === status ? code : null);
+        assert.equal(scheduledMutationResult({ cause: error }).outcome, reply === status ? 'rejected' : 'unknown');
+        return true;
+      });
+    }
+  }
+  assert.equal(requests, 14);
+});
+
+test('a precondition code under an unexpected status cannot retire a hosted review as refused', async () => {
+  const id = 'watchlist-00000001';
+  const code = 'SCHEDULED_MONITOR_PRECONDITION_FAILED';
+  let requests = 0;
+  const change = (status: number) => mutateScheduledMonitoring({ action: 'delete', id, expectedContent: 'reviewed-copy/1' }, async () => {
+    requests++;
+    return Response.json({ error: 'The copy changed. Nothing was changed.', errorCode: code }, { status });
+  });
+  await assert.rejects(change(503), error => {
+    assert.ok(error instanceof ScheduledMonitoringRequestError);
+    assert.equal(error.code, null);
+    assert.doesNotMatch(error.message, /nothing was changed/iu);
+    return true;
+  });
+  await assert.rejects(change(409), { code, message: 'The copy changed. Nothing was changed.' });
+  assert.equal(requests, 2);
 });
 
 test('a reply in another version asks for a reload, and only a known refusal says that nothing was changed', async () => {

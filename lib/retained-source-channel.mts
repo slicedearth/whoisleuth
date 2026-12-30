@@ -1,5 +1,6 @@
 // Target-free controls for preparing and activating bounded source editions.
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
+import { operationOutcome } from '../packages/contracts/operation-outcome.mts';
 import {
   isAutomaticSourceId, REVIEW_SOURCE_IDS, MAX_RETAINED_SOURCE_EDITION_BYTES, MIN_SOURCE_CHECK_INTERVAL_MS,
   type AutomaticSourceId, type EditionReview, type HostedSourceId, type ReviewSourceId,
@@ -104,9 +105,11 @@ async function saveEdition(store: VersionedTextStore, key: string, version: stri
   if (acknowledged === true) return true;
   const stored = await store.read(key, { signal });
   signal.throwIfAborted();
-  if (stored.value === text) return true;
-  if (acknowledged === false) return false;
-  throw new Error('Edition storage did not confirm the update.');
+  switch (operationOutcome({ acknowledged, verification: stored.value === text ? 'exact' : 'different' })) {
+    case 'committed': return true;
+    case 'rejected': return false;
+    case 'unknown': throw new Error('Edition storage did not confirm the update.');
+  }
 }
 
 export async function runSourceEditionCycle(options: Readonly<{

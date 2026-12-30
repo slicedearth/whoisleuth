@@ -5,22 +5,13 @@ import { createScheduledMonitorManager, MANAGEMENT_ERROR_CODES, ScheduledMonitor
 import { createScheduledMonitorRepository, SCHEDULED_MONITOR_UNAVAILABLE_CODE, ScheduledMonitorUnavailableError } from './scheduled-monitor-runtime.mts';
 import type { VersionedTextStore } from './versioned-text-store.mts';
 import {
-  SCHEDULED_MONITOR_VERSION_MISMATCH, SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, unwrapScheduledMonitorCommand,
+  MANAGEMENT_STATUS, SCHEDULED_MONITOR_VERSION_MISMATCH, SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, unwrapScheduledMonitorCommand,
 } from '../packages/monitoring/scheduled-monitor-command.mts';
 
 export const MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES = 1024 * 1024;
 const MANAGEMENT_STORAGE_TIMEOUT_MS = 15_000;
 export const SCHEDULED_MONITOR_NO_STORE = Object.freeze({ 'Cache-Control': 'no-store' });
 const UPDATE_NOT_CONFIRMED = 'The hosted update was not confirmed. Refresh hosted monitoring before trying again.';
-const MANAGEMENT_STATUS = Object.freeze({
-  [MANAGEMENT_ERROR_CODES.INVALID_REQUEST]: 400,
-  [MANAGEMENT_ERROR_CODES.NOT_FOUND]: 404,
-  [MANAGEMENT_ERROR_CODES.NAME_CONFLICT]: 409,
-  [MANAGEMENT_ERROR_CODES.LIMIT_REACHED]: 409,
-  [MANAGEMENT_ERROR_CODES.CAPACITY_EXCEEDED]: 409,
-  [MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED]: 409,
-  [MANAGEMENT_ERROR_CODES.VERSION_MISMATCH]: 409,
-});
 
 export type MonitorManagementOptions = Readonly<{
   env?: EnvironmentInput | null;

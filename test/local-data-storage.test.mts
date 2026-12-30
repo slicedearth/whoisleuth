@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import * as fc from 'fast-check';
+import { unzipSync } from 'fflate';
+import { createLocalApplicationStorage } from '../frontend/src/lib/local-application-storage.ts';
 import { BrowserLocalDataError, BrowserLocalDataProvider, BrowserLocalDataUpgradeError, prepareLocalDataContent, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { localDataManifestMatches, type LocalDataCapture, type LocalDataStorage, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
 import { reconstructLocalDataDocument } from '../frontend/src/lib/browser-local-data-content.ts';
@@ -361,6 +363,51 @@ test('adapter data still passes independent digest, schema, order and decoded-re
     await provider.update(DEFINITION, () => ({ document: ['saved'], result: null }));
     store.collections.set('fixture', corrupt(store.collections.get('fixture')!));
     await assert.rejects(provider.read(DEFINITION), cause => cause instanceof BrowserLocalDataError);
+  }
+});
+
+test('a workspace receipt must match both the dispatched operation and its bytes before another save', async () => {
+  for (const fault of ['id', 'digest'] as const) {
+    const store = memoryStorage();
+    let mode: 'initial' | 'wrong' | 'exact' = 'initial';
+    let writes = 0, receipts = 0;
+    const storageAdapter = { ...store.adapter, async commit(change: LocalDataStorageCommit) {
+      if (mode === 'initial') return store.adapter.commit(change);
+      let operationId = '', digest = '';
+      const local = createLocalApplicationStorage('http://127.0.0.1:4321', '00000000-0000-4000-8000-000000000001', async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        if (path === '/api/local-workspace/commit') {
+          writes++;
+          const bytes = new Uint8Array(await new Response(init?.body).arrayBuffer());
+          operationId = JSON.parse(new TextDecoder().decode(unzipSync(bytes)['transaction.json']!)).operationId;
+          digest = createHash('sha256').update(bytes).digest('hex');
+          await store.adapter.commit(change);
+          throw new Error('Reply lost after commit');
+        }
+        assert.equal(path, '/api/local-workspace/receipt/' + operationId);
+        receipts++;
+        return Response.json({
+          operationId: mode === 'wrong' && fault === 'id' ? '00000000-0000-4000-8000-000000000002' : operationId,
+          digest: mode === 'wrong' && fault === 'digest' ? '0'.repeat(64) : digest,
+        });
+      });
+      await local.commit(change);
+    } };
+    const opened = new BrowserLocalDataProvider({ storageAdapter });
+    await opened.initialize([DEFINITION]);
+    mode = 'wrong';
+    await assert.rejects(opened.update(DEFINITION, () => ({ document: ['saved'], result: null })), { code: 'LOCAL_DATA_COMMIT_UNKNOWN' });
+    await assert.rejects(opened.update(DEFINITION, () => assert.fail('Must reopen first')), { code: 'LOCAL_DATA_COMMIT_UNKNOWN' });
+    assert.deepEqual([writes, receipts], [1, 1]);
+    await opened.close();
+    const fresh = new BrowserLocalDataProvider({ storageAdapter });
+    await fresh.initialize([DEFINITION]);
+    assert.deepEqual(await fresh.read(DEFINITION), ['saved']);
+    mode = 'exact';
+    await fresh.update(DEFINITION, current => ({ document: [...current, 'next'], result: null }));
+    assert.deepEqual(await fresh.read(DEFINITION), ['saved', 'next']);
+    assert.deepEqual([writes, receipts], [2, 2]);
+    await fresh.close();
   }
 });
 

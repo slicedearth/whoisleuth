@@ -11,6 +11,7 @@ import {
 import type { LocalDataStorage } from '../../../packages/workspace/local-data-storage.mts';
 import { array, exact, exactOptional } from '../../../packages/evidence/artifact-structure.mts';
 import { LOCAL_WORKSPACE_FORMAT_VERSION, LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS } from '../../../packages/contracts/local-application.mts';
+import { operationOutcome } from '../../../packages/contracts/operation-outcome.mts';
 
 export type LocalApplicationInfo = Readonly<{
   version: number; workspaceId: string; directory: string; storage: 'filesystem'; encryptedAtRest: false; offline: boolean;
@@ -124,17 +125,19 @@ export function createLocalApplicationStorage(originValue: string, workspaceId: 
       }
       catch (cause) { throw new BrowserLocalDataError('LOCAL_DATA_WRITE_FAILED', cause instanceof Error ? cause.message : 'The workspace transaction could not be prepared. No request was sent.'); }
       const { bytes, digest } = prepared;
+      const verification = (value: Record<string, unknown>) =>
+        value.operationId === operationId && value.digest === digest ? 'exact' : 'different';
       try {
         const value = exact(parseLocalApplicationJson(await call('commit', LOCAL_APPLICATION_READ_REQUEST_BYTES, new Blob([bytes]), 'application/zip')),
           ['operationId', 'digest'], 'Workspace commit acknowledgement');
-        if (value.operationId !== operationId || value.digest !== digest) throw new Error('Unmatched workspace acknowledgement.');
+        if (verification(value) !== 'exact') throw new Error('Unmatched workspace acknowledgement.');
       } catch (cause) {
         if (cause instanceof ConfirmedLocalRejection) throw cause;
         // A receipt proves the exact transaction committed. A missing receipt
         // does not prove absence: a disconnected request may still be finishing.
         try {
           const receipt = exact(parseLocalApplicationJson(await call(`receipt/${operationId}`, LOCAL_APPLICATION_READ_REQUEST_BYTES)), ['operationId', 'digest'], 'Workspace commit receipt');
-          if (receipt.operationId === operationId && receipt.digest === digest) return;
+          if (operationOutcome({ acknowledged: null, verification: verification(receipt) }) === 'committed') return;
         } catch { /* Preserve the uncertain write, never repeat its operation. */ }
         throw new BrowserLocalDataError('LOCAL_DATA_COMMIT_UNKNOWN', 'The workspace write may have succeeded, but its acknowledgement could not be verified. Reopen the local application and review saved records before another change.', { cause });
       }

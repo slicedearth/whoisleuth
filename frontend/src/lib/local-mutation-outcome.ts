@@ -1,4 +1,5 @@
 import { BrowserLocalDataError } from './browser-local-data-content.ts';
+import type { OperationOutcome } from '../../../packages/contracts/operation-outcome.mts';
 
 export class LocalRecordConflictError extends Error {
   constructor(label: string) {
@@ -31,7 +32,7 @@ export function assertLocalRecordCurrent<Record extends { id: string }>(
   }
 }
 
-export type LocalMutationOutcome = 'committed' | 'rejected' | 'unknown' | 'stale';
+export type LocalMutationOutcome = OperationOutcome | 'stale';
 export type LocalMutationFailureOutcome = Extract<LocalMutationOutcome, 'rejected' | 'unknown'>;
 
 export type LocalMutationBatchSummary = Readonly<{

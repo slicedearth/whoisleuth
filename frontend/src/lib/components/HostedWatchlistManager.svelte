@@ -4,8 +4,9 @@
     fetchScheduledMonitoring,
     mutateScheduledMonitoring,
     SCHEDULED_MONITOR_PRECONDITION_FAILED,
-    SCHEDULED_MONITOR_VERSION_MISMATCH,
+    scheduledMutationResult,
     ScheduledMonitoringRequestError,
+    type ScheduledMutationResult,
     type ScheduledMonitoringCommand,
     type ScheduledMonitoringResponse,
     type ScheduledWatchlist,
@@ -233,18 +234,18 @@
     if (replacementStale) return;
     const { plan, source } = review, localEntry = localWatchlists[source.localName];
     if (!localEntry) return;
-    const failed = await execute({
+    const result = await execute({
       action: 'update', id: plan.id, entry: plan.entry,
       ...(source.interval === null ? {} : { intervalHours: source.interval }),
       expectedContent: plan.expectedContent,
     }, review.success);
-    settle(failed, source.localName, { entry: localEntry, hostedId: plan.id, intervalHours: source.interval });
+    settle(result, source.localName, { entry: localEntry, hostedId: plan.id, intervalHours: source.interval });
     if (replacement !== review) return;
-    if (!failed) {
+    if (result.outcome === 'committed') {
       replacement = null;
       await tick();
       focusReplacementTrigger();
-    } else if (failed === SCHEDULED_MONITOR_PRECONDITION_FAILED) {
+    } else if (result.code === SCHEDULED_MONITOR_PRECONDITION_FAILED) {
       // Retire this exact review at once and keep the server's refusal with it, independent
       // of the refresh that follows; only a fresh review can be confirmed afterwards.
       replacement = { ...review, delivery: 'refused', refusal: error, refusedAtSnapshot: hostedSnapshot };
@@ -253,23 +254,23 @@
       await tick();
       replacementHeading?.focus();
       await refresh();
-    } else if (failed !== 'busy' && failed !== SCHEDULED_MONITOR_VERSION_MISMATCH) {
-      // The request was sent but no saved outcome was confirmed; only a version refusal is
-      // known to have saved nothing. Retrying repeats the same reviewed-content precondition,
-      // so a replacement that was saved is refused, not repeated.
+    } else if (result.outcome === 'unknown') {
+      // A deliberate retry keeps the reviewed-content precondition, so a saved
+      // replacement is refused, not repeated.
       replacement = { ...review, delivery: 'unconfirmed' };
     }
   }
 
   /** Keep what is known about a sent change. A saved one no longer needs the note that it was compared with. */
-  function settle(failed: string | null, localName: string, sent: SentMonitorChoice) {
-    if (!failed) {
+  function settle({ outcome }: ScheduledMutationResult, localName: string, sent: SentMonitorChoice) {
+    if (outcome === 'committed') {
       unconfirmed = new Map([...unconfirmed].filter(([name]) => name !== localName));
       if (selectedLocal === localName) intervalChosen = false;
-      if (comparedName !== localName) return;
-      comparedName = '';
-      choiceNote?.forget();
-    } else if (failed !== 'busy' && failed !== SCHEDULED_MONITOR_PRECONDITION_FAILED && failed !== SCHEDULED_MONITOR_VERSION_MISMATCH) {
+      if (comparedName === localName) {
+        comparedName = '';
+        choiceNote?.forget();
+      }
+    } else if (outcome === 'unknown') {
       unconfirmed = new Map([...unconfirmed, [localName, sent]]);
     }
   }
@@ -321,23 +322,22 @@
     }
   }
 
-  /** Returns null on success, otherwise the bounded server error code (or 'error'). */
-  async function execute(command: ScheduledMonitoringCommand, success: string): Promise<string | null> {
-    if (busy || loading) return 'busy';
+  async function execute(command: ScheduledMonitoringCommand, success: string): Promise<ScheduledMutationResult> {
+    if (busy || loading) return scheduledMutationResult('busy');
     const generation = ++requestGeneration;
     busy = true;
     error = '';
     message = '';
     try {
       const next = await mutateScheduledMonitoring(command);
-      if (generation !== requestGeneration) return 'superseded';
+      if (generation !== requestGeneration) return scheduledMutationResult('superseded');
       accept(next);
       message = success;
-      return null;
+      return scheduledMutationResult('accepted');
     } catch (cause) {
-      if (generation !== requestGeneration) return 'superseded';
+      if (generation !== requestGeneration) return scheduledMutationResult('superseded');
       reject(cause, 'Could not update hosted monitoring.');
-      return cause instanceof ScheduledMonitoringRequestError && cause.code ? cause.code : 'error';
+      return scheduledMutationResult({ cause });
     } finally {
       if (generation === requestGeneration) busy = false;
     }
@@ -345,11 +345,11 @@
 
   /** Mark exactly the shown changes as reviewed for everyone. A refused request keeps the panel and loads the newer changes. */
   async function reviewChanges(item: ScheduledWatchlist, shown: readonly { domain: string; token: string }[]) {
-    const failed = await execute({ action: 'review', id: item.id, reviews: shown.map(({ domain, token }) => ({ domain, token })) }, '');
-    if (!failed) return;
-    const reason = failed === 'busy' ? 'Another hosted change is still being saved. Try again when it is finished.' : error || 'The review was not confirmed. Refresh hosted monitoring before trying again.';
+    const result = await execute({ action: 'review', id: item.id, reviews: shown.map(({ domain, token }) => ({ domain, token })) }, '');
+    if (result.outcome === 'committed') return;
+    const reason = result.code === 'busy' ? 'Another hosted change is still being saved. Try again when it is finished.' : error || 'The review was not confirmed. Refresh hosted monitoring before trying again.';
     error = '';
-    if (failed === SCHEDULED_MONITOR_PRECONDITION_FAILED) await refresh();
+    if (result.code === SCHEDULED_MONITOR_PRECONDITION_FAILED) await refresh();
     throw new Error(reason);
   }
 
@@ -429,9 +429,9 @@
   async function remove(item: ScheduledWatchlist) {
     const waiting = reviews.get(item.id)?.rows.length ?? 0;
     if (!confirm(`Delete the hosted copy of "${item.name}" and its hosted history?${waiting ? ` Unreviewed changes to ${waiting} ${waiting === 1 ? 'domain' : 'domains'} are deleted with it.` : ''} The saved watchlist is not deleted.`)) return;
-    const failed = await execute({ action: 'delete', id: item.id, expectedContent: item.contentToken },
+    const result = await execute({ action: 'delete', id: item.id, expectedContent: item.contentToken },
       `Deleted the hosted copy of "${item.name}".`);
-    if (failed !== SCHEDULED_MONITOR_PRECONDITION_FAILED) return;
+    if (result.code !== SCHEDULED_MONITOR_PRECONDITION_FAILED) return;
     // Load what the deletion would have removed unseen. The next confirmation then counts it.
     const refusal = error;
     if (await refresh()) error = refusal;

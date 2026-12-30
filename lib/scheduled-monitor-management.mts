@@ -27,7 +27,7 @@ import {
 import { retainOutstandingMembers } from '../packages/workspace/watchlist-outstanding.mts';
 import { watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
 import {
-  SCHEDULED_MONITOR_VERSION_MISMATCH,
+  MANAGEMENT_ERROR_CODES,
   SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE,
 } from '../packages/monitoring/scheduled-monitor-command.mts';
 import {
@@ -115,16 +115,6 @@ const UPDATE_KEYS = new Set(['action', 'id', 'name', 'entry', 'intervalHours', '
 const DELETE_KEYS = new Set(['action', 'id', 'expectedContent']);
 const REVIEW_KEYS = new Set(['action', 'id', 'reviews']);
 const REVIEW_ITEM_KEYS = new Set(['domain', 'token']);
-
-const MANAGEMENT_ERROR_CODES = Object.freeze({
-  INVALID_REQUEST: 'SCHEDULED_MONITOR_INVALID_REQUEST',
-  NOT_FOUND: 'SCHEDULED_MONITOR_NOT_FOUND',
-  NAME_CONFLICT: 'SCHEDULED_MONITOR_NAME_CONFLICT',
-  LIMIT_REACHED: 'SCHEDULED_MONITOR_LIMIT_REACHED',
-  CAPACITY_EXCEEDED: 'SCHEDULED_MONITOR_CAPACITY_EXCEEDED',
-  PRECONDITION_FAILED: 'SCHEDULED_MONITOR_PRECONDITION_FAILED',
-  VERSION_MISMATCH: SCHEDULED_MONITOR_VERSION_MISMATCH,
-});
 
 type ManagementErrorCode = typeof MANAGEMENT_ERROR_CODES[keyof typeof MANAGEMENT_ERROR_CODES];
 

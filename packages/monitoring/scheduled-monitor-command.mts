@@ -8,6 +8,27 @@ export const SCHEDULED_MONITOR_VERSION_MISMATCH = 'SCHEDULED_MONITOR_VERSION_MIS
 /** Within the 300 characters that every released page shows from a refused change. */
 export const SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE = 'This page and hosted monitoring are different versions, so nothing was changed. Reload the page, check the current watchlists, then make the change again.';
 
+/** The manager reports a refusal only before a write or when it can rule out an earlier commit. */
+export const MANAGEMENT_ERROR_CODES = Object.freeze({
+  INVALID_REQUEST: 'SCHEDULED_MONITOR_INVALID_REQUEST',
+  NOT_FOUND: 'SCHEDULED_MONITOR_NOT_FOUND',
+  NAME_CONFLICT: 'SCHEDULED_MONITOR_NAME_CONFLICT',
+  LIMIT_REACHED: 'SCHEDULED_MONITOR_LIMIT_REACHED',
+  CAPACITY_EXCEEDED: 'SCHEDULED_MONITOR_CAPACITY_EXCEEDED',
+  PRECONDITION_FAILED: 'SCHEDULED_MONITOR_PRECONDITION_FAILED',
+  VERSION_MISMATCH: SCHEDULED_MONITOR_VERSION_MISMATCH,
+});
+
+export const MANAGEMENT_STATUS = Object.freeze({
+  [MANAGEMENT_ERROR_CODES.INVALID_REQUEST]: 400,
+  [MANAGEMENT_ERROR_CODES.NOT_FOUND]: 404,
+  [MANAGEMENT_ERROR_CODES.NAME_CONFLICT]: 409,
+  [MANAGEMENT_ERROR_CODES.LIMIT_REACHED]: 409,
+  [MANAGEMENT_ERROR_CODES.CAPACITY_EXCEEDED]: 409,
+  [MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED]: 409,
+  [MANAGEMENT_ERROR_CODES.VERSION_MISMATCH]: 409,
+});
+
 export type ScheduledMonitorCommandEnvelope<Command extends object = Record<string, unknown>> = {
   stateVersion: typeof SCHEDULED_MONITOR_PROTOCOL_VERSION;
   command: Command;

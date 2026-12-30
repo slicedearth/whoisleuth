@@ -436,6 +436,37 @@ test.describe('a choice that a version mismatch interrupts', () => {
     return path;
   }
 
+  test('local refusal never turns an unsent choice into a possible hosted save', async ({ page }) => {
+    const large = localEntry('first.example', ...Array.from({ length: 100 }, (_, index) => `item-${index}.example`));
+    await seedLocalWatchlist(page, localEntry(), { Large: large });
+    await mockCapability(page, 'supported');
+    const mock = await installManagementMock(page);
+    await page.goto('/monitor?view=watchlists');
+    const hosted = await openScheduledChecks(page);
+    await expect(hosted).toContainText('No watchlists are scheduled');
+    const schedule = hosted.getByRole('button', { name: 'Schedule watchlist', exact: true });
+    await chooseWatchlist(hosted, '24');
+    mock.moveToOtherVersion('refuses');
+    await schedule.click();
+    await expect(offerIn(hosted)).toContainText('This page did not send it, or the host refused it.');
+
+    await hosted.getByLabel('Saved watchlist').selectOption('Large');
+    await schedule.click();
+    await expect(hosted.getByRole('alert')).toContainText('limited to 100 domains');
+    await expect(offerIn(hosted)).toContainText('“Large”, Daily. This page did not send it, or the host refused it.');
+    const note = await downloadNote(page, hosted);
+    expect(JSON.parse(await readFile(note, 'utf8')).delivery).toBe('not_accepted');
+    expect(mock.refusals()).toBe(1);
+    expect(mock.commands).toEqual([]);
+
+    mock.moveToOtherVersion(null);
+    await chooseWatchlist(hosted, '24');
+    await schedule.click();
+    await expect(hosted.getByRole('status').filter({ hasText: 'Scheduled "Priority domains"' })).toBeVisible();
+    await expect(offerIn(hosted)).toHaveCount(0);
+    expect(mock.commands.map(command => command.action)).toEqual(['create']);
+  });
+
   /** At 320px the text needs the panel's whole inner width, and each button stays inside the panel and apart from the others. */
   async function expectPanelLayout(panel: Locator, buttonCount: number) {
     const layout = await panel.evaluate(element => {
@@ -1063,6 +1094,60 @@ test('a host that sends no content token still protects the reviewed copy', asyn
   await expect(hosted).toContainText('No watchlists are scheduled');
   expect(mock.watchlists()).toEqual([]);
   expect(mock.commands.map(command => command.action)).toEqual(['update', 'update', 'delete']);
+});
+
+test('a hosted replacement keeps a definite refusal separate from an inconsistent reply until saved', async ({ page }) => {
+  await seedLocalWatchlist(page, localEntry('alpha.invalid', 'gamma.invalid'));
+  await mockCapability(page, 'supported');
+  const mock = await installManagementMock(page, [hostedWatchlist(localEntry('alpha.invalid', 'beta.invalid'))]);
+  await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+  const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
+  await hosted.getByRole('article').filter({ hasText: 'Priority domains' }).getByRole('button', { name: 'Replace from browser' }).click();
+  const review = hosted.getByRole('region', { name: 'Review hosted replacement: Priority domains', exact: true });
+  const confirm = review.getByRole('button', { name: 'Replace hosted snapshot', exact: true });
+  const unconfirmed = review.getByRole('alert').filter({ hasText: 'no saved replacement was confirmed' });
+  const reads = mock.reads(), sent: unknown[] = [];
+  const answer = (errorCode: string, error: string) => page.route('**/api/scheduled-monitor', async route => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ errorCode, error }) });
+  }, { times: 1 });
+
+  await answer('SCHEDULED_MONITOR_CAPACITY_EXCEEDED', 'No scheduling capacity remains.');
+  await confirm.click();
+  await expect(hosted.getByRole('alert').filter({ hasText: 'No scheduling capacity remains.' })).toBeVisible();
+  await expect(unconfirmed).toHaveCount(0);
+
+  // The host uses 404 for this code. A conflicting reply cannot prove that a write was refused.
+  await answer('SCHEDULED_MONITOR_NOT_FOUND', 'Nothing was changed.');
+  await confirm.press('Enter');
+  await expect(unconfirmed).toBeVisible();
+  await expect(hosted).not.toContainText('Nothing was changed.');
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect(mock.commands).toEqual([]);
+  expect(mock.reads()).toBe(reads);
+
+  // Even a successful update for this list cannot confirm the previous members as the submitted ones.
+  const previous = requiredValue(mock.watchlists()[0], 'Expected the original hosted copy.');
+  await page.route('**/api/scheduled-monitor', async route => {
+    sent.push(route.request().postDataJSON());
+    const stale = managementResponse([{ ...previous, revision: previous.revision + 1 }], 'updated', previous.id);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stale) });
+  }, { times: 1 });
+  await confirm.click();
+  await expect(hosted.getByRole('alert').filter({ hasText: 'without confirming this change' })).toBeVisible();
+  await expect(unconfirmed).toBeVisible();
+  expect(sent).toHaveLength(3);
+  expect(sent[2]).toEqual(sent[0]);
+  expect(mock.commands).toEqual([]);
+  expect(mock.reads()).toBe(reads);
+
+  await confirm.click();
+  await expect(hosted.getByRole('status').filter({ hasText: 'Updated the hosted snapshot' })).toBeVisible();
+  await expect(review).toHaveCount(0);
+  expect(mock.commands).toEqual([unwrapScheduledMonitorCommand(sent[0])]);
+  expect(mock.watchlists()[0]?.entry.results.map(record => record.domain)).toEqual(['alpha.invalid', 'gamma.invalid']);
 });
 
 test('a replacement answered in another version stays unconfirmed, while a refused one is known to be unsaved', async ({ page }) => {

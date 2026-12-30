@@ -8,6 +8,8 @@ import { assertPrivateOutput, privateTempDirectory } from './helpers/private-sto
 import { fileURLToPath } from 'node:url';
 
 import { prepareInvestigationCheckpoint } from '../cli/investigation-checkpoint.mts';
+import { prepareLocalDocumentWrite } from '../cli/local-document-checkpoint.mts';
+import { writePrivateFile } from '../cli/output-file.mts';
 import { previewInvestigationRecipe } from '../cli/investigation-run.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
@@ -35,6 +37,39 @@ test('checkpoint ownership spans private atomic publication and cannot be reused
   assert.deepEqual(await readdir(root), ['state.json']);
   assert.equal(await checkpoint.release(), 0);
   await assert.rejects(checkpoint.publish('{}'), /settled/u);
+});
+
+test('an unconfirmed publication closes its owner until the saved checkpoint is opened again', async (context) => {
+  const root = await directory(context);
+  for (const fault of ['replaced', 'missing', 'lost'] as const) {
+    const destination = join(root, fault + '.json');
+    const options = { destination, source: null, force: true, label: 'Workflow state' as const,
+      maximumInputBytes: 256, maximumOutputBytes: 256 };
+    let writes = 0;
+    const selected = await prepareLocalDocumentWrite({ ...options, async writeFile(...args) {
+      writes++;
+      const target = await writePrivateFile(...args);
+      if (fault === 'lost') throw new Error('Publication reply lost');
+      if (fault === 'missing') await unlink(target);
+      else await writeFile(target, '{"other":true}');
+      return target;
+    } });
+    try {
+      const attempt = fault === 'lost' ? selected.publish : selected.checkpoint;
+      await assert.rejects(attempt('{"saved":true}'), fault === 'lost' ? /reply lost/u : /identity could not be confirmed/u);
+      await assert.rejects(selected.checkpoint('{}'), /settled/u);
+      await assert.rejects(selected.publish('{}'), /settled/u);
+      assert.equal(writes, 1);
+    } finally { assert.equal(await selected.release(), 0); }
+    const reopened = await prepareLocalDocumentWrite(options);
+    try {
+      assert.equal(reopened.destinationInput, fault === 'missing' ? null : fault === 'lost' ? '{"saved":true}' : '{"other":true}');
+      await reopened.checkpoint('{"checked":1}');
+      assert.equal(await readFile(destination, 'utf8'), '{"checked":1}');
+      await reopened.publish('{"checked":2}');
+      assert.equal(await readFile(destination, 'utf8'), '{"checked":2}');
+    } finally { assert.equal(await reopened.release(), 0); }
+  }
 });
 
 test('a distinct CLI process cannot acquire an active workflow output, including canonical parent aliases', async (context) => {

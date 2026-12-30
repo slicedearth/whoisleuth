@@ -9,6 +9,7 @@ import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { createIncrementalSha256 } from '../evidence/record-identity.mts';
 import { SCHEDULED_MONITOR_PROTOCOL_VERSION } from './scheduled-monitor-command.mts';
 import {
+  createScheduledWatchlist,
   isScheduledMonitorId,
   normalizeScheduledMonitorState,
   normalizeScheduledWatchlistName,
@@ -492,6 +493,14 @@ export function publicScheduledMonitorRecovery(
 export function hostedWatchlistCommandEntry(value: unknown): HostedWatchlistEntry | null {
   const entry = projectHostedWatchlistEntry(value, 'write');
   return entry && (commandEntry(entry) as HostedWatchlistEntry);
+}
+
+/** Compare only what the command set. The host owns pending reviews and omits observation times after admission. */
+export function confirmsHostedEntry(sent: HostedWatchlistEntry, saved: HostedWatchlist): boolean {
+  const admitted = createScheduledWatchlist({
+    id: saved.id, name: saved.name, intervalHours: saved.intervalHours, now: saved.updatedAt, entry: sent,
+  });
+  return canonicalJson(commandEntry(admitted.entry)) === canonicalJson(commandEntry(saved.entry));
 }
 
 function record(value: unknown): Record<string, unknown> | null {
