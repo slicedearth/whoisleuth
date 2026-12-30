@@ -1,0 +1,77 @@
+{
+  "stress": {
+    "run": 52638694579,
+    "msPerTest": {
+      "appearance": 1633,
+      "brand-candidate-workflow": 2800,
+      "bulk-analysis": 2508,
+      "bulk-managed-indicators": 1316,
+      "bulk-session-workflows": 1501,
+      "case-packet-files": 3709,
+      "case-packet-ownership": 3329,
+      "case-packet-print": 3408,
+      "case-tag-batch": 2125,
+      "cases": 1986,
+      "discover": 1798,
+      "encrypted-workspaces": 8288,
+      "evidence-debt": 3704,
+      "investigation-guide": 2650,
+      "investigation-package": 5190,
+      "lookup-anchor-navigation": 1936,
+      "public-product-batch3": 2797,
+      "registry-support": 859,
+      "risk-calibration-dashboard": 1245,
+      "selected-case-context": 3892,
+      "skip-navigation": 667
+    }
+  },
+  "firefox": {
+    "run": 52638648957,
+    "msPerTest": {
+      "auth": 2524,
+      "browser-workspaces": 3337,
+      "capture-attachment-review": 7796,
+      "case-attachments": 4488,
+      "case-draft-recovery": 5878,
+      "case-file-export": 3547,
+      "case-images": 4270,
+      "case-packet-print": 10314,
+      "case-review-return": 5581,
+      "case-views": 4977,
+      "encrypted-workspaces": 7696,
+      "first-use-workflow": 20976,
+      "investigation-package": 4610,
+      "lookup-replay": 2229,
+      "lookup-source-progress": 1863,
+      "measured-regions": 3186,
+      "operations-case-scope": 2411,
+      "public-product-batch3": 2430,
+      "watchlist-rendering": 4421,
+      "worker-lifecycle": 7904,
+      "workspace-recovery": 4739
+    }
+  },
+  "webkit": {
+    "run": 52738243431,
+    "msPerTest": {
+      "auth": 4121,
+      "browser-workspaces": 4476,
+      "capture-attachment-review": 9831,
+      "case-attachments": 5551,
+      "case-draft-recovery": 6546,
+      "case-file-export": 5434,
+      "case-images": 6139,
+      "case-packet-print": 10869,
+      "case-review-return": 5925,
+      "case-views": 7157,
+      "encrypted-workspaces": 9919,
+      "first-use-workflow": 25011,
+      "investigation-package": 6451,
+      "lookup-replay": 2955,
+      "lookup-source-progress": 3157,
+      "operations-case-scope": 3892,
+      "public-product-batch3": 3088,
+      "workspace-recovery": 7349
+    }
+  }
+}

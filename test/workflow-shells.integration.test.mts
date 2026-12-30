@@ -53,7 +53,7 @@ if (command === 'ci') {
   console.log('fixture-annotations');
 } else if (command === 'test:profile') {
   assert.deepEqual(args, []);
-  console.log(JSON.stringify({ kind: 'complete-unit-run', sample: calls.filter(call => call.command === command).length + 1 }));
+  console.log(JSON.stringify({ kind: 'complete-unit-run', sample: Number(process.env.WHOISLEUTH_CI_PROFILE_SAMPLE) }));
 } else {
   assert.equal(args.shift(), '--');
   const options = Object.groupBy(args, arg => arg.slice(2).split('=')[0]);
@@ -77,12 +77,20 @@ type HealthStep = { run?: string; uses?: string; if?: string; with?: Record<stri
 const healthWorkflow = parse(readFileSync(new URL('../.github/workflows/test-health.yml', import.meta.url), 'utf8'));
 const healthJobs = healthWorkflow.jobs as Record<string, {
   steps: HealthStep[];
-  strategy?: { matrix?: { include?: { browser: string }[] } };
+  strategy?: { matrix?: { sample?: number[]; include?: { browser: string; shard: number }[] } };
 }>;
-const healthSteps = requiredValue(healthJobs.profile).steps;
+// Exercise the separate producers in a deterministic order, using the same file names as the download.
+const healthSteps: HealthStep[] = [
+  ...requiredValue(healthJobs.checks).steps,
+  ...requiredValue(healthJobs.sample?.strategy?.matrix?.sample).flatMap(sample =>
+    requiredValue(healthJobs.sample).steps.map(step => ({
+      ...step, env: { ...step.env, WHOISLEUTH_CI_PROFILE_SAMPLE: step.env?.WHOISLEUTH_CI_PROFILE_SAMPLE === '${{ matrix.sample }}' ? String(sample) : '' },
+    }))),
+  ...requiredValue(healthJobs.profile).steps,
+];
 
 const expectedHealthCommands = ['ci', 'toolchain:check', 'test:properties', 'test:mutation', 'verification:timing:check',
-  'sources:health', 'test:profile', 'test:profile', 'test:profile',
+  'sources:health', 'ci', 'test:profile', 'ci', 'test:profile', 'ci', 'test:profile', 'ci',
   'test:duration-health', 'verification:timing:update-candidate'];
 
 for (const failure of [null, ...expectedHealthCommands.map((_, index) => index)]) {
@@ -159,10 +167,10 @@ function capturedCommands(source: string, failure = false, environment: Record<s
     .map(line => JSON.parse(line) as { argv: string[]; multiplier: string; seed: string }) };
 }
 
-for (const { browser } of requiredValue(healthJobs['cross-browser']?.strategy?.matrix?.include)) {
-  test(`scheduled ${browser} job executes its own preparation and preserves failure evidence`, () => {
+for (const { browser, shard } of requiredValue(healthJobs['cross-browser']?.strategy?.matrix?.include)) {
+  test(`scheduled ${browser} shard ${shard} executes its own preparation and preserves failure evidence`, () => {
     const steps = requiredValue(healthJobs['cross-browser']).steps;
-    const environment = { WHOISLEUTH_CROSS_BROWSER_PROJECT: browser };
+    const environment = { WHOISLEUTH_CROSS_BROWSER_PROJECT: browser, CROSS_BROWSER_SHARD: String(shard) };
     const calls = steps.filter(step => step.run).flatMap(step => {
       const result = capturedCommands(requiredValue(step.run), false, environment);
       assert.equal(result.status, 0);
@@ -171,8 +179,8 @@ for (const { browser } of requiredValue(healthJobs['cross-browser']?.strategy?.m
     assert.deepEqual(calls.map(call => call.argv), [
       ['npm', 'ci', '--include=optional', '--ignore-scripts', '--audit=false'],
       ['npm', 'run', 'verification:ci', '--', '--group=browser-build'],
-      ['npm', 'run', 'test:e2e:critical:install'],
-      ['npm', 'run', 'test:e2e:cross-browser', '--', `--project=${browser}`],
+      ['npm', 'run', 'test:e2e:install', '--', browser],
+      ['node', 'tools/scheduled-browser-shard.mts', browser, String(shard)],
       ['npm', 'run', 'test:e2e:summary'],
       ['npm', 'run', 'verification:artifacts', '--', '--cleanup=browser'],
     ]);
@@ -194,8 +202,9 @@ test('scheduled browser execution preserves its invocation and failure contract,
   const workflow = parse(readFileSync(new URL('../.github/workflows/e2e-stress.yml', import.meta.url), 'utf8'));
   const allSteps = (Object.values(workflow.jobs) as { steps: HealthStep[] }[]).flatMap(job => job.steps);
   const steps = allSteps.filter(step => step.run);
+  const environment = { STRESS_SHARD: '3' };
   const calls = steps.flatMap(step => {
-    const result = capturedCommands(requiredValue(step.run));
+    const result = capturedCommands(requiredValue(step.run), false, environment);
     assert.equal(result.status, 0);
     assert.ok(result.calls.length > 0);
     return result.calls.map(call => ({ ...call, step }));
@@ -203,14 +212,15 @@ test('scheduled browser execution preserves its invocation and failure contract,
   const install = requiredValue(calls.find(call => call.argv[0] === 'npm' && call.argv[1] === 'ci'));
   assert.deepEqual(install.argv.slice(2).sort(), ['--audit=false', '--ignore-scripts', '--include=optional']);
   const scripts = calls.filter(call => call.argv[0] === 'npm' && call.argv[1] === 'run');
-  assert.deepEqual(scripts.map(call => call.argv[2]).sort(), ['build', 'test:e2e:install', 'test:e2e:stress', 'test:e2e:summary']);
-  const stressIndex = scripts.findIndex(call => call.argv[2] === 'test:e2e:stress');
+  assert.deepEqual(scripts.map(call => call.argv[2]).sort(), ['build', 'test:e2e:install', 'test:e2e:summary']);
+  const stressIndex = calls.findIndex(call => call.argv[0] === 'node');
+  assert.deepEqual(calls[stressIndex]?.argv, ['node', 'tools/scheduled-browser-shard.mts', 'stress', '3']);
   for (const preparation of ['build', 'test:e2e:install']) {
-    assert.ok(scripts.findIndex(call => call.argv[2] === preparation) < stressIndex);
+    assert.ok(calls.findIndex(call => call.argv[2] === preparation) < stressIndex);
   }
-  for (const call of scripts.filter(call => call.argv[2] !== 'test:e2e:summary')) {
+  for (const call of calls.filter(call => call.argv[2] !== 'test:e2e:summary')) {
     assert.equal(call.step.if, undefined);
-    assert.equal(capturedCommands(requiredValue(call.step.run), true).status, 23);
+    assert.equal(capturedCommands(requiredValue(call.step.run), true, environment).status, 23);
   }
   assert.equal(scripts.find(call => call.argv[2] === 'test:e2e:summary')?.step.if, 'always()');
   const uploads = allSteps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));

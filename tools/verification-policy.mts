@@ -681,7 +681,7 @@ export function createVerificationRules(
       id: 'verification-timing-data',
       area: 'browser scheduling measurements',
       priority: 40,
-      matches: (value: string) => value === VERIFICATION_TIMING_PROFILE_PATH,
+      matches: (value: string) => value === VERIFICATION_TIMING_PROFILE_PATH || value === 'fixtures/browser-shard-weights.json',
       focusedUnit: unit('test/verification-architecture.test.mts', 'test/verification-timing-profile.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('browser-timing-plan', 'analyst-journey-assurance'),
@@ -740,6 +740,7 @@ export function createVerificationRules(
         value === 'tools/frontend-build-integrity.mts' ||
         value === 'tools/frontend-loading-report.mts' ||
         value.startsWith('tools/playwright-') ||
+        value === 'tools/scheduled-browser-shard.mts' ||
         value === 'tools/verification-artifact-status.mts',
       focusedUnit: unit(
         'test/ci-workflow.test.mts',

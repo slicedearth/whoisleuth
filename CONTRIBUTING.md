@@ -443,7 +443,19 @@ whose executable mode can differ. Both jobs must confirm the same shared archive
 Consumers select the producer’s upload ID even on partial reruns. If a build
 or CLI archive has expired, rerun its producer and dependent jobs.
 
-Weekly Test Health runs the browser guards, filesystem recovery and forced
+Test Health and Browser Stress run on pull requests, weekly and on demand.
+A new revision cancels the earlier run for that PR. Test Health compares
+three complete timing samples from separate runners, not parts of the
+inventory. Download `test-duration-profile` for the median and all samples.
+Each producer also keeps its own report if another job fails.
+
+Browser Stress distributes whole files over four runners. Test Health uses
+two for Firefox and three for WebKit. Each runner uses one worker and no
+retries. To repeat a shard after building, run
+`node tools/scheduled-browser-shard.mts stress 1` (or `firefox` or `webkit`).
+Install the browsers as described in the [setup guide](docs/getting-started.md).
+
+Test Health also runs the browser guards, filesystem recovery and forced
 colours at three display scales in installed Edge. On Windows with Edge
 installed, run `npm run test:e2e:edge` to reproduce it with one worker and
 no retries.
@@ -453,6 +465,12 @@ passing run. Compare observed weights, not just the plan's projected balance.
 Review the generated timing candidate before adopting it for a matching inventory.
 Historical weights are scheduling estimates only; leave unmeasured files on
 the planner's fallback until there is a compatible measurement.
+
+For these additional suites, `fixtures/browser-shard-weights.json` records
+the source run and mean milliseconds per execution for each file. Use a
+complete passing run for that suite and engine, excluding sign-in setup.
+New files use the median estimate. The runner counts today's tests, keeps
+all ten stress repetitions together and checks the report against discovery.
 
 For workflow changes, run `npm run workflow:check`. Local and hosted quality
 checks use the same pinned actionlint release and platform archive digests.

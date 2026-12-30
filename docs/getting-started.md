@@ -339,7 +339,9 @@ rather than disabling the guard. Confirm the served process belongs to the
 intended checkout. After testing, remove generated reports and build artefacts
 unless they are an intentional deliverable, and confirm port 4173 is free.
 
-Timing-sensitive coverage uses the repository stress convention:
+Browser Stress runs on pull requests, weekly and on demand. Four jobs
+share the files; each selected test runs ten times without retries. Run
+the whole set locally with:
 
 ```bash
 npm run test:e2e:stress
@@ -356,9 +358,9 @@ navigation. Run that same isolated packet against a verified build with
 The targeted cross-browser packet reuses complete functional specifications in
 Firefox and WebKit: authentication, workspace isolation and encryption, Case
 recovery and returns, offline evidence, source progress and public navigation.
-It runs weekly in Test health and uses the production routes with a
-loopback-only fixture server, fixture guards and no retries. Run it locally
-with:
+Test Health runs it on pull requests, weekly and on demand. It uses the
+production routes with a loopback-only fixture server, fixture guards and
+no retries. Run it locally with:
 
 ```bash
 npx playwright install firefox webkit

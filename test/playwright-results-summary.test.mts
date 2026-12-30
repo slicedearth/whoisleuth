@@ -18,6 +18,7 @@ import {
   aggregatePlaywrightShardTimings,
   renderBrowserShardTimingSummary,
 } from '../tools/playwright-shard-aggregate.mts';
+import { scheduledBrowserPlan, verifyScheduledBrowserShard } from '../tools/scheduled-browser-shard.mts';
 import { PLAYWRIGHT_PERFORMANCE_AUTHORITY_PROJECT, PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS } from '../tools/playwright-execution-contract.mts';
 import { criticalBrowserInventory } from '../tools/playwright-browser-requirements.mts';
 import { runPerformanceMeasurements } from '../tools/playwright-performance-authority.mts';
@@ -73,6 +74,38 @@ function execution(rows: readonly Row[], stats: object = {}) {
 }
 const rowsOf = (inventory: Readonly<Record<string, readonly string[]>>): Row[] => Object.entries(inventory)
   .flatMap(([project, files]) => files.map((file): Row => [project, file.slice('e2e/'.length)]));
+
+describe('scheduled browser shards', () => {
+  function discovery(rows: Row[]) {
+    const report = execution(rows);
+    for (const suite of report.suites) for (const spec of suite.specs) for (const test of spec.tests) {
+      test.results = [];
+      test.status = 'skipped';
+    }
+    return { ...report, stats: { ...report.stats, expected: 0, skipped: rows.length } };
+  }
+
+  for (const lane of ['stress', 'firefox', 'webkit'] as const) {
+    test(`${lane} places each file once, retains setup and verifies each execution, not just totals`, () => {
+      const project = lane === 'stress' ? 'chromium' : lane;
+      const rows = ['auth', 'cases', 'workspace-recovery', 'new-file', 'new-file-2']
+        .flatMap(name => ['read', 'write'].flatMap(title => Array.from({ length: lane === 'stress' ? 10 : 1 },
+          (): Row => [project, name + '.spec.ts', title])));
+      const shards = scheduledBrowserPlan(lane, discovery([SETUP, ...rows]));
+      assert.deepEqual(shards.flatMap(shard => shard.files).sort(), [...new Set(rows.map(row => 'e2e/' + row[1]))].sort());
+      for (const shard of shards) {
+        const selected = rows.filter(row => shard.files.includes('e2e/' + row[1]));
+        verifyScheduledBrowserShard(shard.expected, execution([SETUP, ...selected.slice().reverse()]));
+        const substituted = selected.map((row, index): Row => index ? row : [row[0], row[1], 'write']);
+        assert.throws(() => verifyScheduledBrowserShard(shard.expected, execution([SETUP, ...substituted])), /planned test/u);
+        assert.throws(() => verifyScheduledBrowserShard(shard.expected, execution(selected)), /planned test/u);
+        assert.throws(() => verifyScheduledBrowserShard(shard.expected, execution([SETUP, ...selected.slice(1)])), /planned test/u);
+      }
+      if (lane === 'stress') assert.throws(() => scheduledBrowserPlan(lane, discovery([SETUP, ...rows.slice(1)])), /repeat count/u);
+      assert.throws(() => scheduledBrowserPlan(lane, discovery(rows)), /setup/u);
+    });
+  }
+});
 
 describe('browser execution evidence', () => {
   const root = path.join(import.meta.dirname, '..');

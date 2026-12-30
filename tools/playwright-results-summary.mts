@@ -223,13 +223,13 @@ function identifyingText(value: unknown, label: string): string {
 }
 
 /**
- * Every test of a finished run, by project, file and title. All the fields that say how a test ended have to
- * agree. A partial, contradictory or malformed report is refused as a whole, never read as the part that passed.
+ * Discovery and clean execution must name the same tests. The list reporter counts each planned
+ * test as skipped with no attempts. A finished run must have exactly one clean pass per execution.
  */
-function executedTests(report: unknown): readonly Readonly<{ project: string; file: string; title: string }>[] {
+export function playwrightTestIdentities(report: unknown, mode: 'list' | 'passed'): readonly Readonly<{ project: string; file: string; title: string }>[] {
   const isEmpty = (value: unknown) => Array.isArray(value) && value.length === 0;
   const root = record(report), stats = record(root?.stats);
-  if (!isEmpty(root?.errors) || stats?.unexpected !== 0 || stats.flaky !== 0 || stats.skipped !== 0) {
+  if (!isEmpty(root?.errors) || stats?.unexpected !== 0 || stats.flaky !== 0 || (mode === 'list' ? stats.expected : stats.skipped) !== 0) {
     throw new TypeError('Browser evidence needs a complete run without failed, flaky or skipped tests or run errors.');
   }
   const executed: { project: string; file: string; title: string }[] = [];
@@ -247,7 +247,11 @@ function executedTests(report: unknown): readonly Readonly<{ project: string; fi
         for (const test of spec.tests.map(record)) {
           if (executed.length >= MAX_TEST_RESULTS) throw new TypeError('Browser evidence exceeds the test-result bound.');
           const attempt = Array.isArray(test?.results) && test.results.length === 1 ? record(test.results[0]) : null;
-          if (test?.status !== 'expected' || test.expectedStatus !== 'passed' || attempt?.status !== 'passed' || attempt.retry !== 0
+          if (mode === 'list') {
+            if (test?.status !== 'skipped' || test.expectedStatus !== 'passed' || !isEmpty(test.results)) {
+              throw new TypeError('Browser discovery needs unexecuted tests that are expected to pass.');
+            }
+          } else if (test?.status !== 'expected' || test.expectedStatus !== 'passed' || attempt?.status !== 'passed' || attempt.retry !== 0
             || attempt.error !== undefined || !isEmpty(attempt.errors) || !Number.isFinite(attempt.duration) || Number(attempt.duration) < 0) {
             throw new TypeError(`Browser evidence has a test of ${file} without exactly one clean, expected pass.`);
           }
@@ -258,7 +262,7 @@ function executedTests(report: unknown): readonly Readonly<{ project: string; fi
     }
   };
   visit(root?.suites, []);
-  if (stats.expected !== executed.length) throw new TypeError('Browser evidence does not hold every test that it counts.');
+  if ((mode === 'list' ? stats.skipped : stats.expected) !== executed.length) throw new TypeError('Browser evidence does not hold every test that it counts.');
   return executed;
 }
 
@@ -280,7 +284,7 @@ export function assertPlaywrightExecution(
   }
   const ran = new Map<string, Set<string>>();
   const identities = new Set<string>();
-  for (const { project, file, title } of executedTests(report)) {
+  for (const { project, file, title } of playwrightTestIdentities(report, 'passed')) {
     const identity = JSON.stringify([project, file, title]);
     if (identities.has(identity)) throw new TypeError(`Browser evidence repeats a test of ${file} in ${project}.`);
     identities.add(identity);
