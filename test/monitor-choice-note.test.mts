@@ -21,7 +21,7 @@ import {
 } from '../frontend/src/lib/monitor-choice-note.ts';
 import type { ScheduledWatchlist } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { MAX_MONITOR_CHOICE_NOTE_BYTES } from '../packages/contracts/monitoring-portability.mts';
-import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-monitor-protocol.mts';
 import {
   normalizeWatchlistEntry,
   type WatchlistEntry,
@@ -70,6 +70,7 @@ function hostedCopy(
     prunedHistoryEvents: 0,
     entry: evidence,
     progress: null,
+    contentToken: 'reviewed-copy/1',
     ...overrides,
   };
 }
@@ -298,6 +299,8 @@ describe('a comparison note', () => {
       '.invalid',
       'hosted-watchlist01',
       'expectedContent',
+      'contentToken',
+      'reviewed-copy',
       'watchlist-content',
       scheduledWatchlistContentPrecondition(replacement.hosted!).split(':')[1]!,
     ])

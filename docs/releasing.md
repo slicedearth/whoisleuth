@@ -268,6 +268,26 @@ nested-identifier classifications. A new local schema-like identifier cannot
 remain outside the compatibility decision simply because it was added outside
 the CLI or maintainer-tool directories.
 
+Stored data, requests and replies, and exported files each have their own version.
+Before a release changes any of them:
+
+- **Raise only the version that changed.** A change to storage alone leaves the public
+  version, its replies and its tokens as they are. Never derive one version from
+  another.
+- **Keep the 3.0 fixtures.** Do not rewrite a recorded input, reply, token or export
+  from current code to make a check pass. If current code no longer matches one, add a
+  new version with its own fixture and keep reading the old one.
+- **Check behaviour, not only shape.** Read each fixture with the new release, change
+  it, then read back what was saved.
+- **Check mixed releases.** Try an earlier page or client with the new host, and the
+  new one with an earlier host. Each pair must work or refuse before anything is
+  saved.
+- **Check meaning.** The same field must still say the same thing. A new limit on a
+  value, such as a time that is only a time of receipt or a source that was only
+  partly read, needs a version that can name it. Until then, withhold the value.
+- **Lose nothing silently.** Refuse data that a version cannot represent, before
+  saving it. Never drop, shorten or reinterpret it to make it fit.
+
 Then run the complete verification sequence from the
 [getting-started guide](getting-started.md#verification). Record exact checks
 and totals in the commit and pull-request evidence.
@@ -361,8 +381,11 @@ To upgrade:
    then, its Refresh button reports only an invalid response. After reloading, the
    review appears for each workspace that has not been converted.
 4. Update any other client of `/api/scheduled-monitor` to send the
-   [current command form](operations.md#optional-hosted-monitoring), including
-   `expectedContent` for each deletion.
+   [current command form](operations.md#optional-hosted-monitoring). Each deletion, and
+   each update that replaces a watchlist's `entry`, must also return the watchlist's
+   [`contentToken`](operations.md#content-tokens) as `expectedContent`. Without it the
+   change is refused and nothing is saved. An update of only the name, interval or
+   enabled state may omit it.
 5. Update the CLI together with the site. In 2.14, `monitor-tick` exits `3` for a plan
    that holds a version 9 Watchlist, whatever the version of its state file. With a
    plan that it can read, it exits `2` for a version 2 state file.

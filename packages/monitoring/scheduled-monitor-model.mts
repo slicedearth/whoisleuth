@@ -706,29 +706,3 @@ export function scheduledNextRunAt(list: ScheduledWatchlist): string | null {
   if (!list.enabled) return null;
   return list.nextRunAt ?? new Date(Date.parse(list.updatedAt) + SCHEDULED_MONITOR_RETRY_DELAY_MS).toISOString();
 }
-
-export function scheduledMonitorPublicState(value: unknown) {
-  const state = normalizeScheduledMonitorState(value);
-  return {
-    schema: state.schema,
-    version: state.version,
-    watchlists: state.watchlists.map((watchlist) => ({
-      id: watchlist.id,
-      name: watchlist.name,
-      enabled: watchlist.enabled,
-      intervalHours: watchlist.intervalHours,
-      revision: watchlist.revision,
-      domainCount: watchlist.sources.length,
-      updatedAt: watchlist.updatedAt,
-      nextRunAt: scheduledNextRunAt(watchlist),
-      lastRunAt: watchlist.lastRunAt,
-      status: watchlist.status,
-      lastError: watchlist.lastError,
-      prunedHistoryEvents: watchlist.prunedHistoryEvents,
-      entry: watchlist.entry,
-      progress: state.activeRun?.watchlistId === watchlist.id
-        ? { completed: state.activeRun.cursor, total: state.activeRun.sources.length }
-        : null,
-    })),
-  };
-}

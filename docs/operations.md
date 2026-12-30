@@ -349,19 +349,19 @@ object.
 Replacing a hosted watchlist from the browser shows a review first: the exact
 added, removed and retained domains after the same normalisation the save
 uses, any interval change, the hosted history it replaces and any scan in
-progress it stops. Cancelling sends nothing. The save carries an
-`expectedContent` precondition, checked inside the same atomic update; if the
-hosted watchlist changed after review, including a scheduled run that added
+progress it stops. Cancelling sends nothing. The save names the reviewed copy
+with its [content token](#content-tokens), checked inside the same atomic update; if
+the hosted watchlist changed after review, including a scheduled run that added
 history, the update is refused with `409` and `SCHEDULED_MONITOR_PRECONDITION_FAILED`
 and the browser retires that review at once: it can't be sent again until a
 hosted snapshot received after the refusal has been reviewed afresh. If a save
 isn't confirmed for another reason, the review says so, and sending it again
-repeats the same precondition. **Review again** plans the replacement afresh from
+repeats the same token. **Review again** plans the replacement afresh from
 the current lists. It keeps an interval that you chose, until you choose another
 one in the form.
 
-Deleting a hosted copy from the browser carries the same precondition for the
-copy that was on screen. If a scheduled run or another person changed it first,
+Deleting a hosted copy from the browser carries the token of the copy that was on
+screen. If a scheduled run or another person changed it first,
 nothing is deleted and the browser loads the current copy, so the next
 confirmation counts any new unreviewed changes.
 
@@ -371,9 +371,10 @@ A change sent to `POST /api/scheduled-monitor` has exactly two fields:
 { "stateVersion": 2, "command": { "action": "update", "id": "<watchlist id>", "enabled": false } }
 ```
 
-`stateVersion` is the version of the hosted state that the client was written to
-read. Do not copy it from a reply, because it tells the host that the client
-understands the result. `command` holds the action and its own fields. A request
+`stateVersion` is the version of the public requests and replies that the client was
+written to use. It is separate from the version of the encrypted state, which can
+change without it, so do not take either from the other. Do not copy it from a reply,
+because it tells the host that the client understands the result. `command` holds the action and its own fields. A request
 that lacks this form, adds another field beside it or names another version is
 refused with `409` and `SCHEDULED_MONITOR_VERSION_MISMATCH` before storage is
 opened. Nothing is changed, and the message says to reload the page. A page left
@@ -432,17 +433,38 @@ the workspace key when the workspace is encrypted. These limits apply:
   `localhost`, can't make a note. Monitor then asks you to write the choice down.
 - Pages opened from releases before 3.0 don't offer notes.
 
-`expectedContent` is optional for an update: a command that omits it keeps the
-original update behaviour. It is required for every deletion. A `delete` command
-with only an `id` is refused with `409` and
-`SCHEDULED_MONITOR_PRECONDITION_FAILED`, and nothing is deleted. Any other client
-reads the current copy with `GET /api/scheduled-monitor`, passes that item of
-`state.watchlists` to `scheduledWatchlistContentPrecondition` in
-[`scheduled-watchlist-replacement.mts`](../packages/monitoring/scheduled-watchlist-replacement.mts),
-and sends the result as `expectedContent`. Calculate it from the copy that was
-reviewed. After a refusal, read and review the current copy before you confirm
-again. A malformed value is refused with `400` and
-`SCHEDULED_MONITOR_INVALID_REQUEST`.
+#### Content tokens
+
+Every watchlist in a reply to `GET` or `POST /api/scheduled-monitor` has a
+`contentToken`. It names exactly the content shown for that watchlist, including
+its schedule, scan progress and history, so a scheduled run changes it too. Send the
+token of the copy that was reviewed as `expectedContent`:
+
+| Command | `expectedContent` |
+| --- | --- |
+| `delete` | Required |
+| `update` with an `entry`, whatever else it changes | Required |
+| `update` of only the name, interval or enabled state | Optional, and checked when sent |
+| `create` and `review` | Not accepted. A review names each change instead |
+
+Return the token as it was received. Do not calculate it, read meaning from it or keep
+it after the copy changes, because its form can change between releases. After a
+confirmed change, use the token in that reply.
+
+- A missing token where one is required, or one that names other content, is refused
+  with `409` and `SCHEDULED_MONITOR_PRECONDITION_FAILED`. Nothing is changed. Read
+  and review the current copy before you confirm again, and do not resend the change
+  with a new token that nobody reviewed.
+- A malformed token is refused with `400` and `SCHEDULED_MONITOR_INVALID_REQUEST`.
+
+A change is saved only if the host can describe the result in the client's version.
+If it cannot, the change is refused with `409` before it is saved:
+
+- `SCHEDULED_MONITOR_VERSION_MISMATCH` means that a watchlist holds something this
+  version cannot show. Reading the watchlists gives the same refusal instead of an
+  incomplete copy. Reload the page, or update the client.
+- `SCHEDULED_MONITOR_LIMIT_REACHED` can mean that the reply would be larger than 2
+  MiB. Delete a hosted copy that is no longer needed, then try again.
 
 Management storage work is bounded by a deadline and stops waiting when the
 request is cancelled. If an update is not confirmed, refresh the hosted

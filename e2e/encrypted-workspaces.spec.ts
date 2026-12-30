@@ -16,7 +16,8 @@ import { mailWatchlistRows, noisyWatchlistRows, saveWatchlistRows } from './watc
 import { holdPageSave, LARGE_SAVE_WORKERS, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
 import { normalizeWatchlistStore, serializeWatchlistExport, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
-import { SCHEDULED_MONITOR_SCHEMA, SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitoring-portability.mts';
+import { SCHEDULED_MONITOR_PROTOCOL_VERSION } from '../packages/monitoring/scheduled-monitor-command.mts';
+import { SCHEDULED_MONITOR_PROTOCOL_SCHEMA } from '../packages/monitoring/scheduled-monitor-protocol.mts';
 
 const cancelledLockDiagnostics = new WeakMap<Page, { events: unknown[]; omitted: number }>();
 test.afterEach(async ({ page }, testInfo) => {
@@ -296,12 +297,12 @@ test('leaving a large encrypted list while the page encrypts a review keeps the 
 });
 
 test('a hosted monitoring choice is compared after a reload only when its encrypted workspace is unlocked again', async ({ page }) => {
-  let version = SCHEDULED_MONITOR_SCHEMA_VERSION, changes = 0;
+  let version: number = SCHEDULED_MONITOR_PROTOCOL_VERSION, changes = 0;
   await page.route('**/api/capabilities', route => route.fulfill({ json: { version: 1, runtime: 'netlify', authoritative: true, controls: null, limitations: [],
     features: [{ id: 'scheduled_monitoring', status: 'supported', execution: 'worker', scanModes: ['fast'] }] } }));
   await page.route('**/api/scheduled-monitor', async route => {
     if (route.request().method() === 'POST') changes += 1;
-    await route.fulfill({ json: { state: { schema: SCHEDULED_MONITOR_SCHEMA, version, watchlists: [] }, capacity: { version: 1, triggerIntervalMinutes: 5, lookupLimitPerInvocation: 2,
+    await route.fulfill({ json: { state: { schema: SCHEDULED_MONITOR_PROTOCOL_SCHEMA, version, watchlists: [] }, capacity: { version: 1, triggerIntervalMinutes: 5, lookupLimitPerInvocation: 2,
       theoreticalLookupsPerWeek: 4032, admittedLookupsPerWeek: 3024, projectedLookupsPerWeek: 0, remainingLookupsPerWeek: 3024, utilizationPercent: 0, reservePercent: 25 } } });
   });
   await page.goto('/dashboard');

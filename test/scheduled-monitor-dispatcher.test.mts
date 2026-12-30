@@ -24,13 +24,13 @@ import {
   normalizeScheduledMonitorState,
   normalizeScheduledMonitorStateWithRecovery,
   pruneScheduledMonitorHistoryToStaticBudget,
-  scheduledMonitorPublicState,
 } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import { ScheduledMonitorRepository } from '../lib/scheduled-monitor-repository.mts';
 import { MAX_CYCLE_LOOKUPS, runScheduledMonitorCycle } from '../lib/scheduled-monitor-cycle.mts';
 import { createScheduledMonitorManager } from '../lib/scheduled-monitor-management.mts';
 import { fetchScheduledMonitoring, mutateScheduledMonitoring } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { unwrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
+import { scheduledMonitorPublicState } from '../packages/monitoring/scheduled-monitor-protocol.mts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 import { applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, planHostedWatchlistRestore, planWatchlistUpdate, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
@@ -1210,7 +1210,8 @@ test('hosted Fast changes outlast event rollover, and one shared review covers o
   registrar = 'Third Registrar';
   await cycle();
   assert.equal((await waiting()).length, 2);
-  await mutateScheduledMonitoring({ action: 'update', id: 'watchlist-00000001', entry: { ...fixtureEntry(['beta.example', 'gamma.example']), domainMetadata: [] } as never }, api);
+  const reviewed = required((await fetchScheduledMonitoring(api)).state.watchlists[0]).contentToken;
+  await mutateScheduledMonitoring({ action: 'update', id: 'watchlist-00000001', expectedContent: reviewed, entry: { ...fixtureEntry(['beta.example', 'gamma.example']), domainMetadata: [] } as never }, api);
   assert.deepEqual((await waiting()).map(view => view.domain), ['beta.example']);
 });
 

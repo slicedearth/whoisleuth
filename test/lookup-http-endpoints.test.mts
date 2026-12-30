@@ -17,7 +17,7 @@ import { LOOKUP_PROGRESS_CONTENT_TYPE } from '../lib/lookup-progress-http.mts';
 import { plannedLookupProgressSources } from '../lib/lookup-source-progress.mts';
 import { MAX_LOOKUP_SELECTION_BODY_BYTES } from '../lib/lookup-selected-request.mts';
 import { createPortableOperationStore, initialisePortableOperationState } from '../lib/server/portable-operation-state.mts';
-import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-monitor-protocol.mts';
 import { SCHEDULED_MONITOR_VERSION_MISMATCH, wrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
 import { runPortableOperations } from '../tools/portable-operations.mts';
 

@@ -1,4 +1,3 @@
-import { SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitoring-portability.mts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { planHostedWatchlistReplacement } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
@@ -12,6 +11,8 @@ import {
 } from '../frontend/src/lib/scheduled-monitoring.ts';
 
 const NOW = '2026-07-16T12:00:00.000Z';
+// The version of the public form. The stored state has its own.
+const PROTOCOL_VERSION = 2;
 
 function required<T>(value: T | null | undefined): T {
   assert.ok(value);
@@ -56,6 +57,8 @@ function publicWatchlist(overrides: Record<string, unknown> = {}) {
     entry: entry(),
     progress: null,
     lease: { secret: true },
+    // Only a host makes these, so a page that expects one form of them fails here.
+    contentToken: 'reviewed-copy/1',
     ...overrides,
   };
 }
@@ -64,7 +67,7 @@ function responseFixture(overrides: Record<string, unknown> = {}) {
   return {
     state: {
       schema: 'whoisleuth.scheduled-monitor',
-      version: SCHEDULED_MONITOR_SCHEMA_VERSION,
+      version: PROTOCOL_VERSION,
       watchlists: [publicWatchlist()],
     },
     capacity: {
@@ -128,7 +131,7 @@ test('accepts a bounded mutation result and validates progress against membershi
     id: 'watchlist-00000001',
     state: {
       schema: 'whoisleuth.scheduled-monitor',
-      version: SCHEDULED_MONITOR_SCHEMA_VERSION,
+      version: PROTOCOL_VERSION,
       watchlists: [publicWatchlist({ status: 'running', progress: { completed: 0, total: 1 } })],
     },
   }));
@@ -140,7 +143,7 @@ test('accepts a bounded mutation result and validates progress against membershi
   assert.equal(normalizeScheduledMonitoringResponse(responseFixture({
     state: {
       schema: 'whoisleuth.scheduled-monitor',
-      version: SCHEDULED_MONITOR_SCHEMA_VERSION,
+      version: PROTOCOL_VERSION,
       watchlists: [publicWatchlist({ progress: { completed: 0, total: 2 } })],
     },
   })), null);
@@ -149,11 +152,11 @@ test('accepts a bounded mutation result and validates progress against membershi
 test('rejects future schemas, malformed records, count mismatches, and forged capacity math', () => {
   assert.equal(normalizeScheduledMonitoringResponse(null), null);
   assert.equal(normalizeScheduledMonitoringResponse(responseFixture({
-    state: { schema: 'whoisleuth.scheduled-monitor', version: SCHEDULED_MONITOR_SCHEMA_VERSION + 1, watchlists: [] },
+    state: { schema: 'whoisleuth.scheduled-monitor', version: PROTOCOL_VERSION + 1, watchlists: [] },
   })), null);
   assert.equal(normalizeScheduledMonitoringResponse(responseFixture({
     state: {
-      schema: 'whoisleuth.scheduled-monitor', version: SCHEDULED_MONITOR_SCHEMA_VERSION,
+      schema: 'whoisleuth.scheduled-monitor', version: PROTOCOL_VERSION,
       watchlists: [publicWatchlist({ domainCount: 2 })],
     },
   })), null);
@@ -167,7 +170,7 @@ test('rejects future schemas, malformed records, count mismatches, and forged ca
     assert.equal(normalizeScheduledMonitoringResponse(responseFixture({
       state: {
         schema: 'whoisleuth.scheduled-monitor',
-        version: SCHEDULED_MONITOR_SCHEMA_VERSION,
+        version: PROTOCOL_VERSION,
         watchlists: [publicWatchlist({ [field]: '2026-07-16T12:00:00' })],
       },
     })), null);
@@ -178,7 +181,7 @@ test('deduplicates bounded watchlists by id and case-insensitive name', () => {
   const result = normalizeScheduledMonitoringResponse(responseFixture({
     state: {
       schema: 'whoisleuth.scheduled-monitor',
-      version: SCHEDULED_MONITOR_SCHEMA_VERSION,
+      version: PROTOCOL_VERSION,
       watchlists: [
         publicWatchlist(),
         publicWatchlist({ id: 'watchlist-00000002' }),
@@ -218,7 +221,7 @@ test('GET and POST use the canonical same-origin no-store endpoint contract', as
   const postBody = post.options.body;
   assert.equal(typeof postBody, 'string');
   const envelope = JSON.parse(typeof postBody === 'string' ? postBody : '');
-  assert.deepEqual([Object.keys(envelope).sort(), envelope.stateVersion], [['command', 'stateVersion'], SCHEDULED_MONITOR_SCHEMA_VERSION]);
+  assert.deepEqual([Object.keys(envelope).sort(), envelope.stateVersion], [['command', 'stateVersion'], PROTOCOL_VERSION]);
   const sent = envelope.command;
   assert.equal(sent.action, 'create'); assert.equal(sent.name, 'Priority domains'); assert.equal(sent.intervalHours, 24);
   assert.deepEqual(Object.keys(sent.entry).sort(), ['baseline', 'history', 'results', 'updatedAt']);
@@ -254,7 +257,7 @@ test('hosted creation and replacement admit every observed member or send nothin
       domainMetadata: [{ domain: 'candidate.example', candidate: null, contexts: [] }] };
     const review = () => planHostedWatchlistReplacement({ hosted, localEntry: local, now: NOW });
     const create = () => mutateScheduledMonitoring({ action: 'create', name: hosted.name, entry: local, intervalHours: 24 }, fetcher);
-    const update = () => mutateScheduledMonitoring({ action: 'update', id: hosted.id, entry: local }, fetcher);
+    const update = () => mutateScheduledMonitoring({ action: 'update', id: hosted.id, entry: local, expectedContent: hosted.contentToken }, fetcher);
     const before = sent.length;
     if (count === 0 || count > 100) {
       const error = count ? /limited to 100 domains/ : /candidate-only/;
@@ -282,7 +285,7 @@ test('scheduled creation and replacement reject conflicting aliases and mixed va
       const local = { ...entry(), results };
       assert.throws(() => planHostedWatchlistReplacement({ hosted, localEntry: local, now: NOW }), /valid, distinct/);
       await assert.rejects(mutateScheduledMonitoring({ action: 'create', name: hosted.name, entry: local, intervalHours: 24 }, fetcher), /valid, distinct/);
-      await assert.rejects(mutateScheduledMonitoring({ action: 'update', id: hosted.id, entry: local }, fetcher), /valid, distinct/);
+      await assert.rejects(mutateScheduledMonitoring({ action: 'update', id: hosted.id, entry: local, expectedContent: hosted.contentToken }, fetcher), /valid, distinct/);
     }
   }
   assert.equal(requests, 0);
@@ -326,7 +329,7 @@ test('a reply in another version asks for a reload, and only a known refusal say
     assert.match(refused.message, /nothing was changed.*reload the page/iu);
   }
   // A successful reply in another version may follow a save, so it is not reported as that refusal.
-  for (const version of [SCHEDULED_MONITOR_SCHEMA_VERSION - 1, SCHEDULED_MONITOR_SCHEMA_VERSION + 1]) {
+  for (const version of [PROTOCOL_VERSION - 1, PROTOCOL_VERSION + 1]) {
     const state = { ...responseFixture().state, version };
     const change = await replace(host(200, responseFixture({ state, action: 'updated', id: plan.id })));
     const read = await outcome(fetchScheduledMonitoring(host(200, responseFixture({ state }))));

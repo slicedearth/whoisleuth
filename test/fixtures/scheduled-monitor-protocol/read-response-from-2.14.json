@@ -1,0 +1,137 @@
+{
+  "state": {
+    "schema": "whoisleuth.scheduled-monitor",
+    "version": 2,
+    "watchlists": [
+      {
+        "id": "local-p2-monitor-fast-24",
+        "name": "registration · 24 hours",
+        "enabled": true,
+        "intervalHours": 24,
+        "revision": 3,
+        "domainCount": 1,
+        "updatedAt": "2026-11-03T00:00:00.000Z",
+        "nextRunAt": "2026-11-04T00:00:00.000Z",
+        "lastRunAt": "2026-11-03T00:00:00.000Z",
+        "status": "complete",
+        "lastError": null,
+        "prunedHistoryEvents": 0,
+        "entry": {
+          "updatedAt": "2026-11-03T00:00:00.000Z",
+          "results": [
+            {
+              "domain": "candidate.example",
+              "scanDepth": "fast",
+              "observedAt": "2026-11-03T00:00:00.000Z",
+              "availability": "registered",
+              "registrarName": null,
+              "nameservers": [
+                "ns1.example.org"
+              ],
+              "createdDate": null,
+              "expiryDate": null,
+              "privacyProtected": null,
+              "hasMx": null,
+              "hasSpf": null,
+              "hasDmarc": null,
+              "activityStatus": null,
+              "pageTitle": null,
+              "faviconHash": null,
+              "faviconMatch": null,
+              "faviconNearMatch": null,
+              "hasPasswordField": null,
+              "phishingLanguageMatch": null,
+              "reusesOfficialAssets": null,
+              "riskModelVersion": null,
+              "riskScore": null,
+              "mutationTypes": []
+            }
+          ],
+          "baseline": [
+            {
+              "domain": "candidate.example",
+              "scanDepth": "fast",
+              "availability": "registered",
+              "registrarName": null,
+              "nameservers": [
+                "ns1.example.org"
+              ],
+              "createdDate": null,
+              "expiryDate": null,
+              "privacyProtected": null,
+              "hasMx": null,
+              "hasSpf": null,
+              "hasDmarc": null,
+              "activityStatus": null,
+              "pageTitle": null,
+              "faviconHash": null,
+              "faviconMatch": null,
+              "faviconNearMatch": null,
+              "hasPasswordField": null,
+              "phishingLanguageMatch": null,
+              "reusesOfficialAssets": null,
+              "riskModelVersion": null,
+              "riskScore": null,
+              "mutationTypes": []
+            }
+          ],
+          "history": [
+            {
+              "checkedAt": null,
+              "mode": "saved",
+              "resultCount": 1,
+              "conclusiveCount": 0,
+              "changeCount": 0,
+              "omittedChanges": 0,
+              "changes": []
+            },
+            {
+              "checkedAt": "2026-11-01T00:00:00.000Z",
+              "mode": "fast",
+              "resultCount": 1,
+              "conclusiveCount": 1,
+              "changeCount": 0,
+              "omittedChanges": 0,
+              "changes": []
+            },
+            {
+              "checkedAt": "2026-11-03T00:00:00.000Z",
+              "mode": "fast",
+              "resultCount": 1,
+              "conclusiveCount": 1,
+              "changeCount": 1,
+              "omittedChanges": 0,
+              "changes": [
+                {
+                  "domain": "candidate.example",
+                  "field": "nameservers",
+                  "before": [
+                    "ns1.example.net"
+                  ],
+                  "after": [
+                    "ns1.example.org"
+                  ],
+                  "kind": "infrastructure_changed",
+                  "tone": "warn"
+                }
+              ]
+            }
+          ]
+        },
+        "progress": null
+      }
+    ]
+  },
+  "capacity": {
+    "version": 1,
+    "triggerIntervalMinutes": 5,
+    "lookupLimitPerInvocation": 2,
+    "theoreticalLookupsPerWeek": 4032,
+    "admittedLookupsPerWeek": 3024,
+    "projectedLookupsPerWeek": 7,
+    "remainingLookupsPerWeek": 3017,
+    "utilizationPercent": 0.23,
+    "reservePercent": 25
+  },
+  "recovery": null
+}

@@ -17,12 +17,12 @@ import {
   normalizeScheduledWatchlistName,
   nextScheduledMonitorRevision,
   pruneScheduledMonitorHistoryToStaticBudget,
-  scheduledMonitorPublicState,
   SCHEDULED_MONITOR_SCHEMA,
   SCHEDULED_MONITOR_SCHEMA_VERSION,
 } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import type { ScheduledWatchlist } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import { selectScheduledMonitorTick } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
+import { scheduledMonitorPublicState } from '../packages/monitoring/scheduled-monitor-protocol.mts';
 import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
 import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore } from '../packages/workspace/watchlist-store.mts';
 

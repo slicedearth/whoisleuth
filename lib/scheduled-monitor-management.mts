@@ -14,25 +14,35 @@ import {
   createScheduledWatchlist,
   isScheduledMonitorId,
   MAX_SCHEDULED_DOMAINS,
+  MAX_SCHEDULED_RECOVERY_COUNT,
   MAX_SCHEDULED_WATCHLISTS,
   nextScheduledMonitorRevision,
   normalizeScheduledMonitorState,
   normalizeScheduledWatchlistName,
   reviewScheduledWatchlistChanges,
   ScheduledMonitorCapacityError,
-  scheduledMonitorPublicState,
   type ScheduledMonitorRecoveryReport,
   type ScheduledWatchlist,
 } from '../packages/monitoring/scheduled-monitor-model.mts';
 import { retainOutstandingMembers } from '../packages/workspace/watchlist-outstanding.mts';
 import { watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
 import {
+  SCHEDULED_MONITOR_VERSION_MISMATCH,
+  SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE,
+} from '../packages/monitoring/scheduled-monitor-command.mts';
+import {
+  hostedWatchlistCommandEntry,
   isScheduledWatchlistContentPrecondition,
-  scheduledWatchlistContentPrecondition,
-} from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+  MAX_SCHEDULED_MONITOR_REPLY_BYTES,
+  publicHostedWatchlist,
+  publicScheduledMonitorRecovery,
+  readHostedMonitorState,
+  ScheduledMonitorProtocolError,
+  scheduledMonitorPublicState,
+  type HostedMonitorState,
+} from '../packages/monitoring/scheduled-monitor-protocol.mts';
 
 type ScheduledMonitorState = ReturnType<typeof normalizeScheduledMonitorState>;
-type ScheduledMonitorPublicState = ReturnType<typeof scheduledMonitorPublicState>;
 type RepositoryUpdate<Result> = {
   state: ScheduledMonitorState;
   result: Result;
@@ -84,8 +94,23 @@ const ADMITTED_LOOKUPS_PER_WEEK = Math.floor(
   THEORETICAL_LOOKUPS_PER_WEEK * (100 - CAPACITY_RESERVE_PERCENT) / 100,
 );
 const INTERVALS = new Set(ALLOWED_SCHEDULE_INTERVAL_HOURS);
+/** The longest recovery report. It is not known before a change is saved, so the size check assumes it. */
+const FULL_RECOVERY: ScheduledMonitorRecoveryReport = {
+  version: 1,
+  recoveredItems: 8 * MAX_SCHEDULED_RECOVERY_COUNT,
+  categories: {
+    invalidWatchlists: MAX_SCHEDULED_RECOVERY_COUNT,
+    duplicateIdentifiers: MAX_SCHEDULED_RECOVERY_COUNT,
+    duplicateNames: MAX_SCHEDULED_RECOVERY_COUNT,
+    truncatedInputs: MAX_SCHEDULED_RECOVERY_COUNT,
+    normalisedWatchlists: MAX_SCHEDULED_RECOVERY_COUNT,
+    invalidActiveRuns: MAX_SCHEDULED_RECOVERY_COUNT,
+    releasedMalformedLeases: MAX_SCHEDULED_RECOVERY_COUNT,
+    resetInconsistentStatuses: MAX_SCHEDULED_RECOVERY_COUNT,
+  },
+};
 const CREATE_KEYS = new Set(['action', 'name', 'entry', 'intervalHours']);
-// expectedContent names the reviewed copy. An update may omit it and keeps its original behaviour; a deletion may not.
+// expectedContent names the reviewed copy. Only an update that leaves the entry alone may omit it.
 const UPDATE_KEYS = new Set(['action', 'id', 'name', 'entry', 'intervalHours', 'enabled', 'expectedContent']);
 const DELETE_KEYS = new Set(['action', 'id', 'expectedContent']);
 const REVIEW_KEYS = new Set(['action', 'id', 'reviews']);
@@ -98,6 +123,7 @@ const MANAGEMENT_ERROR_CODES = Object.freeze({
   LIMIT_REACHED: 'SCHEDULED_MONITOR_LIMIT_REACHED',
   CAPACITY_EXCEEDED: 'SCHEDULED_MONITOR_CAPACITY_EXCEEDED',
   PRECONDITION_FAILED: 'SCHEDULED_MONITOR_PRECONDITION_FAILED',
+  VERSION_MISMATCH: SCHEDULED_MONITOR_VERSION_MISMATCH,
 });
 
 type ManagementErrorCode = typeof MANAGEMENT_ERROR_CODES[keyof typeof MANAGEMENT_ERROR_CODES];
@@ -227,14 +253,48 @@ function normalizeCommand(value: unknown): ScheduledMonitorCommand {
  * Checked against the stored state inside the repository's atomic update, so a
  * scheduler write between review and save is detected even without a revision change.
  */
-function assertReviewedContent(state: ScheduledMonitorState, command: ScheduledMonitorCommand, id: string, changed: string): void {
-  if (!Object.hasOwn(command, 'expectedContent')) return;
+function assertReviewedContent(
+  state: ScheduledMonitorState,
+  command: ScheduledMonitorCommand,
+  watchlist: ScheduledWatchlist,
+  refusal: Readonly<{ unnamed: string | null; changed: string }>,
+): void {
+  if (!Object.hasOwn(command, 'expectedContent')) {
+    if (refusal.unnamed) managementError(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED, refusal.unnamed);
+    return;
+  }
   if (!isScheduledWatchlistContentPrecondition(command.expectedContent)) {
     managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'The reviewed-content precondition is unsupported.');
   }
-  const reviewed = scheduledMonitorPublicState(state).watchlists.find((watchlist) => watchlist.id === id);
-  if (!reviewed || scheduledWatchlistContentPrecondition(reviewed) !== command.expectedContent) {
-    managementError(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED, changed);
+  if (inProtocol(() => publicHostedWatchlist(state, watchlist)).contentToken !== command.expectedContent) {
+    managementError(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED, refusal.changed);
+  }
+}
+
+/** Only for a read, or for work before a write. Both refusals say that nothing was changed. */
+function inProtocol<Result>(work: () => Result, refusal = SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE): Result {
+  try {
+    return work();
+  } catch (error) {
+    if (error instanceof ScheduledMonitorProtocolError) {
+      managementError(MANAGEMENT_ERROR_CODES.VERSION_MISMATCH, refusal);
+    }
+    throw error;
+  }
+}
+
+/** Refuses a change before it is saved when the caller could not read the reply that would confirm it. */
+function assertReadableResult(state: ScheduledMonitorState, result: ScheduledMonitorCommandResult): void {
+  const reply = JSON.stringify(inProtocol(() => publicResult(state, result, FULL_RECOVERY)));
+  if (Buffer.byteLength(reply, 'utf8') > MAX_SCHEDULED_MONITOR_REPLY_BYTES) {
+    managementError(
+      MANAGEMENT_ERROR_CODES.LIMIT_REACHED,
+      'The hosted watchlists would be too large to send back. Nothing was changed. Remove or reduce a scheduled watchlist first.',
+    );
+  }
+  const read = readHostedMonitorState((JSON.parse(reply) as { state: unknown }).state);
+  if (read?.watchlists.length !== state.watchlists.length) {
+    managementError(MANAGEMENT_ERROR_CODES.VERSION_MISMATCH, SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE);
   }
 }
 
@@ -261,14 +321,15 @@ function publicResult(
     ...result,
     state: scheduledMonitorPublicState(state),
     capacity: scheduledMonitorCapacity(state),
-    recovery,
+    recovery: publicScheduledMonitorRecovery(recovery),
   };
 }
 
 function normalizedManagedWatchlist(options: Parameters<typeof createScheduledWatchlist>[0]) {
   try {
-    return createScheduledWatchlist(options);
-  } catch {
+    return createScheduledWatchlist({ ...options, entry: inProtocol(() => hostedWatchlistCommandEntry(options.entry)) });
+  } catch (error) {
+    if (error instanceof ScheduledMonitorManagementError) throw error;
     managementError(
       MANAGEMENT_ERROR_CODES.INVALID_REQUEST,
       'The scheduled watchlist contains invalid or over-limit evidence.',
@@ -356,8 +417,14 @@ function applyUpdate(
   if (!current) {
     managementError(MANAGEMENT_ERROR_CODES.NOT_FOUND, 'The scheduled watchlist was not found.');
   }
-  assertReviewedContent(state, command, current.id,
-    'The hosted watchlist changed after review. Preview the replacement again; nothing was changed.');
+  const entryChanged = Object.hasOwn(command, 'entry');
+  // Replacing the entry discards hosted evidence, so it needs the reviewed copy whatever else the command changes.
+  assertReviewedContent(state, command, current, {
+    unnamed: entryChanged
+      ? 'The request did not say which version of the hosted copy was reviewed. Nothing was changed. Reload the page to refresh hosted monitoring, then review the replacement again.'
+      : null,
+    changed: 'The hosted watchlist changed after review. Preview the replacement again; nothing was changed.',
+  });
   const name = Object.hasOwn(command, 'name')
     ? normalizeScheduledWatchlistName(command.name)
     : current.name;
@@ -378,7 +445,6 @@ function applyUpdate(
   if (typeof enabled !== 'boolean') {
     managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'Scheduled watchlist enabled state must be true or false.');
   }
-  const entryChanged = Object.hasOwn(command, 'entry');
   const replacement = entryChanged
     ? normalizedManagedWatchlist({
         name,
@@ -464,12 +530,10 @@ function applyDelete(
   if (!existing) {
     managementError(MANAGEMENT_ERROR_CODES.NOT_FOUND, 'The scheduled watchlist was not found.');
   }
-  if (!Object.hasOwn(command, 'expectedContent')) {
-    managementError(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED,
-      'The request did not say which version of the hosted copy was confirmed. Nothing was deleted. Reload the page to refresh hosted monitoring, review the current copy, then confirm the deletion again.');
-  }
-  assertReviewedContent(state, command, existing.id,
-    'The hosted copy changed after it was shown. Nothing was deleted. Review the current copy before deleting it.');
+  assertReviewedContent(state, command, existing, {
+    unnamed: 'The request did not say which version of the hosted copy was confirmed. Nothing was deleted. Reload the page to refresh hosted monitoring, review the current copy, then confirm the deletion again.',
+    changed: 'The hosted copy changed after it was shown. Nothing was deleted. Review the current copy before deleting it.',
+  });
   return {
     state: normalizeScheduledMonitorState({
       ...state,
@@ -485,8 +549,16 @@ function applyScheduledMonitorCommand(
   commandInput: unknown,
   options: { now: () => number; randomUUID: () => string },
 ): RepositoryUpdate<ScheduledMonitorCommandResult> {
-  const state = normalizeScheduledMonitorState(value);
-  const command = normalizeCommand(commandInput);
+  const update = applyCommand(normalizeScheduledMonitorState(value), normalizeCommand(commandInput), options);
+  assertReadableResult(update.state, update.result);
+  return update;
+}
+
+function applyCommand(
+  state: ScheduledMonitorState,
+  command: ScheduledMonitorCommand,
+  options: { now: () => number; randomUUID: () => string },
+): RepositoryUpdate<ScheduledMonitorCommandResult> {
   if (command.action === 'delete') return applyDelete(state, command);
   const timestamp = normalizedTimestamp(options.now);
   if (command.action === 'create') {
@@ -510,7 +582,7 @@ function createScheduledMonitorManager(options: ScheduledMonitorManagerOptions) 
   const idSource = options.randomUUID || randomUUID;
   return {
     async read(operation?: ScheduledMonitorOperationOptions): Promise<{
-      state: ScheduledMonitorPublicState;
+      state: HostedMonitorState;
       capacity: CapacityReport;
       recovery: ScheduledMonitorRecoveryReport | null;
     }> {
@@ -519,9 +591,10 @@ function createScheduledMonitorManager(options: ScheduledMonitorManagerOptions) 
         : { state: await options.repository.read(operation), recovery: null };
       const state = normalizeScheduledMonitorState(inspected.state);
       return {
-        state: scheduledMonitorPublicState(state),
+        state: inProtocol(() => scheduledMonitorPublicState(state),
+          'The saved hosted watchlists cannot be shown to this version of the page. Nothing was changed. Reload the page. If this continues, the deployment operator must update the site.'),
         capacity: scheduledMonitorCapacity(state),
-        recovery: inspected.recovery,
+        recovery: publicScheduledMonitorRecovery(inspected.recovery),
       };
     },
     async execute(command: unknown, operation?: ScheduledMonitorOperationOptions) {

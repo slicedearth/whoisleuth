@@ -1,45 +1,26 @@
-import {
-  ALLOWED_SCHEDULE_INTERVAL_HOURS,
-  isScheduledMonitorId,
-  MAX_SCHEDULED_DOMAINS,
-  MAX_SCHEDULED_RECOVERY_COUNT,
-  MAX_SCHEDULED_WATCHLISTS,
-  normalizeScheduledWatchlistName,
-  SCHEDULED_MONITOR_SCHEMA,
-  SCHEDULED_MONITOR_SCHEMA_VERSION,
-  SCHEDULED_WATCHLIST_STATUSES,
-  projectHostedWatchlistEntry,
-} from './analysis/scheduled-monitor-model.ts';
-import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observation.mts';
+import { isScheduledMonitorId, MAX_SCHEDULED_RECOVERY_COUNT } from './analysis/scheduled-monitor-model.ts';
 import { recordOrNull } from '../../../lib/json-record.mts';
 import {
+  SCHEDULED_MONITOR_PROTOCOL_VERSION,
   SCHEDULED_MONITOR_VERSION_MISMATCH,
   SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE,
   wrapScheduledMonitorCommand,
 } from '../../../packages/monitoring/scheduled-monitor-command.mts';
+import {
+  hostedWatchlistCommandEntry,
+  readHostedMonitorState,
+  SCHEDULED_MONITOR_PROTOCOL_SCHEMA,
+  type HostedMonitorState,
+  type HostedWatchlist,
+} from '../../../packages/monitoring/scheduled-monitor-protocol.mts';
 import type { WatchlistEntry } from './watchlists.ts';
 import {
   requestJsonCapped,
   STANDARD_JSON_RESPONSE_BYTES,
 } from './bounded-json-response.ts';
 
-export type ScheduledWatchlistStatus = typeof SCHEDULED_WATCHLIST_STATUSES[number];
-export type ScheduledWatchlist = {
-  id: string;
-  name: string;
-  enabled: boolean;
-  intervalHours: number;
-  revision: number;
-  domainCount: number;
-  updatedAt: string;
-  nextRunAt: string | null;
-  lastRunAt: string | null;
-  status: ScheduledWatchlistStatus;
-  lastError: string | null;
-  prunedHistoryEvents: number;
-  entry: Omit<WatchlistEntry, 'domainMetadata'>;
-  progress: { completed: number; total: number } | null;
-};
+export type ScheduledWatchlist = HostedWatchlist;
+export type ScheduledWatchlistStatus = ScheduledWatchlist['status'];
 export type ScheduledMonitoringCapacity = {
   version: 1;
   triggerIntervalMinutes: number;
@@ -51,11 +32,7 @@ export type ScheduledMonitoringCapacity = {
   utilizationPercent: number;
   reservePercent: number;
 };
-export type ScheduledMonitoringState = {
-  schema: typeof SCHEDULED_MONITOR_SCHEMA;
-  version: typeof SCHEDULED_MONITOR_SCHEMA_VERSION;
-  watchlists: ScheduledWatchlist[];
-};
+export type ScheduledMonitoringState = HostedMonitorState;
 export type ScheduledMonitoringRecoveryCategories = {
   invalidWatchlists: number;
   duplicateIdentifiers: number;
@@ -81,18 +58,16 @@ export type ScheduledMonitoringResponse = {
 };
 export type ScheduledMonitoringCommand =
   | { action: 'create'; name: string; entry: WatchlistEntry; intervalHours: number }
-  | { action: 'update'; id: string; name?: string; entry?: WatchlistEntry | Omit<WatchlistEntry, 'domainMetadata'>; intervalHours?: number; enabled?: boolean;
-    /** Optional reviewed-content precondition from planHostedWatchlistReplacement. */
-    expectedContent?: string }
-  /** The content key of the copy whose deletion was confirmed, so a later check is never deleted unseen. */
+  | { action: 'update'; id: string; name?: string; entry?: undefined; intervalHours?: number; enabled?: boolean; expectedContent?: string }
+  /** A replacement sends the content token of the copy that was reviewed, so later hosted evidence is never replaced unseen. */
+  | { action: 'update'; id: string; name?: string; entry: WatchlistEntry | Omit<WatchlistEntry, 'domainMetadata'>; intervalHours?: number; enabled?: boolean; expectedContent: string }
+  /** The content token of the copy whose deletion was confirmed, so a later check is never deleted unseen. */
   | { action: 'delete'; id: string; expectedContent: string }
   /** One review shared by everyone signed in to this deployment. Each token names exactly the changes that were shown. */
   | { action: 'review'; id: string; reviews: readonly { domain: string; token: string }[] };
 
 const ENDPOINT = '/api/scheduled-monitor';
 const CONTROL_RE = /[\u0000-\u001f\u007f]/u;
-const INTERVALS = new Set<number>(ALLOWED_SCHEDULE_INTERVAL_HOURS);
-const STATUSES = new Set<string>(SCHEDULED_WATCHLIST_STATUSES);
 const ACTIONS = new Set(['created', 'updated', 'deleted', 'unchanged', 'reviewed']);
 const RECOVERY_CATEGORIES = Object.freeze([
   'invalidWatchlists',
@@ -113,104 +88,11 @@ function integer(value: unknown, minimum: number, maximum: number): number | nul
     : null;
 }
 
-function timestamp(value: unknown, nullable = true): string | null {
-  if (value === null && nullable) return null;
-  return normalizeExplicitIsoTimestamp(value);
-}
-
 function boundedText(value: unknown, maximum: number): string | null {
   if (value === null) return null;
   if (typeof value !== 'string' || CONTROL_RE.test(value)) return null;
   const normalized = value.replace(/\s+/gu, ' ').trim();
   return normalized && normalized.length <= maximum ? normalized : null;
-}
-
-function normalizeProgress(value: unknown, domainCount: number) {
-  if (value === null) return null;
-  const input = record(value);
-  if (!input) return null;
-  const completed = integer(input.completed, 0, domainCount);
-  const total = integer(input.total, 1, MAX_SCHEDULED_DOMAINS);
-  return completed !== null && total === domainCount
-    ? { completed, total }
-    : null;
-}
-
-function normalizeScheduledWatchlist(value: unknown): ScheduledWatchlist | null {
-  const input = record(value);
-  const id = typeof input?.id === 'string' && isScheduledMonitorId(input.id) ? input.id : null;
-  if (!input || !id) return null;
-  const name = normalizeScheduledWatchlistName(input.name);
-  const intervalHours = integer(input.intervalHours, 1, 168);
-  const revision = integer(input.revision, 1, Number.MAX_SAFE_INTEGER);
-  const domainCount = integer(input.domainCount, 1, MAX_SCHEDULED_DOMAINS);
-  const updatedAt = timestamp(input.updatedAt, false);
-  if (!name
-    || typeof input.enabled !== 'boolean'
-    || intervalHours === null
-    || !INTERVALS.has(intervalHours)
-    || revision === null
-    || domainCount === null
-    || !updatedAt
-    || typeof input.status !== 'string'
-    || !STATUSES.has(input.status)) return null;
-
-  const entryInput = record(input.entry);
-  if (!entryInput) return null;
-  const entry = projectHostedWatchlistEntry(entryInput);
-  if (!entry || entry.results.length !== domainCount || entry.results.length === 0) return null;
-  const lastError = input.lastError === null ? null : boundedText(input.lastError, 300);
-  if (input.lastError !== null && lastError === null) return null;
-  const nextRunAt = timestamp(input.nextRunAt);
-  const lastRunAt = timestamp(input.lastRunAt);
-  if ((input.nextRunAt !== null && nextRunAt === null)
-    || (input.lastRunAt !== null && lastRunAt === null)) return null;
-  const prunedHistoryEvents = integer(input.prunedHistoryEvents, 0, 1_000_000);
-  if (prunedHistoryEvents === null) return null;
-  const progress = normalizeProgress(input.progress, domainCount);
-  if (input.progress !== null && progress === null) return null;
-  return {
-    id,
-    name,
-    enabled: input.enabled,
-    intervalHours,
-    revision,
-    domainCount,
-    updatedAt,
-    nextRunAt,
-    lastRunAt,
-    status: input.status as ScheduledWatchlistStatus,
-    lastError,
-    prunedHistoryEvents,
-    entry,
-    progress,
-  };
-}
-
-function normalizeState(value: unknown): ScheduledMonitoringState | null {
-  const input = record(value);
-  if (!input
-    || input.schema !== SCHEDULED_MONITOR_SCHEMA
-    || input.version !== SCHEDULED_MONITOR_SCHEMA_VERSION
-    || !Array.isArray(input.watchlists)) return null;
-  const watchlists: ScheduledWatchlist[] = [];
-  const ids = new Set<string>();
-  const names = new Set<string>();
-  for (const candidate of input.watchlists.slice(0, MAX_SCHEDULED_WATCHLISTS * 4)) {
-    const watchlist = normalizeScheduledWatchlist(candidate);
-    if (!watchlist) continue;
-    const nameKey = watchlist.name.toLowerCase();
-    if (ids.has(watchlist.id) || names.has(nameKey)) continue;
-    ids.add(watchlist.id);
-    names.add(nameKey);
-    watchlists.push(watchlist);
-    if (watchlists.length >= MAX_SCHEDULED_WATCHLISTS) break;
-  }
-  return {
-    schema: SCHEDULED_MONITOR_SCHEMA,
-    version: SCHEDULED_MONITOR_SCHEMA_VERSION,
-    watchlists,
-  };
 }
 
 function normalizeCapacity(value: unknown, state: ScheduledMonitoringState): ScheduledMonitoringCapacity | null {
@@ -269,7 +151,7 @@ function normalizeRecovery(value: unknown): ScheduledMonitoringRecoveryReport | 
 export function normalizeScheduledMonitoringResponse(value: unknown): ScheduledMonitoringResponse | null {
   const input = record(value);
   if (!input) return null;
-  const state = normalizeState(input.state);
+  const state = readHostedMonitorState(input.state);
   if (!state) return null;
   const capacity = normalizeCapacity(input.capacity, state);
   if (!capacity) return null;
@@ -304,7 +186,7 @@ export class ScheduledMonitoringRequestError extends Error {
 
 export const SCHEDULED_MONITOR_PRECONDITION_FAILED = 'SCHEDULED_MONITOR_PRECONDITION_FAILED';
 export { SCHEDULED_MONITOR_VERSION_MISMATCH };
-/** A successful reply in another state version. After a change it may have been saved, so this carries no refusal code. */
+/** A successful reply in another protocol version. After a change it may have been saved, so this carries no refusal code. */
 const STATE_VERSION_MESSAGE = 'This page and hosted monitoring are different versions. Reload the page, then check the current watchlists before you change anything.';
 const UNCONFIRMED_VERSION_MESSAGE = 'This page and hosted monitoring are different versions, so it is not known whether the change was saved. Reload the page, then check the current watchlists before you change anything.';
 
@@ -314,12 +196,12 @@ function refusedForVersion(status: number, code: string | null, message: string 
     : status === 400 && code === 'SCHEDULED_MONITOR_INVALID_REQUEST' && message === 'A scheduled monitoring action is required.';
 }
 
-function responseError(response: Response, raw: unknown): Error {
+function responseError(response: Response, raw: unknown, request: 'read' | 'change'): Error {
   const body = record(raw);
   const message = boundedText(body?.error, 300);
   const code = typeof body?.errorCode === 'string' && /^[A-Z_]{1,64}$/u.test(body.errorCode) ? body.errorCode : null;
   if (refusedForVersion(response.status, code, message)) {
-    return new ScheduledMonitoringRequestError(SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE, SCHEDULED_MONITOR_VERSION_MISMATCH, true);
+    return new ScheduledMonitoringRequestError(request === 'change' ? SCHEDULED_MONITOR_VERSION_MISMATCH_MESSAGE : STATE_VERSION_MESSAGE, SCHEDULED_MONITOR_VERSION_MISMATCH, true);
   }
   const failed = `Hosted monitoring request failed (${response.status}).`;
   // With any other status, the refusal code does not show that nothing was saved.
@@ -328,11 +210,11 @@ function responseError(response: Response, raw: unknown): Error {
 }
 
 function parseResponse(response: Response, body: unknown, request: 'read' | 'change'): ScheduledMonitoringResponse {
-  if (!response.ok) throw responseError(response, body);
+  if (!response.ok) throw responseError(response, body, request);
   const normalized = normalizeScheduledMonitoringResponse(body);
   if (normalized) return normalized;
   const state = record(record(body)?.state);
-  if (state?.schema === SCHEDULED_MONITOR_SCHEMA && Number.isInteger(state.version) && state.version !== SCHEDULED_MONITOR_SCHEMA_VERSION) {
+  if (state?.schema === SCHEDULED_MONITOR_PROTOCOL_SCHEMA && Number.isInteger(state.version) && state.version !== SCHEDULED_MONITOR_PROTOCOL_VERSION) {
     throw new ScheduledMonitoringRequestError(request === 'change' ? UNCONFIRMED_VERSION_MESSAGE : STATE_VERSION_MESSAGE, null, true);
   }
   throw new Error('Hosted monitoring returned an invalid response.');
@@ -358,7 +240,7 @@ export async function mutateScheduledMonitoring(
 ): Promise<ScheduledMonitoringResponse> {
   // The write projection keeps a list's own changes awaiting review in this workspace.
   const uploaded = 'entry' in command ? command.entry : undefined;
-  const projected = uploaded ? projectHostedWatchlistEntry(uploaded, 'write') : null;
+  const projected = uploaded ? hostedWatchlistCommandEntry(uploaded) : null;
   if (uploaded && !projected) throw new TypeError('Hosted monitoring needs observed domains; candidate-only metadata cannot enable collection.');
   const payload = projected ? { ...command, entry: projected } : command;
   const result = await requestJsonCapped(ENDPOINT, {

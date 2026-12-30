@@ -12,7 +12,7 @@ import { appendWatchlistScan, normalizeWatchlistEntry, watchlistOutstanding, typ
 import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
 import { holdPageSave, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
-import { unwrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
+import { SCHEDULED_MONITOR_PROTOCOL_VERSION, unwrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
 import { reviewScheduledWatchlistChanges, createScheduledWatchlist, emptyScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 
 const START = Date.UTC(2026, 8, 1);
@@ -517,7 +517,7 @@ test('a hosted review is shared, covers only the shown changes and reloads after
   const response = (extra: object = {}) => {
     const item = state.watchlists[0]!;
     const { domainMetadata: _, ...hosted } = item.entry as unknown as WatchlistEntry;
-    return JSON.stringify({ state: { schema: state.schema, version: state.version, watchlists: [{ id: item.id, name: item.name, enabled: true, intervalHours: 24, revision: 1, domainCount: 2,
+    return JSON.stringify({ state: { schema: state.schema, version: SCHEDULED_MONITOR_PROTOCOL_VERSION, watchlists: [{ contentToken: `fixture-copy/${commands.length}`, id: item.id, name: item.name, enabled: true, intervalHours: 24, revision: 1, domainCount: 2,
       updatedAt: at(2), nextRunAt: at(26), lastRunAt: at(2), status: 'idle', lastError: null, prunedHistoryEvents: 0, entry: hosted, progress: null }] },
     capacity: { version: 1, triggerIntervalMinutes: 5, lookupLimitPerInvocation: 2, theoreticalLookupsPerWeek: 4032, admittedLookupsPerWeek: 3024, projectedLookupsPerWeek: 14,
       remainingLookupsPerWeek: 3010, utilizationPercent: 0.46, reservePercent: 25 }, recovery: null, ...extra });
