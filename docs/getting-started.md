@@ -582,20 +582,39 @@ the new one an option of its own. Do not edit the record to make the check pass.
 A release that adds something gets a record beside the earlier ones, so that later
 releases keep the addition too:
 
-1. Set the new version, then run `node tools/cli-public-contract.mts --record`. It
-   first checks every earlier record. It refuses a build that breaks one, a release
-   that is already recorded, and a release that adds nothing, such as most patches.
-   If the file of a listed release is missing, restore it first. The command writes
-   nothing until then, and it starts a new history only for a new major version.
-2. Review the new file, and add the line that the command prints to `RECORDED` in
-   that tool. Never change or remove an earlier line. The check fails if a listed
-   record is missing, was changed or belongs to another release.
-3. Add the new release to `CLI_UPGRADE_SOURCE_RELEASES`, and list its changes in
+1. Set the new version. Add it to `CLI_UPGRADE_SOURCE_RELEASES`, and list its changes in
    `cli/upgrade-report.mts`. The test for the report fails while an addition is
    missing.
+2. Run `node tools/cli-public-contract.mts --record`. It first checks every earlier
+   record. It refuses a build that breaks one, a release that is already recorded, and
+   a release that adds nothing, such as most patches. It also refuses a release that
+   `doctor --upgrade-from` does not accept yet, because the record includes that list.
+   If the file of a listed release is missing, restore it first. The command writes
+   nothing until then, and it starts a new history only for a new major version.
+3. Review the new file, and add the line that the command prints to `RECORDED` in
+   that tool. Never change or remove an earlier line. The check fails if a listed
+   record is missing, was changed or belongs to another release.
 
 `compatibility:check` also fails when a new version adds something that is not yet
-recorded. The installed package check repeats the runs that need no network.
+recorded. While the version is still the one that was recorded last, it only lists the
+additions, so that work can go on. `release:check` and the assembly of a release
+candidate refuse them. The installed package check repeats the runs that need no network.
+See [the release rules](releasing.md#keep-the-cli-compatible) for deprecation, defaults
+and the comparison with release tags.
+
+Keep executable examples separately in `test/fixtures/cli-release-<version>/behaviour.json`.
+For a new command, add a positive outcome and a distinct empty, limited or refused
+outcome. Use the fixture collectors for answers, empty results and failures, never
+live targets. Assert the values a caller relies on, including nested arrays, explicit
+nulls and any written files. For example, `rows[].when string|null` requires a key
+on every row; `rows[].details?.zones[] string` permits missing details but still
+needs a populated example. Mark only self-contained offline examples for the
+installed check.
+
+Run `node tools/cli-public-contract.mts --check`, review the examples and enter
+the reported digest in `tools/cli-behaviour-contract.mts`. Leave published records
+intact. Development checks can read next-version examples before the version
+changes; `--release` refuses them until the proposed release catches up.
 
 Source refresh, catalogue updates and release publication are separate from
 ordinary verification. Use the corresponding guide or command help before

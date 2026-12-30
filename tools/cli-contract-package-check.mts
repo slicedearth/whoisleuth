@@ -2,7 +2,9 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { isOfflineRun, runBreaks, runContractExamples, writeContractInputs } from './cli-contract-runs.mts';
+import { admitBehaviourRecords, labelOf, outputBreaks, readBehaviourFiles, wordsOf } from './cli-behaviour-contract.mts';
+import { writeBehaviourInputs } from './cli-behaviour-inputs.mts';
+import { isOfflineRun, runBreaks, runContractExamples } from './cli-contract-runs.mts';
 import { admitContractRecords, readContractFiles } from './cli-public-contract.mts';
 import type { RunInstalledCli } from './installed-cli-check.mts';
 import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';
@@ -16,7 +18,7 @@ function assertContract(value: unknown, message: string): asserts value {
 export async function checkInstalledCliContract(repositoryRoot: string, temporaryRoot: string, packageVersion: string, run: RunInstalledCli): Promise<void> {
   const directory = path.join(temporaryRoot, 'cli-contract'), at = (name: string) => path.join(directory, name);
   await mkdir(directory, { mode: 0o700 });
-  await writeContractInputs(repositoryRoot, directory);
+  await writeBehaviourInputs(repositoryRoot, directory);
   const read = (name: string) => readFile(at(name), 'utf8'), json = async (name: string) => record(JSON.parse(await read(name)), `Contract file ${name}`);
   const parsed = (text: string, label: string) => record(JSON.parse(text), `Installed ${label}`);
   const stateBefore = await read('monitor-state.json');
@@ -63,6 +65,14 @@ export async function checkInstalledCliContract(repositoryRoot: string, temporar
   const review = parsed(await run(['monitor-review', at('monitor-state.json'), '--json'], 'contract monitoring review code'), 'monitoring review');
   await run(['monitor-review', at('monitor-state.json'), '--acknowledge', String(review.reviewCode), '--json'], 'contract monitoring acknowledgement');
   assertContract(JSON.parse(stateBefore).version === 1 && (await json('monitor-state.json')).version === 2, 'an acknowledged review did not save the monitoring state as version 2.');
+
+  for (const record of admitBehaviourRecords(packageVersion, readBehaviourFiles(packageVersion))) {
+    for (const example of record.runs.filter(item => item.installed)) {
+      const label = `behaviour ${record.release} ${labelOf(example)}`;
+      const failures = outputBreaks(example, await run(wordsOf(example.line, directory), label));
+      assertContract(!failures.length, `${label}: ${failures.join('; ')}`);
+    }
+  }
 
   const upgrade = parsed(await run(['doctor', '--upgrade-from', '3.0.0', '--json'], 'contract upgrade report from the first release'), 'upgrade report');
   assertContract(upgrade.previousRelease === '3.0.0' && Array.isArray(upgrade.changes) && upgrade.changes.every(item => record(item, 'Installed upgrade change').release !== '3.0.0'),

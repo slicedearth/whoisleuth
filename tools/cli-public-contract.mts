@@ -7,7 +7,9 @@
 // The comparison accepts new commands, optional options, further values, wider ranges, further readable versions and new
 // formats. It reports anything that refuses an existing command line or changes what it means, so such a change needs an
 // option of its own, or the next major version. A record is never rewritten. A later release that adds something gets a
-// record of its own beside the earlier ones, and every build is compared with all of them.
+// record of its own beside the earlier ones, and every build is compared with all of them. While a release is prepared, an
+// addition may still be unrecorded. A release may not: tools/release-version-check.mts runs --release, and it also compares
+// the record files with the ones that each release tag holds.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
+import { admitBehaviourRecords, checkCliBehaviour, readBehaviourFiles } from './cli-behaviour-contract.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { CLI_COMMAND_REGISTRY, CLI_META_ACTIONS, cliInvocationNetworkEffect, commandDefinition, VERSION } from '../cli/command-reference.mts';
 import { CliUsageError } from '../cli/errors.mts';
@@ -25,10 +28,11 @@ import { parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 import type { CliGrammarConstraint, CliOptionSpec, CliPositionalSpec } from '../packages/contracts/cli-grammar.mts';
 import { runBreaks, runContractExamples, writeContractInputs, type CliRunContract } from './cli-contract-runs.mts';
 import type { RunInstalledCli } from './installed-cli-check.mts';
+import { cliContractRecordPath, RELEASE_FIXTURES_PATH } from './release-version-contract.mts';
 import { buildSchemaCompatibilityInventory } from './schema-compatibility.mts';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FIXTURES = path.join(REPOSITORY_ROOT, 'test/fixtures');
+const FIXTURES = path.join(REPOSITORY_ROOT, RELEASE_FIXTURES_PATH);
 const MAX_RECORD_BYTES = 512 * 1024;
 
 export type CliCommandContract = Readonly<{
@@ -281,7 +285,8 @@ function refusals(rules: readonly string[]) {
   return { required, excluded, needs, needsAny };
 }
 
-function optionBreaks(before: Option, after: Option): string[] {
+/** `known` holds the options of the recorded command. A range that applies only with a newer option concerns no earlier command line. */
+function optionBreaks(before: Option, after: Option, known: ReadonlySet<string>): string[] {
   const breaks: string[] = [], widened = before.kind === 'enum' && after.kind === 'text';
   if (before.kind !== after.kind && !widened) breaks.push(`takes ${after.kind} instead of ${before.kind}`);
   const dropped = hasValues(after.kind) ? before.values.filter(value => !after.values.includes(value)) : [];
@@ -289,6 +294,7 @@ function optionBreaks(before: Option, after: Option): string[] {
   if (before.occurrence !== after.occurrence && before.occurrence !== 'once') breaks.push(`is ${after.occurrence} instead of ${before.occurrence}`);
   if (before.optionLike && !after.optionLike) breaks.push('no longer accepts a value that starts with a dash');
   for (const when of new Set(['', ...before.ranges, ...after.ranges].map(range => typeof range === 'string' ? range : range.when))) {
+    if (when && !known.has(when)) continue;
     const range = (ranges: readonly Range[]) => ranges.find(item => item.when === when) ?? ranges.find(item => !item.when), old = range(before.ranges), now = range(after.ranges);
     if (old && now && (now.minimum > old.minimum || now.maximum < old.maximum)) breaks.push(`accepts ${now.minimum}-${now.maximum} instead of ${old.minimum}-${old.maximum}${when ? ` with ${when}` : ''}`);
   }
@@ -310,14 +316,21 @@ function positionBreaks(before: Position, after: Position | undefined, options: 
 export type CliContractParser = Readonly<{ parse: Parse; requests: (argv: readonly string[]) => string }>;
 export const CURRENT_PARSER: CliContractParser = { parse: parseCurrent, requests: requestsCurrent };
 
-function commandBreaks(command: string, baseline: CliPublicContract, current: CliPublicContract, parser: CliContractParser | null): string[] {
+/** The part of a contract that the grammar alone decides. The 2.14.0 record names no defaults. They are unknown there, so they are not compared. */
+export type CliGrammarContract = Readonly<{
+  commands: Readonly<Record<string, Pick<CliCommandContract, 'positionals' | 'rules'> & Partial<Pick<CliCommandContract, 'defaults'>>>>;
+  options: CliPublicContract['options'];
+}>;
+
+/** What the grammar of one command no longer accepts, or now takes differently. Wider values, ranges and counts are no break. */
+export function cliGrammarBreaks(command: string, baseline: CliGrammarContract, current: CliGrammarContract): string[] {
   const before = baseline.commands[command]!, after = current.commands[command];
   if (!after) return ['is gone'];
   const breaks: string[] = [], options = commandOptionForms(baseline, command).map(readOption), known = new Set(options.map(option => option.option));
   const now = new Map(commandOptionForms(current, command).map(readOption).map(option => [option.option, option]));
   for (const option of options) {
     const found = now.get(option.option);
-    breaks.push(...(found ? optionBreaks(option, found) : ['is gone']).map(text => `${option.option} ${text}`));
+    breaks.push(...(found ? optionBreaks(option, found, known) : ['is gone']).map(text => `${option.option} ${text}`));
   }
   const positions = before.positionals.map(readPosition), nowPositions = after.positionals.map(readPosition);
   positions.forEach((position, index) => breaks.push(...positionBreaks(position, nowPositions[index], known).map(text => `value ${index + 1} ${text}`)));
@@ -332,13 +345,18 @@ function commandBreaks(command: string, baseline: CliPublicContract, current: Cl
     const earlier = old.needsAny.get(option);
     if (isKnown(option) && ![...any].some(other => old.needs.has(`${option} ${other}`)) && !(earlier && [...earlier].every(other => any.has(other)))) breaks.push(`${option} now needs ${[...any].join(' or ')}`);
   }
-  for (const name of new Set([...Object.keys(before.defaults), ...Object.keys(after.defaults)])) {
+  if (before.defaults && after.defaults) for (const name of new Set([...Object.keys(before.defaults), ...Object.keys(after.defaults)])) {
     const value = before.defaults[name], next = after.defaults[name];
-    if (known.has(name.split(' ')[0]!) && value !== next) breaks.push(`without ${name}, it now acts as ${next ?? 'something else'} instead of ${value ?? 'before'}`);
+    if (name.split(' with ').every(option => known.has(option)) && value !== next) breaks.push(`without ${name}, it now acts as ${next ?? 'something else'} instead of ${value ?? 'before'}`);
   }
+  return breaks;
+}
 
-  if (!parser) return breaks;
-  // The rules above come from the grammar. The parser has rules of its own, so it also reads every recorded command line.
+function commandBreaks(command: string, baseline: CliPublicContract, current: CliPublicContract, parser: CliContractParser | null): string[] {
+  const breaks = cliGrammarBreaks(command, baseline, current);
+  if (!parser || !current.commands[command]) return breaks;
+  // The grammar gave the breaks above. The parser has rules of its own, so it also reads every recorded command line.
+  const before = baseline.commands[command]!, options = commandOptionForms(baseline, command).map(readOption);
   const lines = new Map<string, readonly string[]>([['', before.example], ...Object.entries(before.uses)]);
   for (const option of options) if (!lines.has(option.option) && !readEarly(option.option, options)) lines.set(option.option, simpleLine(before.example, option));
   for (const [name, line] of lines) {
@@ -395,22 +413,34 @@ export function admitContractRecords(version: string, texts: Readonly<Record<str
   });
 }
 
-/** Whether a contract offers anything that an earlier one did not. A further example run shows more, but adds nothing. */
-const adds = (current: CliPublicContract, earlier: CliPublicContract) =>
-  cliContractBreaks(current, { ...earlier, runs: { ...current.runs, ...earlier.runs } }, null).length > 0;
+/** What a contract offers that an earlier one did not, as the breaks that going back to the earlier one would cause.
+ * A further example run shows more, but adds nothing. */
+export const cliContractAdditions = (current: CliPublicContract, earlier: CliPublicContract): string[] =>
+  cliContractBreaks(current, { ...earlier, runs: { ...current.runs, ...earlier.runs } }, null);
+const listed = (heading: string, items: readonly string[]) => `${heading}\n- ${items.join('\n- ')}\n`;
+const additionList = (earlier: CliPublicContract, additions: readonly string[]) => listed(`Without them, as in the record of ${earlier.release}:`, additions);
 
 function assertKept(current: CliPublicContract, records: readonly CliPublicContract[], parser: CliContractParser): void {
   const breaks = records.flatMap(record => cliContractBreaks(record, current, parser).map(text => `${record.release}: ${text}`));
-  if (breaks.length) throw new TypeError(`This build breaks the published CLI contract:\n- ${breaks.join('\n- ')}\nKeep the earlier behaviour and add an option for the new one. docs/cli.md explains the rules.`);
+  if (breaks.length) throw new TypeError(`${listed('This build breaks the published CLI contract:', breaks)}Keep the earlier behaviour and add an option for the new one. docs/cli.md explains the rules.`);
 }
 
-/** Fails when a build breaks any record, or when a new version adds something that no record would protect afterwards. */
-export function assertCliPublicContract(current: CliPublicContract, records: readonly CliPublicContract[], parser = CURRENT_PARSER): void {
+/** `development` lets the version that was recorded last gain something, until the next version is chosen. `release` does not,
+ * because the record of a release has to hold everything that the release offers. */
+export type CliContractStage = 'development' | 'release';
+
+/** Fails when a build breaks any record, or when it adds something that no record would protect afterwards. */
+export function assertCliPublicContract(current: CliPublicContract, records: readonly CliPublicContract[], parser = CURRENT_PARSER, stage: CliContractStage = 'development'): void {
   const latest = records.at(-1);
   if (!latest) throw new TypeError('There is no CLI contract record to compare with.');
   assertKept(current, records, parser);
-  if (current.release !== latest.release && adds(current, latest)) {
-    throw new TypeError(`${current.release} adds to the CLI contract of ${latest.release}. Record it with node tools/cli-public-contract.mts --record, so that later releases keep it.`);
+  const additions = cliContractAdditions(current, latest);
+  if (!additions.length) return;
+  if (current.release !== latest.release) {
+    throw new TypeError(`${current.release} adds to the CLI contract of ${latest.release}. ${additionList(latest, additions)}Record it with node tools/cli-public-contract.mts --record, so that later releases keep it.`);
+  }
+  if (stage === 'release') {
+    throw new TypeError(`This build adds to the CLI contract that is already recorded for ${latest.release}. ${additionList(latest, additions)}A record is not rewritten. Give the additions a later version and a record of its own. docs/releasing.md explains how.`);
   }
 }
 
@@ -425,12 +455,12 @@ export function newContractRecord(current: CliPublicContract, records: readonly 
   } else {
     if (!isLater(release, latest.release)) throw new TypeError(`${release} is not later than ${latest.release}, which is already recorded.`);
     assertKept(current, records, parser);
-    if (!adds(current, latest)) throw new TypeError(`${release} adds nothing to the CLI contract of ${latest.release}, so it needs no record.`);
+    if (!cliContractAdditions(current, latest).length) throw new TypeError(`${release} adds nothing to the CLI contract of ${latest.release}, so it needs no record.`);
   }
   return serialise(current);
 }
 
-const recordFile = (folder: string, release: string) => path.join(folder, `cli-release-${release}`, 'contract.json');
+const recordFile = (folder: string, release: string) => path.join(folder, cliContractRecordPath(release));
 /** The record files of one major version. */
 export const readContractFiles = (version = VERSION, folder = FIXTURES): Record<string, string> => Object.fromEntries(readdirSync(folder).flatMap(name => {
   const release = /^cli-release-(\d+\.\d+\.\d+)$/u.exec(name)?.[1];
@@ -443,6 +473,10 @@ export function writeContractRecord(current: CliPublicContract, folder = FIXTURE
   // A listed release whose file is gone is lost history, not a new major version, so the list counts as well as the files.
   const started = [...Object.keys(files), ...Object.keys(recorded)].some(known => major(known) === major(release));
   const text = newContractRecord(current, started ? admitContractRecords(release, files, recorded) : [], parser), file = recordFile(folder, release);
+  // Added after the record, the release itself would be one more value of that option, which the record does not hold.
+  if (!commandOptionForms(current, 'doctor').map(readOption).some(({ option, values }) => option === '--upgrade-from' && values.includes(release))) {
+    throw new TypeError(`doctor --upgrade-from does not accept ${release} yet. Add it to CLI_UPGRADE_SOURCE_RELEASES in packages/contracts/cli-doctor.mts before you record ${release}.`);
+  }
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, text, { flag: 'wx' });
   return `  '${release}': '${digestOf(text)}',`;
@@ -455,16 +489,25 @@ function serialise({ commands, options, outputs, runs, ...rest }: CliPublicContr
   return `{\n  "release": ${JSON.stringify(release)},\n  "commands": ${block(commands)},\n  "options": ${block(options)},\n  "outputs": ${block(outputs)},\n  "runs": ${block(runs)},\n${Object.entries(last).map(([key, value]) => `  ${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(',\n')}\n}\n`;
 }
 
-/** Compare this build with every record of its major version. */
-export async function checkCliPublicContract(): Promise<string> {
-  const current = await readCliPublicContract(), records = admitContractRecords(VERSION, readContractFiles());
-  assertCliPublicContract(current, records);
-  return `This build keeps the CLI contract of ${records.map(record => record.release).join(', ')}.${adds(current, records.at(-1)!) ? ' It also adds to it, and that part is not recorded yet.' : ''}`;
+/** Compare this build with every record of its major version. It needs no Git history, so it also runs in a shallow checkout. */
+export async function checkCliPublicContract(stage: CliContractStage = 'development'): Promise<string> {
+  const current = await readCliPublicContract(), records = admitContractRecords(VERSION, readContractFiles()), latest = records.at(-1)!;
+  assertCliPublicContract(current, records, CURRENT_PARSER, stage);
+  const examples = await checkCliBehaviour(REPOSITORY_ROOT, admitBehaviourRecords(VERSION, readBehaviourFiles(VERSION), undefined, stage));
+  const additions = cliContractAdditions(current, latest);
+  return `Checked ${examples.length} behavioural examples. This build keeps the CLI contract of ${records.map(record => record.release).join(', ')}.${additions.length
+    ? ` It also adds to it, and a release needs a record of that. ${additionList(latest, additions).trimEnd()}` : ''}`;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [mode, ...rest] = process.argv.slice(2);
-  if (rest.length || (mode !== '--check' && mode !== '--record')) throw new TypeError('Use --check, or --record for a new release that adds to the contract.');
-  if (mode === '--check') process.stdout.write(`${await checkCliPublicContract()}\n`);
+  if (rest.length || !['--check', '--release', '--record'].includes(mode!)) throw new TypeError('Use --check, --release before a release, or --record for a new release that adds to the contract.');
+  if (mode === '--release') {
+    // The release check prints this message, so it is written without a stack.
+    try { process.stdout.write(`${await checkCliPublicContract('release')}\n`); } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : 'The CLI contract could not be checked.'}\n`);
+      process.exitCode = 2;
+    }
+  } else if (mode === '--check') process.stdout.write(`${await checkCliPublicContract()}\n`);
   else process.stdout.write(`Recorded the CLI contract of ${VERSION}. Review the new file, then add this line to RECORDED in tools/cli-public-contract.mts:\n${writeContractRecord(await readCliPublicContract())}\n`);
 }

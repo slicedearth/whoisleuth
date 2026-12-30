@@ -1,0 +1,1856 @@
+{
+  "release": "3.0.0",
+  "runs": [
+    {
+      "line": "completion bash",
+      "text": [
+        "# WHOISleuth bash completion",
+        "whoisleuth",
+        "verify-signature"
+      ]
+    },
+    {
+      "line": "completion bash --output kept.txt",
+      "exit": 2,
+      "error": "Output file already exists"
+    },
+    {
+      "line": "doctor --json",
+      "result": [
+        "networkRequested = false",
+        "checks[id=\"runtime\"].state = \"pass\"",
+        "checks[id=\"offline_features\"].state = \"pass\"",
+        "checks[id=\"network\"].state = \"skipped\"",
+        "checks[].detail string"
+      ]
+    },
+    {
+      "line": "doctor --summary-json",
+      "result": [
+        "networkRequested = false",
+        "omittedCheckCount = 0",
+        "checkCodes[] string",
+        "declaredFormatIdentifiers[] string"
+      ]
+    },
+    {
+      "line": "doctor --upgrade-from 2.14.0 --json",
+      "result": [
+        "previousRelease = \"2.14.0\"",
+        "changes[].id string",
+        "changes[].title string",
+        "changes[].commands[]? string",
+        "changes[].exits[]?.command string",
+        "changes[].exits[]?.previous[] number"
+      ]
+    },
+    {
+      "line": "doctor --network --json",
+      "network": "answers",
+      "result": [
+        "state = \"pass\"",
+        "networkRequested = true",
+        "checks[id=\"public_dns\"].state = \"pass\"",
+        "checks[id=\"https_transport\"].state = \"pass\"",
+        "checks[id=\"whois_transport\"].state = \"pass\""
+      ],
+      "never": [
+        "93.184.216.34"
+      ]
+    },
+    {
+      "line": "doctor --network --json",
+      "network": "empty",
+      "exit": 4,
+      "result": [
+        "state = \"partial\"",
+        "networkRequested = true",
+        "checks[id=\"runtime\"].state = \"pass\"",
+        "checks[id=\"public_dns\"].state = \"partial\"",
+        "checks[id=\"https_transport\"].state = \"partial\"",
+        "checks[id=\"whois_transport\"].state = \"partial\""
+      ]
+    },
+    {
+      "line": "doctor --network --json",
+      "network": "fails",
+      "exit": 4,
+      "result": [
+        "state = \"partial\"",
+        "checks[id=\"public_dns\"].state = \"partial\"",
+        "checks[id=\"https_transport\"].state = \"partial\"",
+        "checks[id=\"whois_transport\"].state = \"partial\""
+      ]
+    },
+    {
+      "line": "commands --json",
+      "result": [
+        "commands[command=\"lookup\"].collection.mode = \"network\"",
+        "commands[command=\"view\"].collection.mode = \"offline\"",
+        "commands[].description string",
+        "commands[].usage string",
+        "commands[].example string",
+        "commands[].collection.scope string",
+        "commands[].boundary string"
+      ]
+    },
+    {
+      "line": "commands --find zzzz --json",
+      "result": [
+        "commands = []"
+      ]
+    },
+    {
+      "line": "manual",
+      "text": [
+        ".TH WHOISLEUTH 1",
+        ".SH SYNOPSIS",
+        "whoisleuth"
+      ]
+    },
+    {
+      "line": "manual --output kept.txt",
+      "exit": 2,
+      "error": "Output file already exists"
+    },
+    {
+      "line": "sources sync kev exploited-cache.json",
+      "network": "answers",
+      "text": [
+        "kev: updated",
+        "sha256:"
+      ],
+      "saved": {
+        "exploited-cache.json": [
+          "source = \"kev\"",
+          "current.digest string"
+        ]
+      }
+    },
+    {
+      "line": "sources sync kev exploited-cache.json",
+      "network": "empty",
+      "exit": 4,
+      "error": "review required (publisher removals); no edition was replaced",
+      "saved": {
+        "exploited-cache.json": [
+          "lastAttemptAt = \"2026-11-04T00:00:00.000Z\"",
+          "current.digest string"
+        ]
+      }
+    },
+    {
+      "line": "sources sync kev new-cache.json",
+      "network": "fails",
+      "exit": 4,
+      "error": "kev: publisher unavailable; no edition was replaced.",
+      "saved": {
+        "new-cache.json": [
+          "source = \"kev\"",
+          "current = null"
+        ]
+      }
+    },
+    {
+      "line": "sources sync sslbl new-cache.json",
+      "exit": 4,
+      "error": "SSLBL is historical only"
+    },
+    {
+      "line": "manifest lookup.json evidence.json --workflow review --json",
+      "result": [
+        "workflow = \"review\"",
+        "audience = \"private\"",
+        "configuration.digestSha256 = null",
+        "artifacts[id=\"artifact-1\"].schema = \"whoisleuth.cli.lookup\"",
+        "artifacts[id=\"artifact-1\"].version = 3",
+        "artifacts[id=\"artifact-2\"].schema = \"whoisleuth.lookup-evidence\"",
+        "artifacts[id=\"artifact-2\"].version = 31",
+        "artifacts[].contentDigestSha256 string",
+        "artifacts[].source.identity = null",
+        "artifacts[].source.observedAt = null",
+        "steps[artifactId=\"artifact-1\"].action = \"packaged\"",
+        "summary.artifactCount = 2",
+        "integrity.algorithm = \"SHA-256\"",
+        "integrity.digestSha256 string"
+      ]
+    },
+    {
+      "line": "manifest missing.json --workflow review --json",
+      "exit": 2,
+      "error": "could not be read"
+    },
+    {
+      "line": "map-observations mapping.json --json",
+      "result": [
+        "source.name = \"Supplied feed\"",
+        "source.reference = null",
+        "findings[0].domain = \"mapped.example.test\"",
+        "findings[0].summary = \"Mapped observation\"",
+        "findings[0].observedAt = \"2026-11-01T00:00:00.000Z\"",
+        "findings[0].completeness = \"unknown\"",
+        "findings[0].reference = null",
+        "findings[0].structuredObservation = null",
+        "findings.length = 1"
+      ]
+    },
+    {
+      "line": "map-observations certificates.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "oam-export findings.json --json",
+      "installed": true,
+      "result": [
+        "assets[key=\"FQDN/example.test\"].type = \"FQDN\"",
+        "assets[key=\"FQDN/example.test\"].attributes.name = \"example.test\"",
+        "assets[key=\"FQDN/example.test\"].discovery.completeness = \"complete\"",
+        "relations = []",
+        "provenance.source.reference = null",
+        "provenance.findingsReviewed = 1"
+      ]
+    },
+    {
+      "line": "oam-export certificates.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "lookup example.test --deep --plan --json",
+      "result": [
+        "mode = \"deep\"",
+        "target.registrableDomain = \"example.test\"",
+        "planning.networkRequestsMade = false",
+        "planning.collectionRequiresNetwork = true",
+        "planning.sources[source=\"rdap\"].conditional = false",
+        "planning.sources[source=\"whois\"].disclosure string",
+        "planning.sources[].purpose string"
+      ]
+    },
+    {
+      "line": "lookup example.test --json",
+      "network": "answers",
+      "result": [
+        "query = \"example.test\"",
+        "registrableDomain = \"example.test\"",
+        "rdap.parsed.registrar.name = \"Example Registrar\"",
+        "rdap.parsed.nameservers = [\"ns1.example.test\"]",
+        "rdap.parsed.statuses = [\"active\"]",
+        "whois.parsed.registrar = \"Example Registrar\"",
+        "availability.state = \"registered\"",
+        "availability.confidence = \"high\"",
+        "diagnostics.rdap.status = \"success\"",
+        "diagnostics.whois.status = \"complete\""
+      ]
+    },
+    {
+      "line": "lookup example.test --json",
+      "network": "empty",
+      "result": [
+        "query = \"example.test\"",
+        "availability.applicable = true",
+        "availability.state = \"inconclusive\"",
+        "diagnostics.rdap.status = \"partial\"",
+        "diagnostics.whois.status = \"error\""
+      ]
+    },
+    {
+      "line": "lookup example.test --strict-exit --json",
+      "network": "empty",
+      "exit": 4,
+      "error": "Strict exit: 2 requested source states were incomplete.",
+      "result": [
+        "availability.state = \"inconclusive\"",
+        "diagnostics.rdap.status = \"partial\""
+      ]
+    },
+    {
+      "line": "lookup example.test --json",
+      "network": "fails",
+      "exit": 3,
+      "error": "Lookup failed"
+    },
+    {
+      "line": "bulk domains.txt --plan --json",
+      "result": [
+        "command = \"bulk\"",
+        "networkRequestsMade = false",
+        "scope.selectedTargets = 2",
+        "scope.exactRequestCountKnown = false",
+        "persistence.checkpoint = false",
+        "review.enforcementActions = false"
+      ]
+    },
+    {
+      "line": "bulk domains.txt --json",
+      "network": "answers",
+      "result": [
+        "summary.succeeded = 2",
+        "summary.failed = 0",
+        "results[query=\"example.test\"].ok = true",
+        "results[query=\"example.org\"].ok = true",
+        "results[query=\"example.org\"].availability.domain = \"example.org\"",
+        "results[].availability.state = \"registered\"",
+        "results[].diagnostics.rdap.status = \"success\"",
+        "results[].dnsSummary.status = \"unavailable\"",
+        "results[].dnsSummary.mx = []",
+        "results[].dnsSummary.hasNullMx = null",
+        "results[].dnsSummary.hasSpf = null",
+        "results[].dnsSummary.hasDmarc = null"
+      ]
+    },
+    {
+      "line": "bulk domains.txt --jsonl",
+      "network": "answers",
+      "result": [
+        "[query=\"example.test\"].availability.state = \"registered\"",
+        "[query=\"example.org\"].ok = true",
+        "[].collectionOrigin = \"current_run\"",
+        "[].dnsSummary.hasSpf = null"
+      ]
+    },
+    {
+      "line": "bulk domains.txt --csv",
+      "network": "answers",
+      "text": [
+        "example.test,example.test,complete,registered,high,unavailable,,,,,unknown,unknown,unknown,",
+        "example.org,example.org,complete,registered,high,unavailable,,,,,unknown,unknown,unknown,"
+      ]
+    },
+    {
+      "line": "bulk domains.txt --json",
+      "network": "empty",
+      "result": [
+        "summary.succeeded = 2",
+        "summary.failed = 0",
+        "results[].ok = true",
+        "results[].availability.state = \"inconclusive\"",
+        "results[].diagnostics.rdap.status = \"partial\"",
+        "results[].diagnostics.whois.status = \"error\"",
+        "results[].dnsSummary.hasNullMx = null"
+      ]
+    },
+    {
+      "line": "bulk domains.txt --json",
+      "network": "fails",
+      "exit": 4,
+      "result": [
+        "summary.succeeded = 0",
+        "summary.failed = 2",
+        "results[query=\"example.test\"].ok = false",
+        "results[query=\"example.org\"].ok = false",
+        "results[].error string"
+      ]
+    },
+    {
+      "line": "ct-search example --json",
+      "network": "answers",
+      "result": [
+        "certCount = 2",
+        "matches[domain=\"example.test\"].hostnames = [\"example.test\",\"login.example.test\",\"www.example.test\"]",
+        "matches[domain=\"example.test\"].firstObservedAt = \"2026-01-02T00:00:00.000Z\"",
+        "matches[domain=\"example.test\"].lastObservedAt = \"2026-02-02T00:00:00.000Z\"",
+        "matches[domain=\"example.test\"].certificateCount = 2",
+        "certificateGroups[].wildcardObserved = false",
+        "truncated = false",
+        "observation.status = \"success\"",
+        "observation.complete = true",
+        "observation.scanMode = null"
+      ]
+    },
+    {
+      "line": "ct-search example --json",
+      "network": "empty",
+      "result": [
+        "certCount = 0",
+        "domains = []",
+        "matches = []",
+        "observation.status = \"success\"",
+        "observation.complete = true"
+      ]
+    },
+    {
+      "line": "ct-search example --json",
+      "network": "fails",
+      "exit": 3,
+      "error": "failed"
+    },
+    {
+      "line": "ct-intake certificates.json --json",
+      "installed": true,
+      "result": [
+        "findings[0].domain = \"event.example.test\"",
+        "findings[0].category = \"certificate\"",
+        "findings[0].completeness = \"complete\"",
+        "findings[0].structuredObservation.logId = \"log:1\"",
+        "findings[0].structuredObservation.dnsNameCount = 1",
+        "findings[0].structuredObservation.namesComplete = true",
+        "findings[0].structuredObservation.issuer = null",
+        "findings[0].structuredObservation.notAfter = null"
+      ]
+    },
+    {
+      "line": "ct-intake mapping.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "discover example.test --families character_omission --tlds test --json",
+      "result": [
+        "candidates[domain=\"xample.test\"].source = \"example.test\"",
+        "candidates[domain=\"xample.test\"].tld = \"test\"",
+        "candidates[domain=\"xample.test\"].mutationTypes = [\"character_omission\"]",
+        "candidates[].domain string",
+        "candidates.length = 7"
+      ]
+    },
+    {
+      "line": "discover 192.0.2.1 --json",
+      "exit": 2,
+      "error": "discover requires a valid brand label or registrable domain"
+    },
+    {
+      "line": "discover-scan example.test --scan-limit 2 --plan --json",
+      "result": [
+        "command = \"discover-scan\"",
+        "networkRequestsMade = false",
+        "scope.selectedTargets = 2",
+        "persistence.checkpoint = false"
+      ]
+    },
+    {
+      "line": "discover-scan example.test --scan-limit 2 --json",
+      "network": "answers",
+      "result": [
+        "seed = \"example.test\"",
+        "generation.selectedCandidateCount = 2",
+        "summary.succeeded = 2",
+        "summary.suppressed = 0",
+        "coverage.states.registered = 2",
+        "results[].source = \"example.test\"",
+        "results[].ok = true",
+        "results[].mutationTypes[] string",
+        "results[].availabilityState = \"registered\"",
+        "results[].review.reasons[] string",
+        "results[].dnsSummary.hasSpf = null",
+        "results[].collectionContext.resolverServers = []",
+        "relationships = []"
+      ]
+    },
+    {
+      "line": "discover-scan example.test --scan-limit 2 --jsonl",
+      "network": "answers",
+      "result": [
+        "[].source = \"example.test\"",
+        "[].availabilityState = \"registered\"",
+        "[].review.lane = \"investigate\"",
+        "[].dnsSummary.hasDmarc = null"
+      ]
+    },
+    {
+      "line": "discover-scan example.test --scan-limit 2 --json",
+      "network": "empty",
+      "result": [
+        "summary.succeeded = 2",
+        "coverage.states.inconclusive = 2",
+        "coverage.tlds.com.registered = 0",
+        "results[].ok = true",
+        "results[].availabilityState = \"inconclusive\"",
+        "results[].confidence = \"unknown\"",
+        "results[].diagnostics.whois.status = \"error\"",
+        "results[].dnsSummary.a = []",
+        "results[].relationshipIds = []"
+      ]
+    },
+    {
+      "line": "discover-scan example.test --scan-limit 2 --json",
+      "network": "fails",
+      "exit": 4,
+      "result": [
+        "summary.succeeded = 0",
+        "summary.failed = 2",
+        "coverage.states.unknown = 2",
+        "coverage.reviewLanes.retry = 2",
+        "results[].ok = false"
+      ]
+    },
+    {
+      "line": "posture example.test --json",
+      "network": "answers",
+      "result": [
+        "domain = \"example.test\"",
+        "summary.pass = 8",
+        "summary.danger = 0",
+        "checks[id=\"spf\"].status = \"pass\"",
+        "checks[id=\"spf\"].records = [\"v=spf1 -all\"]",
+        "checks[id=\"dmarc\"].status = \"pass\"",
+        "checks[id=\"mx\"].records = [\"10 mail.example.net\"]",
+        "checks[id=\"mx\"].sourceContext.state = \"complete\"",
+        "checks[id=\"mx\"].sourceContext.omittedRecords = 0",
+        "checks[id=\"bimi\"].status = \"info\"",
+        "checks[id=\"bimi\"].records = []",
+        "spfExpansion.state = \"complete\""
+      ]
+    },
+    {
+      "line": "posture example.test --json",
+      "network": "empty",
+      "result": [
+        "summary.danger = 1",
+        "checks[id=\"dmarc\"].status = \"danger\"",
+        "checks[id=\"dmarc\"].records = []",
+        "checks[id=\"spf\"].status = \"warning\"",
+        "checks[id=\"spf\"].records = []",
+        "checks[id=\"mx\"].records = []",
+        "checks[id=\"mx\"].sourceContext.state = \"complete\""
+      ]
+    },
+    {
+      "line": "posture example.test --json",
+      "network": "fails",
+      "result": [
+        "summary.pass = 0",
+        "summary.warning = 0",
+        "summary.danger = 0",
+        "summary.info = 12",
+        "checks[].status = \"info\"",
+        "checks[id=\"mx\"].records = []",
+        "checks[id=\"mx\"].sourceContext.state = \"unavailable\""
+      ]
+    },
+    {
+      "line": "resolver-compare example.test --resolvers cloudflare,google --json",
+      "network": "answers",
+      "result": [
+        "hostname = \"example.test\"",
+        "queries.length = 4",
+        "queries[].outcome = \"records\"",
+        "queries[].values[].value string",
+        "queries[].values[].ttl = 300",
+        "queries[].authenticatedData = false",
+        "queries[].aliasChain = []",
+        "rows[type=\"A\"].state = \"converged\"",
+        "rows[type=\"AAAA\"].state = \"converged\""
+      ]
+    },
+    {
+      "line": "resolver-compare example.test --resolvers cloudflare,google --json",
+      "network": "empty",
+      "exit": 4,
+      "result": [
+        "queries[].requestStarted = true",
+        "queries[].outcome = \"empty_answer\"",
+        "queries[].comparisonState = \"partial\"",
+        "queries[].values = []"
+      ]
+    },
+    {
+      "line": "resolver-compare example.test --resolvers cloudflare,google --json",
+      "network": "fails",
+      "exit": 4,
+      "result": [
+        "queries[].outcome = \"error\"",
+        "queries[].comparisonState = \"unavailable\"",
+        "queries[].values = []",
+        "queries[].authenticatedData = null"
+      ]
+    },
+    {
+      "line": "peeringdb-context AS64496 --permitted-use",
+      "network": "answers",
+      "text": [
+        "PeeringDB context · AS64496",
+        "Example research network",
+        "Collected: 2026-11-04T00:00:00.000Z"
+      ],
+      "never": [
+        "private@example.test",
+        "private note"
+      ]
+    },
+    {
+      "line": "peeringdb-context AS64496 --permitted-use",
+      "network": "empty",
+      "text": [
+        "PeeringDB context · AS64496",
+        "No matching directory entry was returned."
+      ]
+    },
+    {
+      "line": "peeringdb-context AS64496 --permitted-use",
+      "network": "fails",
+      "exit": 4,
+      "text": [
+        "PeeringDB context · AS64496",
+        "Directory unavailable (transport_error)."
+      ]
+    },
+    {
+      "line": "archive-history example.test --json",
+      "network": "answers",
+      "result": [
+        "domain = \"example.test\"",
+        "queries[kind=\"earliest\"].outcome = \"capture\"",
+        "queries[kind=\"earliest\"].capturedAt = \"2012-03-04T05:06:07.000Z\"",
+        "queries[kind=\"earliest\"].capturedStatus = 200",
+        "queries[kind=\"latest\"].capturedAt = \"2026-09-01T00:00:00.000Z\"",
+        "queries[kind=\"latest\"].capturedStatus = null"
+      ]
+    },
+    {
+      "line": "archive-history example.test --json",
+      "network": "empty",
+      "result": [
+        "queries[].requestStarted = true",
+        "queries[].outcome = \"no_capture\"",
+        "queries[].capturedAt = null"
+      ]
+    },
+    {
+      "line": "archive-history example.test --json",
+      "network": "fails",
+      "exit": 4,
+      "result": [
+        "queries[].outcome = \"error\"",
+        "queries[].capturedAt = null",
+        "queries[].capturedStatus = null"
+      ]
+    },
+    {
+      "line": "http example.test --json",
+      "network": "answers",
+      "result": [
+        "domain = \"example.test\"",
+        "probeStatus = \"fetched\"",
+        "assessment = \"active\"",
+        "http.status = \"success\"",
+        "http.attempts[0].httpStatus = 200",
+        "http.attempts[0].error = null",
+        "http.response.status = 200",
+        "http.response.contentLanguage = null",
+        "http.response.server = null",
+        "http.response.bodyHash.algorithm = \"sha256\"",
+        "http.response.securityHeaders.strictTransportSecurity = \"observed\"",
+        "http.response.securityHeaders.contentSecurityPolicy = null"
+      ]
+    },
+    {
+      "line": "http example.test --json",
+      "network": "empty",
+      "result": [
+        "probeStatus = \"responded\"",
+        "http.status = \"success\"",
+        "http.response.status = 404",
+        "http.attempts[0].error = null"
+      ]
+    },
+    {
+      "line": "http example.test --json",
+      "network": "fails",
+      "result": [
+        "probeStatus = \"inconclusive\"",
+        "assessment = \"inconclusive\"",
+        "activityStatus = null",
+        "http.status = \"error\"",
+        "http.complete = false",
+        "http.response = null",
+        "http.attempts.length = 2",
+        "http.attempts[].httpStatus = null"
+      ]
+    },
+    {
+      "line": "tls example.test --json",
+      "network": "answers",
+      "result": [
+        "status = \"success\"",
+        "protocol = \"TLSv1.3\"",
+        "certificate.subject.commonNames = [\"example.test\"]",
+        "certificate.subjectAltNames.dnsNames = [\"example.test\",\"www.example.test\"]",
+        "certificate.publicKey.bits = 2048",
+        "certificate.publicKey.type = null",
+        "certificate.issuer.organizations = []",
+        "authorization.authorized = true",
+        "hostname.matches = true",
+        "validity.status = \"valid\""
+      ]
+    },
+    {
+      "line": "tls example.test --json",
+      "network": "empty",
+      "result": [
+        "status = \"error\"",
+        "complete = false",
+        "protocol = null",
+        "certificate = null",
+        "chain = []",
+        "authorization.authorized = null",
+        "validity.status = \"unknown\""
+      ]
+    },
+    {
+      "line": "tls example.test --json",
+      "network": "fails",
+      "result": [
+        "status = \"error\"",
+        "connectedAddress = null",
+        "certificate = null",
+        "authorization.authorized = null",
+        "validity.status = \"unknown\""
+      ]
+    },
+    {
+      "line": "dnssec-validate example.test --resolver 93.184.216.34 --trust-anchor root-anchor.json --owned-or-authorized --json",
+      "network": "answers",
+      "result": [
+        "state = \"secure\"",
+        "target = \"example.test\"",
+        "completeness = \"complete\"",
+        "delegations.length = 3",
+        "delegations[zone=\".\"].parentZone = null",
+        "delegations[zone=\"example.test\"].parentZone = \"test\"",
+        "failure = null",
+        "transport.queryCount = 5"
+      ]
+    },
+    {
+      "line": "dnssec-validate example.test --resolver 93.184.216.34 --trust-anchor root-anchor.json --owned-or-authorized --json",
+      "network": "empty",
+      "exit": 4,
+      "result": [
+        "state = \"timed_out\"",
+        "completeness = \"partial\"",
+        "delegations = []",
+        "failure.kind = \"transport\""
+      ]
+    },
+    {
+      "line": "dnssec-validate example.test --resolver 93.184.216.34 --trust-anchor root-anchor.json --owned-or-authorized --json",
+      "network": "fails",
+      "exit": 4,
+      "result": [
+        "state = \"indeterminate\"",
+        "completeness = \"partial\"",
+        "delegations = []",
+        "failure.kind = \"transport\""
+      ]
+    },
+    {
+      "line": "mail-transport mail-hosts.json --resolver 93.184.216.34 --trust-anchor root-anchor.json --owned-or-authorized --active-probe --json",
+      "network": "answers",
+      "result": [
+        "domain = \"example.test\"",
+        "runState = \"complete\"",
+        "endpoints[0].state = \"complete\"",
+        "endpoints[0].dnssec.state = \"secure\"",
+        "endpoints[0].smtp.state = \"observed\"",
+        "endpoints[0].starttls.state = \"not_advertised\"",
+        "endpoints[0].certificate.sha256 = null",
+        "policyContext.mtaSts.source = null"
+      ]
+    },
+    {
+      "line": "mail-transport mail-hosts.json --resolver 93.184.216.34 --trust-anchor root-anchor.json --owned-or-authorized --active-probe --json",
+      "network": "empty",
+      "exit": 4,
+      "result": [
+        "runState = \"unavailable\"",
+        "endpoints[0].dnssec = null",
+        "endpoints[0].smtp.greetingCode = null"
+      ]
+    },
+    {
+      "line": "mail-transport mail-hosts.json --resolver 93.184.216.34 --trust-anchor root-anchor.json --owned-or-authorized --active-probe --json",
+      "network": "fails",
+      "exit": 4,
+      "result": [
+        "runState = \"unavailable\"",
+        "endpoints[0].smtp.greetingCode = null",
+        "endpoints[0].certificate.sha256 = null"
+      ]
+    },
+    {
+      "line": "registry-support example.test --json",
+      "result": [
+        "suffix = \"test\"",
+        "profile.id = \"iana-generic\"",
+        "profile.explicitSuffixProfile = false",
+        "standardsCoverage.genericAndRestricted.total number",
+        "standardsCoverage.interpretation string"
+      ]
+    },
+    {
+      "line": "registry-support 192.0.2.1 --json",
+      "exit": 2,
+      "error": "registry-support requires a valid domain or suffix"
+    },
+    {
+      "line": "registry-doctor other-lookup.json --json",
+      "installed": true,
+      "result": [
+        "domain = \"other.dev\"",
+        "suffix = \"dev\"",
+        "profile.id = \"generic-rdap-only-documented\"",
+        "publication.mediaType.state = \"unavailable\"",
+        "publication.mediaType.value = null"
+      ]
+    },
+    {
+      "line": "registry-doctor message.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "registry-cohort cohort.jsonl --json",
+      "installed": true,
+      "result": [
+        "sampleCount = 5",
+        "cohorts[0].state = \"consistent\""
+      ],
+      "never": [
+        "cohort-1"
+      ]
+    },
+    {
+      "line": "registry-cohort small-cohort.jsonl --json",
+      "result": [
+        "sampleCount = 2",
+        "cohorts[0].state = \"insufficient_sample\""
+      ],
+      "never": [
+        "cohort-1"
+      ]
+    },
+    {
+      "line": "registry-cohort message.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "registrar-route --json",
+      "result": [
+        "request = null",
+        "resolution = null",
+        "catalogue.entries[].ianaIds[] number",
+        "catalogue.entries[].channel string",
+        "catalogue.entries[].reviewAfter string"
+      ]
+    },
+    {
+      "line": "registrar-route 420 --json",
+      "result": [
+        "request.ianaId = \"420\"",
+        "resolution.state = \"unavailable\"",
+        "resolution.route = null",
+        "catalogue.state = \"unavailable\""
+      ]
+    },
+    {
+      "line": "registry-scaffold --profile nic-io-colon --suffix ac --scenario registered",
+      "installed": true,
+      "text": [
+        "Synthetic scaffold only",
+        "EXAMPLE.AC"
+      ]
+    },
+    {
+      "line": "registry-scaffold --profile unknown-profile --suffix ac --scenario registered",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "risk-calibrate calibration.json --json",
+      "result": [
+        "mode = \"detailed\"",
+        "dataset.recordCount = 1",
+        "currentReviewThreshold number",
+        "summary.total = 1",
+        "summary.positive = 1",
+        "summary.scoreBands[\"0_39\"] = 1",
+        "summary.scoreBands[\"70_100\"] = 0",
+        "thresholds[threshold=40].falseNegative = 1",
+        "thresholds[threshold=40].recall = 0",
+        "thresholds[threshold=40].precision = null",
+        "thresholds[threshold=40].specificity = null"
+      ]
+    },
+    {
+      "line": "risk-calibrate message.json --json",
+      "exit": 2,
+      "error": "Risk calibration input must use whoisleuth.risk-calibration-dataset"
+    },
+    {
+      "line": "lookalike-calibrate candidates.json --json",
+      "installed": true,
+      "result": [
+        "summary.reviewedCandidates = 3",
+        "summary.sampleState = \"insufficient\"",
+        "families[id=\"homoglyph\"].dispositions.false_positive = 1",
+        "families[id=\"homoglyph\"].reviewLeadRate = 0.5",
+        "families[id=\"tld_substitution\"].falsePositiveRate = 0",
+        "privacy.candidateIdsRetained = 0"
+      ],
+      "never": [
+        "candidate-1"
+      ]
+    },
+    {
+      "line": "lookalike-calibrate calibration.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "verify-artifact evidence.json --json",
+      "result": [
+        "artifact.kind = \"lookup_evidence\"",
+        "artifact.version = 31",
+        "state = \"structure_valid\"",
+        "checks.structure = \"verified\"",
+        "checks.contentIntegrity = \"not_checked\"",
+        "summary.recordCount = null",
+        "manifestIdentity = null"
+      ]
+    },
+    {
+      "line": "verify-artifact response-packet.json --json --strict-exit",
+      "result": [
+        "artifact.kind = \"case_response_packet\"",
+        "state = \"verified\"",
+        "checks.contentIntegrity = \"verified\"",
+        "checks.contentIntegrityScope = \"whole_artifact\""
+      ]
+    },
+    {
+      "line": "verify-artifact altered-packet.json --json",
+      "exit": 3,
+      "error": "Artefact verification failed"
+    },
+    {
+      "line": "interchange-report evidence.json --json",
+      "installed": true,
+      "result": [
+        "recognised = true",
+        "artifact.id = \"lookup_evidence\"",
+        "artifact.version = 31",
+        "verification.state = \"structure_valid\"",
+        "compatibility.fidelity = \"lossy_by_design\"",
+        "compatibility.fullyImportable = null"
+      ]
+    },
+    {
+      "line": "interchange-report message.json --json",
+      "result": [
+        "recognised = false",
+        "artifact.id = null"
+      ]
+    },
+    {
+      "line": "inspect-archive archived-workspace.json --json",
+      "installed": true,
+      "result": [
+        "archive.encrypted = false",
+        "archive.version = 5",
+        "sections[id=\"cases\"].status = \"ready\"",
+        "sections[].id string",
+        "sections[].status string",
+        "summary.sectionCount = 14"
+      ]
+    },
+    {
+      "line": "inspect-archive archived-workspace.json --search absent.example --require-match --json",
+      "exit": 3,
+      "error": "failed"
+    },
+    {
+      "line": "inspect-archive lookup.json --json",
+      "exit": 3,
+      "error": "failed"
+    },
+    {
+      "line": "sign-artifact response-packet.json --private-key-file signing-key.pem --output signed.json",
+      "never": [
+        "PRIVATE KEY"
+      ],
+      "saved": {
+        "signed.json": [
+          "signature.algorithm = \"Ed25519\"",
+          "signature.canonicalization = \"sorted-json-v2\"",
+          "artifact.schema = \"whoisleuth.case-response-packet\"",
+          "signature.keyIdSha256 string",
+          "signature.valueBase64 string"
+        ]
+      }
+    },
+    {
+      "line": "sign-artifact altered-packet.json --private-key-file signing-key.pem --output signed.json",
+      "exit": 3,
+      "error": "failed"
+    },
+    {
+      "line": "sign-artifact response-packet.json --private-key-file signing-key.pem --output kept.txt",
+      "exit": 2,
+      "error": "already exists"
+    },
+    {
+      "line": "verify-signature signed-packet.json --json",
+      "result": [
+        "state = \"signature_valid\"",
+        "signature.state = \"valid\"",
+        "signature.signerTrust = \"embedded_key_only\"",
+        "signature.publicKeyMatched = null",
+        "artifact.assurance.state = \"verified\""
+      ]
+    },
+    {
+      "line": "verify-signature response-packet.json --json",
+      "exit": 3,
+      "error": "failed"
+    },
+    {
+      "line": "source-report dated-lookup.json --json",
+      "installed": true,
+      "result": [
+        "documentsReviewed = 1",
+        "cohorts.lookupModes.deep = 1",
+        "sources[source=\"rdap\"].states.success = 1",
+        "sources[source=\"rdap\"].rates.truncated = null",
+        "sources[source=\"whois\"].states.skipped = 1"
+      ]
+    },
+    {
+      "line": "source-report message.json --json",
+      "exit": 3,
+      "error": "failed"
+    },
+    {
+      "line": "compare lookup.json --json",
+      "installed": true,
+      "result": [
+        "registrableDomain = \"example.test\"",
+        "lookupMode = \"deep\"",
+        "fields[label=\"Registrar\"].status = \"equivalent\"",
+        "fields[label=\"Registrar\"].rdapDisplay = \"Example Registrar\"",
+        "fields[label=\"Registrar\"].whoisState = \"value\"",
+        "fields[label=\"Name servers\"].status = \"equivalent\"",
+        "fields[].label string"
+      ]
+    },
+    {
+      "line": "compare other-lookup.json --json",
+      "result": [
+        "registrableDomain = \"other.dev\"",
+        "fields[label=\"Domain\"].status = \"whois_unavailable\"",
+        "sourceHealth.whois.condition = \"unavailable\""
+      ]
+    },
+    {
+      "line": "compare message.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "page-compare page.json page-copy.json --json",
+      "installed": true,
+      "result": [
+        "left.domain = \"example.test\"",
+        "right.domain = \"copy.example\"",
+        "page.partial = false",
+        "page.components[id=\"visible_text\"].status = \"same\"",
+        "page.components[id=\"visible_text\"].agreementPercent = 100",
+        "page.components[id=\"visible_text\"].hammingDistance = 0",
+        "page.components[id=\"favicon\"].outcome = \"Same favicon digest\"",
+        "page.components[].method string",
+        "page.components[].sharedValues array"
+      ],
+      "never": [
+        "discarded"
+      ]
+    },
+    {
+      "line": "page-compare page.json other-lookup.json --json",
+      "exit": 2,
+      "error": "does not contain a complete, supported static page-identity observation"
+    },
+    {
+      "line": "mail-review mail-domains.json --json",
+      "installed": true,
+      "result": [
+        "counts.authenticated_mail = 1",
+        "counts.evidence_incomplete = 1",
+        "counts.mail_auth_gap = 0",
+        "rows[domain=\"receiving.example\"].state = \"authenticated_mail\"",
+        "rows[domain=\"receiving.example\"].mxHosts = [\"mail.example.net\"]",
+        "rows[domain=\"receiving.example\"].providerDomains = [\"example.net\"]",
+        "rows[domain=\"receiving.example\"].provenance.observedAt = null",
+        "rows[domain=\"unknown.example\"].state = \"evidence_incomplete\"",
+        "rows[domain=\"unknown.example\"].hasMx = null",
+        "rows[domain=\"unknown.example\"].hasSpf = null",
+        "rows[domain=\"unknown.example\"].mxHosts = []",
+        "inputCoverage.reviewedRows = 2",
+        "failedRows = []",
+        "providerCoverage.complete = false",
+        "providerCoverage.rowsWithIncompleteDns = 1"
+      ]
+    },
+    {
+      "line": "mail-review message.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "mail-headers message.eml --json",
+      "result": [
+        "provenance.headerFields = 2",
+        "provenance.bodyRetained = false",
+        "provenance.localPartsRetained = false",
+        "identity.fromDomains = [\"example.test\"]",
+        "identity.replyToDomains = []",
+        "identity.reportedAt = null",
+        "authentication.spf.state = \"pass\"",
+        "authentication.dmarc.state = \"pass\"",
+        "authentication.arc.state = \"unknown\"",
+        "authentication.arc.observations = 0",
+        "authenticationReview.headers[0].authservId = \"mx.example.test\"",
+        "authenticationReview.headers[0].receiverTrust = \"not_established\"",
+        "authenticationReview.headers[0].duplicateOf = null"
+      ],
+      "never": [
+        "sender@"
+      ]
+    },
+    {
+      "line": "mail-headers empty.txt --json",
+      "exit": 2,
+      "error": "Mail header line 1 is malformed"
+    },
+    {
+      "line": "verify-dkim signed.eml dkim-key.json --json",
+      "result": [
+        "state = \"matches_supplied_key\"",
+        "scope.signingDomain = \"sender.example\"",
+        "body = \"match\"",
+        "headers = \"match\"",
+        "signedHeaders[name=\"from\"].position = 2",
+        "reason = null"
+      ]
+    },
+    {
+      "line": "verify-dkim altered.eml dkim-key.json --strict-exit --json",
+      "exit": 4,
+      "result": [
+        "state = \"mismatch\"",
+        "body = \"mismatch\"",
+        "headers = \"match\""
+      ]
+    },
+    {
+      "line": "intake text selected.txt --json",
+      "result": [
+        "source.kind = \"text\"",
+        "coverage.state = \"reviewed\"",
+        "links.length = 1",
+        "links[0].hostname = \"destination.example\"",
+        "links[0].source = \"text\"",
+        "links[0].hasPrivateLocation = true",
+        "links[0].displayedHostname = null",
+        "links[0].authorisation = null",
+        "distributionContext = null"
+      ],
+      "never": [
+        "excluded-value"
+      ]
+    },
+    {
+      "line": "intake text empty.txt --json",
+      "result": [
+        "source.kind = \"text\"",
+        "coverage.state = \"reviewed\"",
+        "links = []",
+        "indicators = []"
+      ]
+    },
+    {
+      "line": "intake email link.eml --json",
+      "result": [
+        "identities[role=\"from\"].domain = \"sender.example\"",
+        "links[0].hostname = \"destination.example\"",
+        "links[0].displayedHostname = \"sender.example\"",
+        "links[0].displayedDestination = \"different_host\"",
+        "links[0].location.partId = \"message-1\"",
+        "links[0].location.page = null",
+        "messageParts[0].parentPart = null"
+      ],
+      "never": [
+        "excluded-value",
+        "private-local-part"
+      ]
+    },
+    {
+      "line": "review-evidence nameservers.json --json",
+      "result": [
+        "kind = \"nameserver_preflight\"",
+        "result.domain = \"example.test\"",
+        "result.state = \"review\"",
+        "result.rows[nameserver=\"ns1.example.net\"].ready = true",
+        "result.rows[nameserver=\"ns1.example.net\"].publicAddresses = [\"8.8.0.8\"]",
+        "result.rows[nameserver=\"ns2.example.net\"].ready = false",
+        "result.rows[nameserver=\"ns2.example.net\"].authorityState = \"unknown\"",
+        "result.gate.pass = false",
+        "result.gate.reasons[] string",
+        "result.dependencies.addressCoverage.missing = []"
+      ]
+    },
+    {
+      "line": "review-evidence nameservers.json --quiet --strict-exit",
+      "exit": 4
+    },
+    {
+      "line": "review-evidence message.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "brief lookup.json --json",
+      "installed": true,
+      "result": [
+        "target = \"example.test\"",
+        "observedAt = \"2026-08-20T00:00:00.000Z\"",
+        "facts[id=\"registration-state\"].value = \"registered\"",
+        "facts[id=\"registrar\"].value = \"Example Registrar\"",
+        "facts[id=\"registrar\"].source.id = \"rdap\"",
+        "facts[].source.observedAt = null",
+        "sourceHealth[id=\"rdap\"].state = \"success\"",
+        "sourceHealth[id=\"dns\"].state = \"unavailable\""
+      ]
+    },
+    {
+      "line": "brief message.json --json",
+      "exit": 2,
+      "error": "Lookup brief input must use whoisleuth.cli.lookup"
+    },
+    {
+      "line": "case show cases.json --json",
+      "result": [
+        "cases[domain=\"response-history.example\"].status = \"reviewing\"",
+        "cases[domain=\"response-history.example\"].disposition = \"suspicious\"",
+        "cases[domain=\"response-history.example\"].reviewReasonCode = null",
+        "cases[domain=\"response-history.example\"].evidencePins = []",
+        "cases[domain=\"response-history.example\"].actions[0].state = \"acknowledged\"",
+        "cases[domain=\"response-history.example\"].actions[0].reference = \"LEGACY-RESPONSE-42\"",
+        "cases[domain=\"response-history.example\"].actions[0].providerOutcome = null",
+        "cases[domain=\"response-history.example\"].actions[0].routeObservedAt = null",
+        "cases[domain=\"response-history.example\"].actions[0].history[0].previousState = null",
+        "cases[domain=\"response-history.example\"].actions[0].history[0].nextState = \"acknowledged\""
+      ]
+    },
+    {
+      "line": "case show message.json --json",
+      "exit": 2,
+      "error": "Case editing requires an ordinary Case export"
+    },
+    {
+      "line": "indicator-set inspect indicators.json --json",
+      "result": [
+        "name = \"Synthetic reviewed indicators\"",
+        "revision = 1",
+        "previous = null",
+        "entries[0].domain = \"candidate.example.test\"",
+        "entries[0].expiresAt = \"2026-10-23T00:00:00.000Z\"",
+        "entries[0].observation.riskScore = 80",
+        "entries[0].observation.riskModelVersion = null"
+      ]
+    },
+    {
+      "line": "indicator-set stix indicators.json",
+      "result": [
+        "type = \"bundle\"",
+        "objects[type=\"identity\"].name = \"WHOISleuth\"",
+        "objects[].id string",
+        "objects[].spec_version = \"2.1\""
+      ]
+    },
+    {
+      "line": "indicator-set inspect message.json --json",
+      "exit": 3,
+      "error": "Indicator revision failed"
+    },
+    {
+      "line": "case-pack cases.json --audience public --reviewed --json",
+      "result": [
+        "cases[domain=\"response-history.example\"].disposition = \"suspicious\"",
+        "cases[domain=\"response-history.example\"].actions = []",
+        "cases[domain=\"response-history.example\"].notes = []",
+        "cases[domain=\"response-history.example\"].status = \"reviewing\"",
+        "cases[domain=\"response-history.example\"].observedEffects.reviews = []",
+        "packet.audience = \"public\"",
+        "packet.reviewed = true",
+        "packet.reports[0].case.domain = \"response-history.example\"",
+        "packet.reports[0].case.notesIncluded = false",
+        "packet.reports[0].currentAssessment = null"
+      ],
+      "never": [
+        "LEGACY-RESPONSE-42"
+      ]
+    },
+    {
+      "line": "case-pack message.json --audience public --reviewed --json",
+      "exit": 2,
+      "error": "Case"
+    },
+    {
+      "line": "case-pack cases.json --audience public --json",
+      "exit": 2,
+      "error": "case-pack requires --reviewed"
+    },
+    {
+      "line": "domain-control control-input.json --json",
+      "result": [
+        "review.state = \"expired\"",
+        "review.manifest.expired = true",
+        "review.counts.partial = 7",
+        "review.counts.drift = 0",
+        "review.domains[domain=\"example.test\"].state = \"partial\"",
+        "review.domains[domain=\"example.test\"].comparisons[field=\"nameservers\"].state = \"partial\"",
+        "review.domains[domain=\"example.test\"].comparisons[field=\"nameservers\"].desired = [\"ns1.example.test\",\"ns2.example.test\"]",
+        "review.domains[domain=\"example.test\"].comparisons[field=\"nameservers\"].observedAt = \"2026-08-20T00:00:00.000Z\""
+      ]
+    },
+    {
+      "line": "domain-control message.json --json",
+      "exit": 2,
+      "error": "Domain control input must use a supported"
+    },
+    {
+      "line": "monitor-once domain-manifest.json --json",
+      "network": "answers",
+      "result": [
+        "collection.succeeded = 1",
+        "collection.failed = 0",
+        "collection.failures = []",
+        "observations[domain=\"example.test\"].fields[id=\"registrar\"].state = \"observed\"",
+        "observations[domain=\"example.test\"].fields[id=\"registrar\"].values = [\"Example Registrar\"]",
+        "observations[domain=\"example.test\"].fields[id=\"registrar\"].observedAt = null",
+        "observations[domain=\"example.test\"].fields[id=\"registry_dnssec\"].state = \"partial\"",
+        "observations[domain=\"example.test\"].fields[id=\"registry_dnssec\"].values = []",
+        "review.manifest.expired = false"
+      ]
+    },
+    {
+      "line": "monitor-once domain-manifest.json --json",
+      "network": "empty",
+      "result": [
+        "collection.succeeded = 1",
+        "observations[domain=\"example.test\"].fields[id=\"registrar\"].state = \"unavailable\"",
+        "observations[domain=\"example.test\"].fields[id=\"registrar\"].values = []",
+        "observations[domain=\"example.test\"].fields[id=\"registrar_lock\"].state = \"unavailable\""
+      ]
+    },
+    {
+      "line": "monitor-once domain-manifest.json --json",
+      "network": "fails",
+      "exit": 3,
+      "error": "failed"
+    },
+    {
+      "line": "monitor-once expired-manifest.json --json",
+      "exit": 2,
+      "error": "requires an unexpired manifest"
+    },
+    {
+      "line": "monitor-tick plan.json --json",
+      "result": [
+        "state = \"plan_only\"",
+        "purpose = \"registration\"",
+        "targets[domain=\"first.example\"].watchlists = [\"Saved\",\"Every field\"]",
+        "targets[domain=\"first.example\"].priority = \"p1\"",
+        "targets[domain=\"unobserved.example\"].hasRetainedObservation = false",
+        "counts.distinctTargets = 4",
+        "counts.plannedLookupsPerWeek = 28",
+        "pausedWatchlists = []",
+        "estimates.networkRequests = null",
+        "execution.hosted.capacity number"
+      ]
+    },
+    {
+      "line": "monitor-tick earlier-plan.json --state monitor-state.json --preview-state --json",
+      "result": [
+        "quota.attempts = 0",
+        "dueGroups = 1",
+        "next.action = \"start\"",
+        "groups[id=\"local-p2-monitor-fast-24\"].targetCount = 1",
+        "groups[id=\"local-p2-monitor-fast-24\"].remainingInRun = null",
+        "networkRequestsMade = false",
+        "stateChanged = false"
+      ]
+    },
+    {
+      "line": "monitor-tick earlier-plan.json --state waiting-state.json --approve-network --json",
+      "error": "Local monitoring: idle; 0 lookup attempt(s)",
+      "result": [
+        "watchlists[\"registration · 24 hours\"].domains = [\"candidate.example\"]",
+        "watchlists[\"registration · 24 hours\"].current.columns[\"results[].domain\"] string"
+      ]
+    },
+    {
+      "line": "monitor-tick earlier-plan.json --state monitor-state.json --approve-network --json",
+      "network": "answers",
+      "error": "Local monitoring: complete; 1 lookup attempt(s); complete.",
+      "result": [
+        "watchlists[\"registration · 24 hours\"].updatedAt = \"2026-11-04T00:00:00.000Z\"",
+        "watchlists[\"registration · 24 hours\"].domains = [\"candidate.example\"]"
+      ],
+      "saved": {
+        "monitor-state.json": [
+          "quota.attempts = 1",
+          "scheduler.watchlists[0].status = \"complete\"",
+          "scheduler.watchlists[0].lastError = null",
+          "scheduler.watchlists[0].nextRunAt = \"2026-11-05T00:00:00.000Z\"",
+          "scheduler.watchlists[0].entry.results[0].availability = \"registered\""
+        ]
+      }
+    },
+    {
+      "line": "monitor-tick earlier-plan.json --state monitor-state.json --approve-network --json",
+      "network": "empty",
+      "exit": 4,
+      "error": "Local monitoring: partial; 1 lookup attempt(s); complete.",
+      "result": [
+        "watchlists[\"registration · 24 hours\"].domains = [\"candidate.example\"]"
+      ],
+      "saved": {
+        "monitor-state.json": [
+          "quota.attempts = 1",
+          "scheduler.watchlists[0].status = \"partial\"",
+          "scheduler.watchlists[0].lastError string",
+          "scheduler.watchlists[0].entry.results[0].availability = \"unknown\"",
+          "scheduler.watchlists[0].entry.baseline[0].availability = \"registered\"",
+          "scheduler.watchlists[0].entry.baseline[0].nameservers = [\"ns1.example.org\"]"
+        ]
+      }
+    },
+    {
+      "line": "monitor-tick earlier-plan.json --state monitor-state.json --approve-network --json",
+      "network": "fails",
+      "exit": 4,
+      "error": "Local monitoring: partial; 1 lookup attempt(s); complete.",
+      "result": [
+        "watchlists[\"registration · 24 hours\"].domains = [\"candidate.example\"]"
+      ],
+      "saved": {
+        "monitor-state.json": [
+          "scheduler.watchlists[0].status = \"partial\"",
+          "scheduler.watchlists[0].entry.results[0].availability = \"error\"",
+          "scheduler.watchlists[0].entry.baseline[0].availability = \"registered\""
+        ]
+      }
+    },
+    {
+      "line": "monitor-tick message.json --json",
+      "exit": 3,
+      "error": "Local monitoring failed"
+    },
+    {
+      "line": "monitor-review monitor-state.json --json",
+      "result": [
+        "reviewedDomains = 0",
+        "waitingDomains = 1",
+        "lists[0].earlierCoverage = \"unknown\"",
+        "items[domain=\"candidate.example\"].undated = true",
+        "items[domain=\"candidate.example\"].firstAt = null",
+        "items[domain=\"candidate.example\"].fields[label=\"Nameservers\"].before = \"ns1.example.net\"",
+        "items[domain=\"candidate.example\"].fields[label=\"Nameservers\"].steps[0].value = \"ns1.example.org\"",
+        "items[domain=\"candidate.example\"].fields[label=\"Nameservers\"].steps[0].at = null",
+        "items[domain=\"candidate.example\"].latestCheck.state = \"unconfirmed\"",
+        "items[domain=\"candidate.example\"].limited = null",
+        "stateChanged = false"
+      ]
+    },
+    {
+      "line": "monitor-review message.json --json",
+      "exit": 3,
+      "error": "Local monitoring review failed"
+    },
+    {
+      "line": "assurance retirement.json --json",
+      "installed": true,
+      "result": [
+        "result.checks[id=\"autoRenewDisabled\"].state = \"confirmed\"",
+        "result.checks[id=\"registrarLockMaintained\"].state = \"confirmed\"",
+        "result.checks[id=\"websiteRetired\"].state = \"not_checked\"",
+        "result.review.state = \"incomplete\""
+      ]
+    },
+    {
+      "line": "assurance change.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "change-packet change.json --json",
+      "installed": true,
+      "result": [
+        "state = \"ready\"",
+        "gate.pass = true",
+        "gate.reasons = []",
+        "summary.changedAuthoritativeRecordSets[0].beforeValues = [\"192.0.2.10\"]",
+        "summary.changedAuthoritativeRecordSets[0].afterValues = [\"192.0.2.20\"]",
+        "evidence.preChange.authoritativeRecordMatrix[0].observations[0].ttlRange = null"
+      ]
+    },
+    {
+      "line": "change-packet unfinished-change.json --json",
+      "exit": 4,
+      "result": [
+        "state = \"review\"",
+        "gate.pass = false",
+        "gate.reasons[] string",
+        "summary.assuranceState = \"incomplete\""
+      ]
+    },
+    {
+      "line": "sharing-review evidence.json --marking green --recipient-scope community --purpose handoff --human-reviewed --personal-data-reviewed --redactions-confirmed --json",
+      "installed": true,
+      "result": [
+        "sharing.effectiveMarking = \"TLP:GREEN\"",
+        "sharing.strictestImportedMarking = null",
+        "findings[id=\"human-review\"].state = \"pass\"",
+        "findings[id=\"integrity\"].state = \"caution\"",
+        "summary.block = 0"
+      ]
+    },
+    {
+      "line": "sharing-review lookup.json --marking clear --recipient-scope public --purpose handoff --json",
+      "exit": 4,
+      "result": [
+        "sharing.effectiveMarking = \"TLP:CLEAR\"",
+        "findings[id=\"human-review\"].state = \"block\"",
+        "findings[id=\"personal-data\"].state = \"caution\"",
+        "summary.block = 1",
+        "summary.status = \"blocked\""
+      ]
+    },
+    {
+      "line": "workflow-plan domain-triage example.test --json",
+      "result": [
+        "subject = \"example.test\"",
+        "execution = \"plan_only\"",
+        "steps[id=\"collect\"].command = \"lookup\"",
+        "steps[id=\"collect\"].arguments = [\"example.test\",\"--deep\",\"--json\"]",
+        "steps[id=\"collect\"].approval = \"network_disclosure\"",
+        "steps[id=\"export\"].mode = \"offline\"",
+        "steps[id=\"verify\"].command = \"verify-artifact\"",
+        "steps[].completion string"
+      ]
+    },
+    {
+      "line": "workflow-plan --list --json",
+      "result": [
+        "recipes[id=\"domain-triage\"].subjectRequirement = \"domain\"",
+        "recipes[id=\"domain-triage\"].runnableByWorkflowRun = true",
+        "recipes[id=\"domain-triage\"].steps[id=\"collect\"].command = \"lookup\"",
+        "recipes[].steps[].mode string",
+        "recipes[].approvals array"
+      ]
+    },
+    {
+      "line": "workflow-plan domain-triage 192.0.2.1 --json",
+      "exit": 3,
+      "error": "Investigation plan failed"
+    },
+    {
+      "line": "watchlist-review plan selection.json --json",
+      "result": [
+        "destination = \"Contract review\"",
+        "brandProfileId = \"example-brand\"",
+        "rows[domain=\"contract.example\"].state = \"add\"",
+        "rows[domain=\"contract.example\"].previousContext = null",
+        "reviewDueAt = null",
+        "additionalRequests = 0",
+        "collectionAuthorised = false"
+      ]
+    },
+    {
+      "line": "watchlist-review export selection.json --json",
+      "result": [
+        "watchlists{}.updatedAt string|null",
+        "watchlists{}.domains array",
+        "watchlists{}.current.columns object",
+        "watchlists{}.current.values array",
+        "watchlists.Saved.updatedAt = \"2026-11-03T00:00:00.000Z\"",
+        "watchlists.Saved.domains = [\"first.example\",\"second.example\"]",
+        "watchlists.Saved.current.columns.results string",
+        "watchlists.Saved.current.columns[\"results[].domain\"] string",
+        "watchlists.Saved.current.columns[\"results[].nameservers[]\"] string",
+        "watchlists.Saved.current.columns[\"domainMetadata[].contexts[].conditions[].confirmedAt\"] string",
+        "watchlists.Saved.current.columns.baseline string",
+        "watchlists.Saved.current.values[0][] string",
+        "watchlists[\"Every field\"].current.columns[\"domainMetadata[].domain\"] string",
+        "watchlists[\"Every field\"].history.columns object",
+        "watchlists.Empty.updatedAt = null",
+        "watchlists.Empty.domains = []",
+        "watchlists.Empty.current.values = []",
+        "watchlists[\"Contract review\"].domains = [\"contract.example\"]"
+      ]
+    },
+    {
+      "line": "watchlist-review export earlier-selection.json --json",
+      "result": [
+        "watchlists{}.domains array",
+        "watchlists{}.current.columns.results string",
+        "watchlists[\"Contract review\"].domains = [\"contract.example\"]"
+      ]
+    },
+    {
+      "line": "watchlist-review export message.json --json",
+      "exit": 3,
+      "error": "failed"
+    },
+    {
+      "line": "domain-feed review tif-mini feed.txt --select host:exact.example --select term:brand --json",
+      "result": [
+        "feedId = \"tif-mini\"",
+        "rows = 3",
+        "acquiredAt = null",
+        "declaredPublishedAt = \"2026-10-03T07:50:00.000Z\"",
+        "matches[domain=\"exact.example\"].exactHost = true",
+        "matches[domain=\"exact.example\"].terms = []",
+        "matches[domain=\"brand-candidate.example\"].exactHost = false",
+        "matches[domain=\"brand-candidate.example\"].terms = [\"brand\"]",
+        "matches[].candidate.sources[].sourceFirstObservedAt = null",
+        "matches[].candidate.sources[].completeness = \"unknown\""
+      ]
+    },
+    {
+      "line": "domain-feed review tif-mini feed.txt --select host:absent.example --json",
+      "result": [
+        "rows = 3",
+        "matches = []"
+      ]
+    },
+    {
+      "line": "domain-feed watch-input tif-mini feed.txt feed-context.json --select host:exact.example --json",
+      "result": [
+        "watchlists = null",
+        "selection.name = \"Feed review\"",
+        "selection.candidates[domain=\"exact.example\"].matches[0].term = \"exact.example\"",
+        "selection.candidates[domain=\"exact.example\"].sources[0].sourceLastObservedAt = null"
+      ]
+    },
+    {
+      "line": "workflow-run domain-triage example.test --approve-network --json",
+      "network": "answers",
+      "result": [
+        "subject = \"example.test\"",
+        "state = \"complete\"",
+        "networkApprovedForThisRun = true",
+        "completedSteps[id=\"collect\"].exitCode = 0",
+        "completedSteps[id=\"collect\"].artifact.schema = \"whoisleuth.cli.lookup\"",
+        "completedSteps[id=\"collect\"].result.availability.state = \"registered\"",
+        "completedSteps[id=\"export\"].inputs[0].sourceStepId = \"collect\"",
+        "completedSteps[id=\"verify\"].artifact.schema = \"whoisleuth.offline-artifact-verification\"",
+        "currentStep = null"
+      ]
+    },
+    {
+      "line": "workflow-run domain-triage example.test --json",
+      "result": [
+        "state = \"awaiting_network_approval\"",
+        "networkApprovedForThisRun = false",
+        "completedSteps = []",
+        "currentStep.id = \"collect\"",
+        "currentStep.approval = \"network_disclosure\""
+      ]
+    },
+    {
+      "line": "workflow-run domain-triage example.test --approve-network --json",
+      "network": "empty",
+      "result": [
+        "completedSteps[id=\"collect\"].result.availability.state = \"inconclusive\"",
+        "completedSteps[id=\"collect\"].result.diagnostics.whois.status = \"error\""
+      ]
+    },
+    {
+      "line": "workflow-run domain-triage example.test --approve-network --json",
+      "network": "fails",
+      "exit": 3,
+      "error": "lookup: Lookup failed",
+      "result": [
+        "state = \"step_failed\"",
+        "completedSteps[id=\"collect\"].exitCode = 3",
+        "completedSteps[id=\"collect\"].artifact = null",
+        "currentStep.id = \"collect\""
+      ]
+    },
+    {
+      "line": "diff lookup.json later.json --json",
+      "result": [
+        "left.generatedAt = \"2026-08-20T00:00:00.000Z\"",
+        "right.generatedAt = \"2026-10-30T00:00:00.000Z\"",
+        "comparison.rows[id=\"registrar\"].left = \"Example Registrar\"",
+        "comparison.rows[id=\"registrar\"].state = \"equal\"",
+        "comparison.rows[id=\"registrar\"].leftSourceState = \"complete\"",
+        "comparison.rows[id=\"registration\"].state = \"unavailable\"",
+        "comparison.rows[id=\"created\"].state = \"unavailable\"",
+        "comparison.rows[].method string",
+        "comparison.rows[].limitations array"
+      ]
+    },
+    {
+      "line": "diff lookup.json message.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "view lookup.json --json",
+      "result": [
+        "registrableDomain = \"example.test\"",
+        "rdap.parsed.registrar.name = \"Example Registrar\"",
+        "rdap.parsed.nameservers = [\"ns1.example.test\"]",
+        "whois.parsed.statuses = [\"active\"]",
+        "availability.state = \"registered\"",
+        "diagnostics.whois.status = \"complete\""
+      ]
+    },
+    {
+      "line": "view missing.json --json",
+      "exit": 2,
+      "error": "could not be read"
+    },
+    {
+      "line": "certificate-editions lookup.json --source-cache certificate-cache.json --previous certificate-cache.json --json",
+      "result": [
+        "chronology = \"unavailable\"",
+        "identifiers = \"omitted\"",
+        "current = null",
+        "counts.newlyListed = 0",
+        "counts.unassessed = 1",
+        "observations[position=1].observedAt = null",
+        "observations[position=1].currentMembership = null",
+        "observations[position=1].change = \"unassessed\"",
+        "observations[position=1].reasons = [\"tls_observation_time_unavailable\",\"edition_unavailable\"]"
+      ]
+    },
+    {
+      "line": "certificate-editions message.json --source-cache certificate-cache.json --previous certificate-cache.json --json",
+      "exit": 2,
+      "error": "Usage error"
+    },
+    {
+      "line": "mcp lookup.json --preview-summary",
+      "text": [
+        "WHOISleuth local MCP preview summary",
+        "Selected files: 1",
+        "evidence-1 · saved_lookup · structure_valid"
+      ]
+    },
+    {
+      "line": "mcp lookup.json --preview",
+      "result": [
+        "[tool=\"list_evidence\"].result.evidence[id=\"evidence-1\"].artifact.kind = \"saved_lookup\"",
+        "[tool=\"list_evidence\"].result.evidence[id=\"evidence-1\"].artifact.version = 3",
+        "[tool=\"list_evidence\"].result.evidence[id=\"evidence-1\"].state = \"structure_valid\"",
+        "[tool=\"list_evidence\"].result.evidence[id=\"evidence-1\"].checks.structure = \"verified\"",
+        "[].arguments object"
+      ]
+    },
+    {
+      "line": "mcp message.json --preview-summary",
+      "exit": 3,
+      "error": "Local evidence MCP failed"
+    },
+    {
+      "line": "reconcile lookup.json later.json --json",
+      "result": [
+        "domain = \"example.test\"",
+        "independence.state = \"unverified\"",
+        "observations[].observerLabel = null",
+        "observations[].vantageLabel = null",
+        "fields[id=\"registrar\"].state = \"agreement\"",
+        "fields[id=\"registrar\"].values[observation=0].value = \"Example Registrar\"",
+        "fields[id=\"registration\"].state = \"non_comparable\"",
+        "fields[id=\"registration\"].values[].comparable = false"
+      ]
+    },
+    {
+      "line": "reconcile lookup.json other-lookup.json --json",
+      "exit": 2,
+      "error": "Lookup reconciliation requires observations for one domain"
+    },
+    {
+      "line": "timeline lookup.json later.json --json",
+      "result": [
+        "domain = \"example.test\"",
+        "observations.length = 2",
+        "observations[index=1].generatedAt = \"2026-10-30T00:00:00.000Z\"",
+        "transitions[0].kind = \"adjacent\"",
+        "transitions[0].comparison.rows[id=\"registrar\"].state = \"equal\"",
+        "transitions[0].comparison.rows[id=\"created\"].state = \"unavailable\""
+      ]
+    },
+    {
+      "line": "timeline lookup.json later.json --field registrar --json",
+      "result": [
+        "field = \"registrar\"",
+        "distinctValues = 1",
+        "copies.length = 2",
+        "copies[].selected.value = \"Example Registrar\"",
+        "copies[].selected.source = \"Registry RDAP\"",
+        "copies[].selected.complete = null",
+        "copies[].selected.observedAt = null",
+        "copies[].passedOver[].source = \"WHOIS\""
+      ]
+    },
+    {
+      "line": "timeline lookup.json other-lookup.json --json",
+      "exit": 2,
+      "error": "Lookup timeline requires observations for exactly one domain"
+    },
+    {
+      "line": "prior-registration dated-lookup.json --ct-results ct-results.json --archive-history archive.json --json",
+      "result": [
+        "domain = \"example.test\"",
+        "registrationSource = \"Registry RDAP\"",
+        "review.state = \"earlier_observation\"",
+        "review.registrationCreatedAt = \"2024-03-01T00:00:00.000Z\"",
+        "review.observations[source=\"web_archive\"].observedAt = \"2012-03-04T05:06:07.000Z\"",
+        "review.observations[source=\"web_archive\"].daysBeforeRegistration = 4379",
+        "review.observations[source=\"certificate_log\"].observedAt = \"2019-06-10T12:00:00.000Z\"",
+        "review.observations[].context = false"
+      ]
+    },
+    {
+      "line": "prior-registration other-lookup.json --ct-results ct-results.json --json",
+      "result": [
+        "domain = \"other.dev\"",
+        "review.state = \"not_comparable\"",
+        "review.observations = []"
+      ]
+    },
+    {
+      "line": "prior-registration dated-lookup.json --json",
+      "exit": 2,
+      "error": "prior-registration needs --ct-results, --archive-history or both"
+    },
+    {
+      "line": "export lookup.json",
+      "result": [
+        "query.registrableDomain = \"example.test\"",
+        "diagnostics.rdap.status = \"success\"",
+        "diagnostics.rdap.errorCode = null",
+        "diagnostics.rdap.fetchedAt = null",
+        "diagnostics.rdap.attempts = []",
+        "diagnostics.whois.failedHop = null",
+        "sources.rdap.status = \"success\"",
+        "sources.rdap.parsed.registrar.name = \"Example Registrar\"",
+        "sources.rdap.parsed.contactsExcluded = true",
+        "sources.whois.parsed.nameservers = [\"ns1.example.test\"]",
+        "sources.reverseDns = null"
+      ]
+    },
+    {
+      "line": "export message.json",
+      "exit": 2,
+      "error": "Evidence export input must use whoisleuth.cli.lookup"
+    }
+  ]
+}

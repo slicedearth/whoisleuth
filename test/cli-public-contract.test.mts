@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseCliArguments } from '../cli/arguments.mts';
-import { admitContractRecords, assertCliPublicContract, cliContractBreaks, CURRENT_PARSER, newContractRecord, readCliPublicContract, readContractFiles, writeContractRecord, type CliPublicContract } from '../tools/cli-public-contract.mts';
+import { admitContractRecords, assertCliPublicContract, cliContractAdditions, cliContractBreaks, CURRENT_PARSER, newContractRecord, readCliPublicContract, readContractFiles, writeContractRecord, type CliPublicContract } from '../tools/cli-public-contract.mts';
 
 type Mutable<T> = T extends readonly (infer Item)[] ? Mutable<Item>[] : T extends object ? { -readonly [Key in keyof T]: Mutable<T[Key]> } : T;
 type Draft = Omit<Mutable<CliPublicContract>, 'options' | 'outputs'> & { options: Record<string, unknown>; outputs: Record<string, [string | null, number | null, number[]]> };
@@ -95,6 +95,22 @@ describe('published CLI contract', () => {
     assert.ok(breaks.some(text => expected.test(text)), breaks.join('\n'));
   });
 
+  test('accepts a range and a default that apply only with a new option', () => {
+    const form = Object.keys(first.options).find(item => item.startsWith('--concurrency,') && item.includes(' with --deep'))!;
+    const next = changed(first, draft => {
+      draft.options['--example, flag, idempotent'] = ['bulk'];
+      reform(form, `${form}; 1-1 with --example`)(draft);
+      draft.commands.bulk!.defaults['--concurrency with --example'] = '1';
+    });
+    assert.deepEqual(cliContractBreaks(first, next, null), []);
+    assert.ok(cliContractAdditions(next, first).includes('bulk: --example is gone'));
+    // The same change for an option that scripts already use is a break.
+    const known = changed(first, draft => { reform(form, `${form}; 1-1 with --checkpoint`)(draft); draft.commands.bulk!.defaults['--concurrency with --checkpoint'] = '1'; });
+    const breaks = cliContractBreaks(first, known, null);
+    assert.ok(breaks.some(text => /^bulk: --concurrency accepts 1-1 .* with --checkpoint$/u.test(text)), breaks.join('\n'));
+    assert.ok(breaks.some(text => /^bulk: without --concurrency with --checkpoint/u.test(text)), breaks.join('\n'));
+  });
+
   test('fails the check with every break and the way out of it', () => {
     const next = changed(first, draft => { delete draft.commands.diff; draft.exitCodes.USAGE = 1; });
     assert.throws(() => assertCliPublicContract(next, [first]), /3\.0\.0: diff: is gone\n- 3\.0\.0: exit status USAGE is 1, not 2\n[\s\S]*docs\/cli\.md/u);
@@ -113,9 +129,15 @@ const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 const digests = (texts: Record<string, string>) => Object.fromEntries(Object.entries(texts).map(([release, text]) => [release, digest(text)]));
 const as = (release: string, from: CliPublicContract = first) => ({ ...from, release });
 
+/** Let doctor start a report from one more release. */
+const reportFrom = (release: string) => (draft: Draft) => {
+  const form = Object.keys(draft.options).find(item => item.startsWith('--upgrade-from,'))!;
+  reform(form, `${form}|${release}`)(draft);
+};
 /** A release that only adds: a command, an option with a rule of its own, a value, a wider range, a readable version, a
  * printed field and a last CSV column. It also loosens an option that existed. */
 const extend = (draft: Draft) => {
+  reportFrom('3.1.0')(draft);
   draft.commands['example-review'] = { positionals: ['source, file, 1-1, argv'], rules: [], example: ['example-review', 'source-1.json'], requests: 'offline', requestOptions: [], defaults: {}, uses: {} };
   draft.options['--example, flag, idempotent'] = ['bulk', 'example-review'];
   draft.commands.bulk!.rules.push('--example excludes_all: --checkpoint', '--example requires_all: --deep');
@@ -149,6 +171,23 @@ test('the compatibility check of this repository fails when the build breaks the
   assert.deepEqual([kept.code, kept.stdout.includes('CLI contract of 3.0.0')], [0, true], kept.stderr);
   assert.equal(broken.code, 1);
   assert.match(broken.stderr, /exit(?:ed|s)?(?: status PARTIAL_FAILURE is| with) 5, not 4/u);
+});
+
+test('a build with an unrecorded addition passes the check of a contribution, but not that of a release', { timeout: 60_000 }, async () => {
+  // One more exit status, made without changing a file.
+  const hook = `import { registerHooks } from 'node:module'; registerHooks({ load(url, context, next) { const loaded = next(url, context);
+    return url.endsWith('/cli/exit-codes.mts') ? { ...loaded, source: String(loaded.source).replace('PARTIAL_FAILURE: 4', 'PARTIAL_FAILURE: 4, EXAMPLE_ADDITION: 99') } : loaded; } });`;
+  const run = (mode: string) => new Promise<{ code: unknown; stdout: string; stderr: string }>(resolve => execFile(process.execPath,
+    ['--import', `data:text/javascript,${encodeURIComponent(hook)}`, 'tools/cli-public-contract.mts', mode],
+    { cwd: fileURLToPath(new URL('..', import.meta.url)), timeout: 50_000 }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr })));
+  const [contribution, release] = await Promise.all([run('--check'), run('--release')]);
+  // Once a later version is chosen, a contribution has to record its additions as well.
+  const isRecorded = admitContractRecords(current.release, readContractFiles()).at(-1)!.release === current.release;
+  assert.equal(contribution.code, isRecorded ? 0 : 1, contribution.stderr);
+  assert.match(contribution.stdout + contribution.stderr, /EXAMPLE_ADDITION/u);
+  assert.deepEqual([release.code, release.stdout], [2, '']);
+  assert.match(release.stderr, /EXAMPLE_ADDITION/u);
+  assert.doesNotMatch(release.stderr, /^\s+at /mu);
 });
 
 test('the release check still loads without installed packages, although it shares a module with the contract check', { timeout: 60_000 }, async () => {
@@ -204,6 +243,36 @@ describe('recording a later release', () => {
     assertCliPublicContract(as('3.0.0', later), [first], laterParser);
   });
 
+  test('lets a recorded version gain something while it is developed, but not when it is released', () => {
+    const same = as('3.0.0', later), release = (build: CliPublicContract, records: readonly CliPublicContract[]) => assertCliPublicContract(build, records, laterParser, 'release');
+    assertCliPublicContract(same, [first], laterParser, 'development');
+    assert.throws(() => release(same, [first]), /already recorded for 3\.0\.0/u);
+    assert.throws(() => release(later, [first]), /3\.1\.0 adds to the CLI contract of 3\.0\.0/u);
+    // One small addition is enough, also to the version that was recorded last.
+    const small: readonly ((draft: Draft) => void)[] = [reportFrom('3.2.0'), draft => { draft.runs.Lookup!.fields.push('example string'); }, draft => { draft.meta.push('--example'); }, draft => { draft.exitCodes.EXAMPLE = 99; }];
+    for (const change of small) {
+      assert.throws(() => release(changed(first, change), [first]), /already recorded for 3\.0\.0/u);
+      assert.throws(() => release(changed(later, change), [first, later]), /already recorded for 3\.1\.0/u);
+    }
+    // What is recorded can be released, and so can a patch that adds nothing.
+    release(first, [first]);
+    release(as('3.0.1'), [first]);
+    release(later, [first, later]);
+    release(as('3.1.1', later), [first, later]);
+    // A break is refused at every stage.
+    for (const stage of ['development', 'release'] as const) assert.throws(() => assertCliPublicContract(changed(first, draft => { delete draft.commands.diff; }), [first], undefined, stage), /3\.0\.0: diff: is gone/u);
+  });
+
+  test('names each addition that has no record, in every place that refuses or reports it', () => {
+    const additions = cliContractAdditions(later, first), expected = [/^example-review: /u, /^bulk: --example /u, /--chunk-size accepts 1-100 instead of 1-9999$/u,
+      /^doctor: --upgrade-from .*3\.1\.0$/u, /^case: value 1 .*example$/u, /^whoisleuth\.watchlists version 10 /u, /availability\.example$/u, /^whoisleuth\.cli\.example-review /u];
+    for (const pattern of expected) assert.ok(additions.some(text => pattern.test(text)), `${pattern}\n${additions.join('\n')}`);
+    assert.deepEqual(cliContractAdditions(first, first), []);
+    for (const [build, stage] of [[later, 'development'], [as('3.0.0', later), 'release']] as const) {
+      assert.throws(() => assertCliPublicContract(build, [first], laterParser, stage), (error: Error) => additions.every(text => error.message.includes(`\n- ${text}`)));
+    }
+  });
+
   test('requires the first record of the major version', () => {
     assert.throws(() => newContractRecord(later, [], laterParser), /3\.0\.0 is missing/u);
     assert.equal(newContractRecord(as('4.0.0'), []), newContractRecord(as('4.0.0'), []));
@@ -241,6 +310,24 @@ describe('recording a later release', () => {
     } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 
+  test('records a release only after doctor can start a report from it', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'cli-contract-records-'));
+    try {
+      mkdirSync(join(folder, 'cli-release-3.0.0'));
+      writeFileSync(join(folder, 'cli-release-3.0.0', 'contract.json'), firstText);
+      const listed = digests({ '3.0.0': firstText }), unprepared = as('3.1.0', changed(first, draft => { draft.options['--example, flag, idempotent'] = ['bulk']; }));
+      assert.throws(() => writeContractRecord(unprepared, folder, listed, laterParser), /CLI_UPGRADE_SOURCE_RELEASES/u);
+      assert.deepEqual(readdirSync(folder), ['cli-release-3.0.0']);
+      // A patch without additions needs no record, so it is not asked for that.
+      assert.throws(() => writeContractRecord(as('3.0.1'), folder, listed), /adds nothing/u);
+      const prepared = changed(unprepared, reportFrom('3.1.0'));
+      writeContractRecord(prepared, folder, listed, laterParser);
+      const text = readFileSync(join(folder, 'cli-release-3.1.0', 'contract.json'), 'utf8');
+      // In that order, the finished build has nothing left that its own record does not hold.
+      assertCliPublicContract(prepared, [first, JSON.parse(text) as CliPublicContract], laterParser, 'release');
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+
   test('refuses to write while a listed record has no file, and starts only an unrecorded major version', () => {
     const folder = mkdtempSync(join(tmpdir(), 'cli-contract-records-')), listed = digests({ '3.0.0': firstText });
     const missing = (current: CliPublicContract, recorded?: Record<string, string>) => assert.throws(() => writeContractRecord(current, folder, recorded, laterParser), /record of 3\.[01]\.0 is missing/u);
@@ -250,7 +337,7 @@ describe('recording a later release', () => {
       missing(as('3.0.0'), { '3.1.0': digest(firstText) });
       assert.deepEqual(readdirSync(folder), []);
       // Nothing of this major version is listed or saved, so its first release starts a history. Other majors do not matter.
-      const line = writeContractRecord(as('4.0.0'), folder, listed), text = readFileSync(join(folder, 'cli-release-4.0.0', 'contract.json'), 'utf8');
+      const line = writeContractRecord(as('4.0.0', changed(first, reportFrom('4.0.0'))), folder, listed), text = readFileSync(join(folder, 'cli-release-4.0.0', 'contract.json'), 'utf8');
       assert.ok(line.includes('4.0.0') && line.includes(digest(text)));
       assert.deepEqual(admitContractRecords('4.0.0', { '4.0.0': text }, { ...listed, '4.0.0': digest(text) }).map(record => record.release), ['4.0.0']);
       // One listed record of several is lost.

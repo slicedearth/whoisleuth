@@ -640,7 +640,7 @@ export function createVerificationRules(
       id: 'verification-tooling',
       area: 'maintainer verification tooling',
       priority: 30,
-      matches: (value: string) => value.startsWith('tools/'),
+      matches: (value: string) => value.startsWith('tools/') || value === 'fixtures/dnssec-chain-example.mts',
       focusedUnit: unit('test/ci-workflow.test.mts', 'test/verification-architecture.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('architecture', 'workflow-closure'),
@@ -653,11 +653,12 @@ export function createVerificationRules(
       impactOnly: true,
       matches: (value: string) =>
         /^tools\/cli-[a-z-]+-package-check\.mts$/u.test(value) || [
-          'tools/cli-public-contract.mts', 'tools/cli-contract-runs.mts',
+          'tools/cli-public-contract.mts', 'tools/cli-contract-runs.mts', 'tools/cli-output-paths.mts',
+          'tools/cli-behaviour-contract.mts', 'tools/cli-behaviour-collectors.mts', 'tools/cli-behaviour-inputs.mts', 'fixtures/dnssec-chain-example.mts',
           'tools/cli-package.mts', 'tools/cli-package-contract.mts', 'tools/cli-footprint.mts',
           'tools/cli-archive-difference.mts', 'tools/installed-dependency-evidence.mts', 'tools/optional-package.mts',
         ].includes(value),
-      focusedUnit: unit('test/cli-package.test.mts', 'test/cli-footprint.test.mts', 'test/cli-installed-checks.test.mts', 'test/cli-public-contract.test.mts'),
+      focusedUnit: unit('test/cli-package.test.mts', 'test/cli-footprint.test.mts', 'test/cli-installed-checks.test.mts', 'test/cli-public-contract.test.mts', 'test/cli-behaviour-contract.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('cli-package'),
       browserRequired: false,

@@ -17,6 +17,112 @@ A schema or scoring change does not automatically require a major application
 release when the deployed compatibility boundary remains intact. It must still
 bump its owning contract version, retain supported legacy readers, reject
 unsupported future versions, and document migration or comparison behaviour.
+For the CLI, the boundary remains intact only while the earlier version is still the
+[default](#defaults-and-scoring).
+
+## Keep the CLI compatible
+
+Scripts depend on the CLI for longer than one release.
+[What stays the same in 3.x](cli.md#what-stays-the-same-in-3x) is the promise to
+their authors. This section is for the people who change the CLI and review its
+releases.
+
+| Change | Patch | Minor | Major |
+| --- | --- | --- | --- |
+| Correct a result, a message or a guide | Yes | Yes | Yes |
+| Add a command, option, accepted value, JSON field, last CSV column or readable version | No | Yes, with a [record](#record-what-a-release-adds) | Yes, with a record |
+| Deprecate something | No | Yes, with a stable replacement | Yes, with a stable replacement |
+| Change a default, a written format version or the scoring model that applies by default | No | No, offer an option | Yes |
+| Remove or narrow something, or give an exit code another meaning | No | No | Yes, after its window |
+| Raise the minimum Node.js version | No | No | Yes |
+
+The checks accept a record for any later version, so the reviewer decides whether the
+increment is right. A patch adds something only if a
+[safety correction](#exception-for-safety-and-data-integrity) cannot do without it, and
+that addition is recorded like any other.
+
+### Deprecate and replace
+
+1. **Introduce the replacement first.** It is stable once a final release contains it,
+   its record holds it, and the guide shows how to move to it. Say plainly if it does
+   not cover every use. The first record that names something shows when it was
+   introduced.
+2. **Deprecate in a minor or major release,** the same one or a later one. Name the
+   replacement in the guide, in the command's help, and in a `check` entry of
+   `cli/upgrade-report.mts` for that release. The entry also names the first major
+   version that may remove the old behaviour. Nothing else changes: the deprecated
+   command line keeps its output and exit code.
+3. **Keep it for the window.** It works in every later release of the same major
+   version. The next major version may remove it only if at least one final release
+   before it offered both. Something that is first deprecated in a major version
+   stays until the one after.
+4. **Remove it only in a major release,** with an approved migration plan and an
+   `update` entry. Removing a reader of saved files also has to meet the rules of that
+   format, such as the [reviewed removal record](case-contracts.md) for Cases.
+
+### Defaults and scoring
+
+A default is everything a command does when an option is left out. That includes the
+version that it writes, the sources that it asks, its limits and its scoring model.
+Within a major version, a better default is offered as an option that people choose.
+It can become the default in the next major version, after a final release has offered
+the option.
+
+Scoring follows the same rule, because `--fail-on danger` turns a score into an exit
+code. A new model, weight or threshold is opt-in until the next major version. Raise
+the model version whenever the same evidence can give another score, and show the
+version with the result. Correcting evidence that was read wrongly is not a new model,
+but it can change a score, so it needs a `check` entry.
+
+### Runtimes
+
+No 3.x release raises the minimum Node.js version, not even when the Node.js project
+stops supporting it. A release can add tests for newer versions. It cannot stop testing
+the minimum while the package still accepts it.
+
+### Exception for safety and data integrity
+
+A minor or patch release may refuse something that an earlier one accepted, but only if
+all of this is true:
+
+- Keeping the behaviour would expose private data or credentials, let hostile input do
+  harm, lose or damage saved data, or report something as checked that was not.
+- An option is not enough, because people who do not choose it would stay at risk.
+- The change is the smallest one that removes the harm. It refuses, or reports the
+  value as unknown. It never rewrites or reinterprets data without saying so.
+- The release review names the harm, the affected commands and who approved it. An
+  `update` or `check` entry tells script authors what to do.
+
+Convenience, simpler code, speed, a changed upstream service or an outdated Node.js
+version are no reasons for an exception.
+
+An exception does not switch off the contract check, and there is no list of accepted
+breaks. If a correction cannot keep the recorded commands, options, defaults, formats
+and exit codes, it needs a major release.
+
+### Record what a release adds
+
+Every release has to match a record of the CLI contract, so that later releases keep
+what it added. [Keep the CLI contract](getting-started.md#keep-the-cli-contract) gives
+the steps. The checks treat additions and history differently:
+
+| Check | Unrecorded addition | Records of earlier releases |
+| --- | --- | --- |
+| `npm run compatibility:check` | Allowed while the version is the one recorded last, and listed in the output | Compared with the listed digests. Needs no Git history, so it works in a shallow checkout or a source archive. |
+| `npm run version:check` | Not assessed | Compared with every reachable release tag. Needs complete history, but no installed packages. |
+| `npm run release:check` and release-candidate assembly | Refused, also for a version that is already recorded | Compared with every reachable release tag. Needs complete history and the installed packages. |
+
+A digest and its record can be edited together, so the last two checks read the
+original files from the tags. They cover everything in
+`test/fixtures/cli-release-<version>/`. From 3.0.0 on, a file that a tag holds must stay
+exactly as it is, and a release that is already tagged cannot get a record later. The
+2.14.0 record was written after that release, so the 3.0.0 tag is the first that holds
+it. Until 3.0.0 is tagged, there is nothing to compare.
+
+If a check reports a changed or missing file, restore it from the tag that the message
+names. Never edit a tagged record, its digest or the tag to make a check pass. Only a
+record that no release tag holds can be withdrawn: remove the file and its line in
+`RECORDED` together, in a reviewed change, and record the release again.
 
 ## Prepare a release
 
@@ -49,6 +155,10 @@ the failed command's output, correct the cause, then rerun the same
 the command skips the version change and reruns generation and validation.
 It never rolls back or discards other local work.
 
+A release that adds something to the CLI stops at `release:check` the first time, and
+the message lists each addition. [Record the release](#record-what-a-release-adds), then
+rerun the same command.
+
 Ordinary contribution checks use `npm run version:check`: manifest versions must
 agree, and compatibility is checked against the latest reachable public release,
 including a tag matching the current version. Dependency and application changes
@@ -59,10 +169,15 @@ permit republishing changed bytes under an existing version.
 
 - `package.json`, `package-lock.json`, and the lockfile root package agree;
 - the version is a valid semantic version without an in-manifest `v` prefix;
-- the package remains private so npm cannot publish it accidentally; and
-- the corresponding tag name would be `v<version>`; and
+- the package remains private so npm cannot publish it accidentally;
+- the corresponding tag name would be `v<version>`;
 - an existing local tag with that name does not identify different application,
-  CLI, runtime, packaged-support, dependency, build or deployment inputs.
+  CLI, runtime, packaged-support, dependency, build or deployment inputs;
+- the CLI records of earlier releases are the ones that their tags hold; and
+- the CLI keeps every record, and adds nothing that is not recorded.
+
+The last point runs the CLI offline from this checkout, so install the locked
+dependencies first. Without them the check fails.
 
 The identity check requires a non-shallow checkout with complete local tag
 history. It compares the tag with the current commit and with staged, unstaged
@@ -76,9 +191,9 @@ local application and capture companions are assembled separately and have
 versions of their own, so a change to their packaging tools does not count.
 
 Neither check creates a tag, commit, release, deployment, or package. Publishable
-CLI candidate assembly enforces strict source identity directly, even when called
-without the release workflow. Private package checks remain available during
-contribution work.
+CLI candidate assembly enforces strict source identity and the CLI records directly,
+even when called without the release workflow. In that workflow both run before the
+publication approval. Private package checks remain available during contribution work.
 
 The separately assembled CLI candidate follows the same application version but
 does not make the root application package publishable. Before any CLI release,
@@ -327,6 +442,8 @@ Before tagging, retain:
 - the verified commit and deployment identifier;
 - the previous verified version;
 - schema and migration consequences;
+- each deprecation, removal and [safety exception](#exception-for-safety-and-data-integrity)
+  in the CLI, with its approval;
 - any required environment or deployment change; and
 - the rollback target and post-rollback data compatibility.
 

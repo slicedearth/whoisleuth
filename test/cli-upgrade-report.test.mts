@@ -5,20 +5,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCliArguments } from '../cli/arguments.mts';
-import { CLI_COMMAND_REGISTRY, cliInvocationNetworkEffect, commandDefinition, commandHelp } from '../cli/command-reference.mts';
+import { CLI_COMMAND_REGISTRY, cliInvocationNetworkEffect, commandDefinition, commandHelp, VERSION } from '../cli/command-reference.mts';
 import { CliUsageError } from '../cli/errors.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { runCli } from '../cli/runner.mts';
-import { buildCliUpgradeReport, CLI_UPGRADE_ACTIONS, formatCliUpgradeReport, type CliUpgradeReport } from '../cli/upgrade-report.mts';
+import { buildCliUpgradeReport, CLI_UPGRADE_ACTIONS, CLI_UPGRADE_CHANGES, formatCliUpgradeReport, type CliUpgradeReport } from '../cli/upgrade-report.mts';
 import { CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_SOURCE_RELEASES } from '../packages/contracts/cli-doctor.mts';
-import { commandOptionForms, optionForm, positionalForm, ruleForm, type CliPublicContract } from '../tools/cli-public-contract.mts';
+import { cliGrammarBreaks, commandOptionForms, readCliPublicContract, type CliGrammarContract, type CliPublicContract } from '../tools/cli-public-contract.mts';
 import { createInstalledCliRunner } from '../tools/installed-cli-check.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 type Json = Record<string, any>;
 const NOW = '2026-11-01T00:00:00.000Z';
-const report = buildCliUpgradeReport('2.14.0', '3.0.0');
+/** What the installed release reports, and everything that is written down so far. While the next release is prepared, its
+ * entries are already there and the installed release does not show them yet. */
+const report = buildCliUpgradeReport('2.14.0', VERSION), written = buildCliUpgradeReport('2.14.0', '9999.0.0');
 const roots: string[] = [];
 after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
 
@@ -49,13 +51,11 @@ type Recorded = Readonly<{
   release: string;
   commands: Readonly<Record<string, Readonly<{ positionals: readonly string[]; rules: readonly string[]; network?: string }>>>;
   options: CliPublicContract['options']; outputs: CliPublicContract['outputs']; exitCodes: Readonly<Record<string, number>>;
-}>;
+}> & CliGrammarContract;
 const recorded = new Map(CLI_UPGRADE_SOURCE_RELEASES.map(release => [release, JSON.parse(fixture(`cli-release-${release}/contract.json`)) as Recorded]));
 const previous = recorded.get('2.14.0')!;
-const current = new Map(CLI_COMMAND_REGISTRY.map(({ command }) => {
-  const { grammar, execution } = commandDefinition(command);
-  return [command as string, { network: execution.networkEffect as string, positionals: grammar.positionals.map(positionalForm), options: grammar.options.map(optionForm), rules: grammar.constraints.map(ruleForm) }];
-}));
+const firstChanges = buildCliUpgradeReport('2.14.0', '3.0.0').changes;
+const current = await readCliPublicContract();
 const missing = (from: readonly string[], to: readonly string[]) => from.filter(item => !to.includes(item));
 
 type InventoryEntry = ReturnType<typeof buildSchemaCompatibilityInventory>['entries'][number];
@@ -65,6 +65,7 @@ const OUTSIDE_THE_CLI: Readonly<Record<string, string>> = {
   'browser.watchlists': 'the store that the browser keeps its Watchlists in',
   'hosted.scheduled-monitor': 'the store that hosted monitoring keeps its state in',
   'export.monitor-choice-note': 'a note that only the browser saves, in builds that have it',
+  'browser.watchlists-with-capabilities': 'an opt-in Watchlist file that only the browser reads and writes',
 };
 const declaredSchemas = new Set(CLI_COMMAND_REGISTRY.flatMap(({ command }) => commandDefinition(command).documentation.supportedSchemaIdentifiers));
 /** The 3.0.0 record leaves out the browser and hosted stores, and has no written version for a format that no command writes. */
@@ -74,39 +75,36 @@ const changedSince = (entries: readonly InventoryEntry[], from: Recorded) => ent
   return (before[1] ?? entry.currentVersion) !== entry.currentVersion || JSON.stringify(before[2]) !== JSON.stringify(entry.supportedVersions);
 });
 /** Changed formats that the report leaves out without a reason. An exception ends as soon as a command declares the format. */
-const unexplained = (entries: readonly InventoryEntry[], from = previous, against = report) => changedSince(entries, from)
+const unexplained = (entries: readonly InventoryEntry[], from = previous, against = written) => changedSince(entries, from)
   .filter(entry => !against.changes.some(item => item.outputs.some(output => output.schema === entry.schema)))
   .filter(entry => !(entry.id in OUTSIDE_THE_CLI) || (entry.schema !== null && declaredSchemas.has(entry.schema)))
   .map(entry => entry.id as string);
-/** Commands and options that the report does not name as added, and named ones that are not new. */
-function unlisted(from: Recorded, against: CliUpgradeReport, now: ReadonlyMap<string, Readonly<{ options: readonly string[] }>> = current) {
-  const names = Object.keys(from.commands), added = missing([...now.keys()], names), options: string[] = [];
-  for (const command of names) for (const form of missing(now.get(command)?.options ?? [], commandOptionForms(from, command))) options.push(`${command} ${form.split(',')[0]}`);
+const optionNames = (contract: CliGrammarContract, command: string) => commandOptionForms(contract, command).map(form => form.split(',')[0]!);
+/** What an earlier command line would lose. A further value, a wider range or a loosened rule takes nothing away. */
+const narrowed = (from: Recorded, now: CliGrammarContract = current) =>
+  Object.keys(from.commands).flatMap(command => cliGrammarBreaks(command, from, now).map(text => `${command}: ${text}`));
+/** Commands and options that the report does not name as added, and named ones that are not new. They are compared by name,
+ * because an option that accepts more than before is still the same option. */
+function unlisted(from: Recorded, against: CliUpgradeReport, now: CliGrammarContract = current) {
+  const names = Object.keys(from.commands), added = missing(Object.keys(now.commands), names);
+  const options = names.flatMap(command => missing(optionNames(now, command), optionNames(from, command)).map(option => `${command} ${option}`));
   const listedCommands = against.changes.filter(item => item.action === 'added' && !item.addedOptions.length).flatMap(item => item.commands as readonly string[]);
   const listedOptions = against.changes.flatMap(item => item.commands.flatMap(command => item.addedOptions.map(option => `${command} ${option}`)));
   return [...missing(added, listedCommands), ...missing(options, listedOptions), ...missing(listedCommands, added), ...missing(listedOptions, options)];
 }
 
 for (const [release, from] of recorded) describe(`CLI upgrade report against the recorded ${release} contract`, () => {
-  const names = Object.keys(from.commands), against = buildCliUpgradeReport(release, '3.0.0');
+  const names = Object.keys(from.commands), against = buildCliUpgradeReport(release, '9999.0.0');
 
-  test('lists every command and option that was added, and removes none', () => {
+  test('lists every command and option that was added, and removes or narrows none', () => {
     assert.equal(from.release, release);
-    assert.deepEqual(missing(names, [...current.keys()]), against.removedCommands);
+    assert.deepEqual(missing(names, Object.keys(current.commands)), against.removedCommands);
+    assert.deepEqual(names.flatMap(command => missing(optionNames(from, command), optionNames(current, command))), against.removedOptions);
     assert.deepEqual(unlisted(from, against), []);
-    const removed: string[] = [];
-    for (const command of names) {
-      const before = commandOptionForms(from, command), now = current.get(command)!;
-      removed.push(...missing(before, now.options));
-      assert.deepEqual(now.positionals, from.commands[command]!.positionals, command);
-      if (from.commands[command]!.network) assert.equal(now.network, from.commands[command]!.network, command);
-      assert.deepEqual(missing(from.commands[command]!.rules, now.rules), [], command);
-      // A new rule may only concern an option that is itself new, or an earlier command line could now be refused.
-      const newOptions = missing(now.options, before).map(form => form.split(',')[0]!);
-      for (const rule of missing(now.rules, from.commands[command]!.rules)) assert.ok(newOptions.some(option => rule.startsWith(`${option} `)), `${command}: ${rule}`);
-    }
-    assert.deepEqual(removed, against.removedOptions);
-    assert.deepEqual(EXIT_CODES, from.exitCodes);
+    assert.deepEqual(narrowed(from), []);
+    const network = new Map<string, string>(CLI_COMMAND_REGISTRY.map(({ command }) => [command, commandDefinition(command).execution.networkEffect]));
+    for (const command of names) if (from.commands[command]!.network) assert.equal(network.get(command), from.commands[command]!.network, command);
+    for (const [name, status] of Object.entries(from.exitCodes)) assert.equal((EXIT_CODES as Readonly<Record<string, number>>)[name], status, name);
   });
 
   test('gives the exact versions of every changed CLI format and leaves out no change', () => {
@@ -132,21 +130,102 @@ describe('CLI upgrade report', () => {
     assert.deepEqual([...CLI_UPGRADE_SOURCE_RELEASES].sort(), releases.sort());
   });
 
-  test('adds up the changes of every release after the earlier one', () => {
-    // A later release exists only here.
-    const later = { ...report.changes.at(-1)!, id: 'example-later-change', release: '3.1.0' }, all = [...report.changes, later];
-    const ids = (from: '2.14.0' | '3.0.0') => buildCliUpgradeReport(from, '3.1.0', all).changes.map(item => `${item.release} ${item.id}`);
-    assert.deepEqual(ids('2.14.0'), [...report.changes.map(item => `3.0.0 ${item.id}`), '3.1.0 example-later-change']);
-    assert.deepEqual(ids('3.0.0'), ['3.1.0 example-later-change']);
-    assert.ok(formatCliUpgradeReport(buildCliUpgradeReport('3.0.0', '3.1.0', all)).includes('Since 3.1.0'));
-    assert.ok(report.changes.every(item => item.release === '3.0.0'));
+  test('adds up the changes of every release after the earlier one, up to the installed one', () => {
+    // Later releases exist only here. They are out of order on purpose, and 3.10.0 is later than 3.9.0.
+    const entry = (release: string) => ({ ...firstChanges.at(-1)!, id: `example-${release.replaceAll('.', '-')}`, release });
+    const all = [...firstChanges, ...['3.1.0', '3.2.0', '3.10.0', '3.9.0', '4.0.0'].map(entry)];
+    const releases = (from: '2.14.0' | '3.0.0', installed: string) => [...new Set(buildCliUpgradeReport(from, installed, all).changes.map(item => item.release))];
+    assert.deepEqual(releases('2.14.0', '3.0.0'), ['3.0.0']);
+    assert.deepEqual(releases('3.0.0', '3.0.0'), []);
+    assert.deepEqual(releases('3.0.0', '3.0.7'), []);
+    assert.deepEqual(releases('2.14.0', '3.1.0'), ['3.0.0', '3.1.0']);
+    assert.deepEqual(releases('3.0.0', '3.1.4'), ['3.1.0']);
+    assert.deepEqual(releases('3.0.0', '3.9.0'), ['3.1.0', '3.2.0', '3.9.0']);
+    assert.deepEqual(releases('2.14.0', '4.0.0'), ['3.0.0', '3.1.0', '3.2.0', '3.10.0', '3.9.0', '4.0.0']);
+    // A preview of a release already has its changes, and none of the next one.
+    assert.deepEqual(releases('3.0.0', '3.1.0-rc.1'), ['3.1.0']);
+    assert.deepEqual(buildCliUpgradeReport('2.14.0', '3.1.0', all).changes.slice(0, -1), firstChanges);
+    const text = formatCliUpgradeReport(buildCliUpgradeReport('3.0.0', '3.1.0', all));
+    assert.ok(text.includes('Since 3.1.0') && !text.includes('Since 3.2.0') && !text.includes('Since 3.0.0'));
+  });
+
+  test('keeps every change from 2.14.0 to 3.0.0 for scripts that are upgraded later', () => {
+    assert.ok(firstChanges.length > 0);
+    assert.deepEqual(firstChanges, CLI_UPGRADE_CHANGES.filter(item => item.release === '3.0.0'));
+    assert.deepEqual(report.changes.slice(0, firstChanges.length), firstChanges);
+  });
+
+  // The frozen record is both the earlier release and the starting point of the later one, so these stay true in every build.
+  const frozen = recorded.get('3.0.0')!;
+  /** The frozen contract with one option form, positional value, rule list or default replaced. */
+  type Draft = { commands: Record<string, { positionals: string[]; rules: string[]; defaults: Record<string, string> }>; options: Record<string, unknown> };
+  function changedFrom(change: (draft: Draft) => void): CliGrammarContract {
+    const draft = structuredClone(frozen) as unknown as Draft;
+    change(draft);
+    assert.notDeepEqual(draft, frozen);
+    return draft as unknown as CliGrammarContract;
+  }
+  const reform = (option: string, change: (form: string) => string) => (draft: Draft) => {
+    const forms = Object.keys(draft.options).filter(form => form.startsWith(`${option}, `));
+    assert.equal(forms.length, 1, option);
+    const users = draft.options[forms[0]!];
+    delete draft.options[forms[0]!];
+    draft.options[change(forms[0]!)] = users;
+  };
+  const reposition = (command: string, before: RegExp, after: string) => (draft: Draft) => {
+    const { positionals } = draft.commands[command]!, index = positionals.findIndex(form => before.test(form));
+    assert.ok(index >= 0, command);
+    positionals[index] = positionals[index]!.replace(before, after);
+  };
+  const nothingListed = buildCliUpgradeReport('3.0.0', '3.1.0', []);
+
+  const wider: Readonly<Record<string, (draft: Draft) => void>> = {
+    'a further release for --upgrade-from': reform('--upgrade-from', form => `${form}|3.1.0`),
+    'a higher limit for --chunk-size': reform('--chunk-size', form => form.replace(/-(\d+)$/u, '-9999')),
+    'an option that may now be repeated': reform('--chunk-size', form => form.replace('once', 'repeatable')),
+    'a further operation': reposition('case', /\|close-object/u, '|close-object|example'),
+    'more input files': reposition('manifest', /1-129/u, '1-999'),
+    'a further optional value': draft => { draft.commands.diff!.positionals.push('note, file, 0-1, argv'); },
+    'a loosened rule': draft => { draft.commands.manifest!.rules = draft.commands.manifest!.rules.filter(rule => rule !== 'mutually_exclusive: --package --json'); },
+  };
+  for (const [name, change] of Object.entries(wider)) test(`takes ${name} neither for a removal nor for a new option`, () => {
+    const now = changedFrom(change);
+    assert.deepEqual(narrowed(frozen, now), []);
+    assert.deepEqual(unlisted(frozen, nothingListed, now), []);
+  });
+
+  const narrower: Readonly<Record<string, readonly [(draft: Draft) => void, RegExp]>> = {
+    'a release that --upgrade-from no longer accepts': [reform('--upgrade-from', form => form.replace('2.14.0|', '')), /^doctor: --upgrade-from no longer accepts 2\.14\.0$/u],
+    'an exchanged release, although one was added': [reform('--upgrade-from', form => form.replace('2.14.0', '3.1.0')), /^doctor: --upgrade-from no longer accepts 2\.14\.0$/u],
+    'a lower limit for --chunk-size': [reform('--chunk-size', form => form.replace(/-(\d+)$/u, '-99')), /^discover-scan: --chunk-size accepts 1-99 instead of 1-100$/u],
+    'a higher minimum, although the limit was raised': [reform('--chunk-size', form => form.replace(/1-(\d+)$/u, '2-9999')), /^discover-scan: --chunk-size accepts 2-9999/u],
+    'an operation that is gone': [reposition('case', /\|close-object/u, ''), /^case: value 1 no longer accepts close-object$/u],
+    'fewer input files': [reposition('manifest', /1-129/u, '1-9'), /^manifest: value 1 takes 1-9 values/u],
+    'a further required value': [draft => { draft.commands.diff!.positionals.push('note, file, 1-1, argv'); }, /^diff: value \d is new and required$/u],
+    'a rule for options that worked together': [draft => { draft.commands.bulk!.rules.push('mutually_exclusive: --deep --checkpoint'); }, /^bulk: now refuses --checkpoint and --deep together$/u],
+    'another default': [draft => { draft.commands.bulk!.defaults['--concurrency'] = '8'; }, /^bulk: without --concurrency, it now acts as 8 instead of 4$/u],
+  };
+  for (const [name, [change, expected]] of Object.entries(narrower)) test(`notices ${name}`, () => {
+    const breaks = narrowed(frozen, changedFrom(change));
+    assert.equal(breaks.length, 1, breaks.join('\n'));
+    assert.match(breaks[0]!, expected);
+  });
+
+  test('does not guess a default that a record does not name', () => {
+    // 2.14.0 was recorded without defaults. Rules are recorded, so a new one between earlier options still counts.
+    assert.ok(Object.values(previous.commands).every(command => command.defaults === undefined));
+    const now = changedFrom(draft => { draft.commands.bulk!.defaults['--concurrency'] = '8'; });
+    assert.deepEqual(narrowed(previous, now), []);
+    const ruled = changedFrom(draft => { draft.commands.bulk!.rules.push('required: --concurrency'); });
+    assert.deepEqual(narrowed(previous, ruled), ['bulk: --concurrency is now required']);
   });
 
   test('notices a later addition that no entry lists', () => {
-    const from = recorded.get('3.0.0')!, none = buildCliUpgradeReport('3.0.0', '3.1.0');
-    assert.deepEqual(none.changes, []);
-    const now = new Map([...current].map(([command, value]) => [command, command === 'diff' ? { ...value, options: [...value.options, '--example, flag, idempotent'] } : value]));
-    now.set('example-review', current.get('diff')!);
+    const from = frozen, none = nothingListed;
+    const now = changedFrom(draft => {
+      draft.commands['example-review'] = structuredClone(draft.commands.diff!);
+      draft.options['--example, flag, idempotent'] = ['diff'];
+    });
     assert.deepEqual(unlisted(from, none, now), ['example-review', 'diff --example']);
     const { entries } = buildSchemaCompatibilityInventory(), like = entries.find(entry => entry.id === 'cli.doctor')!;
     assert.deepEqual(unexplained([...entries, { ...like, id: 'cli.example-review', schema: 'whoisleuth.cli.example-review' } as unknown as InventoryEntry], from, none), ['cli.example-review']);
@@ -169,11 +248,11 @@ describe('CLI upgrade report', () => {
   });
 
   test('names only commands, options and exit statuses that exist', () => {
-    assert.equal(new Set(report.changes.map(item => item.id)).size, report.changes.length);
+    assert.equal(new Set(written.changes.map(item => item.id)).size, written.changes.length);
     const statuses = new Set<number>(Object.values(EXIT_CODES));
-    for (const item of report.changes) {
+    for (const item of written.changes) {
       assert.match(item.id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
-      for (const command of item.commands) assert.ok(current.has(command), command);
+      for (const command of item.commands) assert.ok(command in current.commands, command);
       for (const exit of item.exits) {
         assert.ok(item.commands.includes(exit.command), item.id);
         for (const status of [...exit.previous, exit.current]) assert.ok(statuses.has(status), `${item.id}: ${status}`);
@@ -214,17 +293,19 @@ describe('doctor --upgrade-from', () => {
   });
 
   test('says so when nothing has changed since the installed release', async () => {
-    const json = await doctor(['--upgrade-from', '3.0.0', '--json']), text = await doctor(['--upgrade-from', '3.0.0']);
+    // The release that was recorded last is this one, or a patch without additions followed it.
+    const latest = CLI_UPGRADE_SOURCE_RELEASES.at(-1)!;
+    const json = await doctor(['--upgrade-from', latest, '--json']), text = await doctor(['--upgrade-from', latest]);
     assert.deepEqual([json.code, json.stderr, text.code, text.stderr], [EXIT_CODES.SUCCESS, '', EXIT_CODES.SUCCESS, '']);
     const value = json.json() as CliUpgradeReport;
-    assert.deepEqual([value.previousRelease, value.changes, value.removedCommands, value.removedOptions], ['3.0.0', [], [], []]);
+    assert.deepEqual([value.previousRelease, value.changes, value.removedCommands, value.removedOptions], [latest, [], [], []]);
     assert.ok(!text.stdout.includes('2.14.0'));
     const lines = (stdout: string) => stdout.split('\n').filter(Boolean).length;
     assert.ok(lines(text.stdout) > 0 && lines(text.stdout) < lines((await doctor(['--upgrade-from', '2.14.0'])).stdout));
   });
 
   test('refuses a release that was not compared and options that would run or hide something', async () => {
-    const releases = ['2.13.0', '3.0.1', '3.1.0', 'v2.14.0', 'latest', ''].map(release => ['--upgrade-from', release]);
+    const releases = ['2.13.0', '3.0.1', '9999.0.0', 'v2.14.0', 'latest', ''].map(release => ['--upgrade-from', release]);
     const mixed = [['--network'], ['--summary-json'], ['--quiet'], ['--upgrade-from', '2.14.0'], ['extra']].map(extra => ['--upgrade-from', '2.14.0', ...extra]);
     for (const args of [...releases, ['--upgrade-from'], ...mixed]) {
       assert.throws(() => parseCliArguments(['doctor', ...args]), CliUsageError, args.join(' '));
@@ -286,7 +367,7 @@ describe('doctor --upgrade-from', () => {
 
 const lookup = JSON.parse(fixture('cli-lookup-v3.json')) as Json;
 const at = (value: Json, generatedAt: string, domain = value.registrableDomain): Json => ({ ...structuredClone(value), generatedAt, registrableDomain: domain, availability: { ...structuredClone(value.availability), domain } });
-const examples = new Map(report.changes.map(item => [item.id, item.example.commands]));
+const examples = new Map(written.changes.map(item => [item.id, item.example.commands]));
 const line = (id: string, index = 0) => examples.get(id)![index]!;
 const tried = new Set<string>();
 const example = (id: string, run: () => Promise<void>) => { tried.add(id); test(`${id} behaves as its example says`, run); };
@@ -515,5 +596,5 @@ describe('CLI upgrade report examples', () => {
     assert.deepEqual(files.names(), []);
   });
 
-  test('covers every entry', () => assert.deepEqual([...tried].sort(), report.changes.map(item => item.id).sort()));
+  test('covers every entry', () => assert.deepEqual([...tried].sort(), written.changes.map(item => item.id).sort()));
 });

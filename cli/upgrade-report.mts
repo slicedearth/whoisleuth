@@ -3,7 +3,8 @@
 // This module is fixed text. It runs no command, opens no file, reads no Git history and makes no request. The runner
 // handles the common --config, --profile and --output options. Each entry belongs to the release that made the change and
 // says what that release does, so versions are written out here and do not follow later code. A report lists the entries of
-// every release after the earlier one. test/cli-upgrade-report.test.mts compares the reports with the recorded contracts and
+// every release after the earlier one, up to the installed one. An entry that was written for a release still to come
+// appears once that release is installed. test/cli-upgrade-report.test.mts compares the reports with the recorded contracts and
 // with the installed command registry and schema inventory, and runs every example. A missing or wrong entry fails there.
 
 import { CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_REPORT_VERSION, type CliUpgradeSourceRelease } from '../packages/contracts/cli-doctor.mts';
@@ -247,8 +248,10 @@ const CHANGES_IN_3_0: readonly CliUpgradeChange[] = [
 ];
 
 /** The changes of each release, oldest first. A later release that adds something gets a list of its own here. */
-const CHANGES: readonly CliUpgradeChange[] = [...CHANGES_IN_3_0];
-const isLater = (left: string, right: string) => left.localeCompare(right, 'en', { numeric: true }) > 0;
+export const CLI_UPGRADE_CHANGES: readonly CliUpgradeChange[] = [...CHANGES_IN_3_0];
+/** The release that a build belongs to. A preview or a build label of 3.1.0 already has the changes of 3.1.0. */
+const releaseOf = (version: string) => version.split(/[-+]/u)[0]!;
+const isLater = (left: string, right: string) => releaseOf(left).localeCompare(releaseOf(right), 'en', { numeric: true }) > 0;
 
 const limitations = (previousRelease: string, changed: boolean): readonly string[] => [
   `Every ${previousRelease} command and option still exists, with the same defined choices and number ranges or wider ones, and the list of exit statuses is the same.${changed ? ' A command can still refuse an input or a combination that it accepted before, as the entries above say.' : ''}`,
@@ -257,8 +260,9 @@ const limitations = (previousRelease: string, changed: boolean): readonly string
   'An entry that names a command or a file version applies to that command and version only. The report does not look for or read your scripts or saved results, and it runs none of the examples.',
 ];
 
-function buildCliUpgradeReport(previousRelease: CliUpgradeSourceRelease, installedRelease: string, all = CHANGES): CliUpgradeReport {
-  const changes = all.filter(item => isLater(item.release, previousRelease));
+/** Everything that changed after `previousRelease`, up to and including the installed release. */
+function buildCliUpgradeReport(previousRelease: CliUpgradeSourceRelease, installedRelease: string, all = CLI_UPGRADE_CHANGES): CliUpgradeReport {
+  const changes = all.filter(item => isLater(item.release, previousRelease) && !isLater(item.release, installedRelease));
   return {
     schema: CLI_UPGRADE_REPORT_SCHEMA, version: CLI_UPGRADE_REPORT_VERSION, previousRelease, installedRelease,
     removedCommands: [], removedOptions: [], changes, limitations: limitations(previousRelease, changes.length > 0),

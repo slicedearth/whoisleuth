@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
@@ -13,6 +13,7 @@ import {
   RELEASE_VERSION_CHECK_SCHEMA,
   RELEASE_VERSION_CHECK_VERSION,
   assertReleaseVersionDerivedCasePack,
+  assertTaggedCliRecords,
   buildReleaseVersionReport,
   formatReleaseVersionReport,
   inspectReleaseVersionIdentity,
@@ -51,6 +52,37 @@ function git(repositoryRoot: string, ...args: string[]): void {
   execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgSign=false', ...args], {
     cwd: repositoryRoot, stdio: 'ignore', timeout: 10_000,
   });
+}
+
+/** Write a file of a disposable repository, with its folders. */
+async function put(repositoryRoot: string, file: string, contents: string): Promise<void> {
+  await mkdir(path.dirname(path.join(repositoryRoot, file)), { recursive: true });
+  await writeFile(path.join(repositoryRoot, file), contents);
+}
+/** The CLI record that a release from 3.0.0 on has to hold. */
+const recordFile = (release: string) => `test/fixtures/cli-release-${release}/contract.json`;
+const putRecord = (repositoryRoot: string, release: string, contents = `{"release":"${release}"}\n`) => put(repositoryRoot, recordFile(release), contents);
+function commit(repositoryRoot: string, message: string, ...tags: string[]): void {
+  git(repositoryRoot, 'add', '--all');
+  git(repositoryRoot, 'commit', '--quiet', '--allow-empty', '-m', message);
+  for (const tag of tags) git(repositoryRoot, 'tag', tag);
+}
+async function putManifests(repositoryRoot: string, version: string): Promise<void> {
+  const { packageManifest, lockfile } = manifests(version);
+  await put(repositoryRoot, 'package.json', JSON.stringify(packageManifest));
+  await put(repositoryRoot, 'package-lock.json', JSON.stringify(lockfile));
+}
+/** A repository with everything that the release check reads, committed and tagged. It has no installed packages. */
+async function releaseRepository(name: string, version: string, ...tags: string[]): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), `whoisleuth-${name}-`));
+  await putManifests(directory, version);
+  await put(directory, CASE_SUPPORTED_CONTRACT_BASELINE_PATH, JSON.stringify(buildCaseSupportedContractBaseline()));
+  await put(directory, 'cli/runtime.mts', 'export const value = 1;\n');
+  git(directory, 'init', '--quiet');
+  git(directory, 'config', 'user.name', 'Release fixture');
+  git(directory, 'config', 'user.email', 'release@example.test');
+  commit(directory, 'Retain release fixture', ...tags);
+  return directory;
 }
 
 describe('release semantic-version validation', () => {
@@ -251,6 +283,7 @@ describe('release manifest lockstep', () => {
       const filename = path.join(directory, CASE_SUPPORTED_CONTRACT_BASELINE_PATH);
       const baseline = buildCaseSupportedContractBaseline();
       await writeFile(filename, JSON.stringify(baseline));
+      await putRecord(directory, '4.0.0');
       git(directory, 'init', '--quiet');
       git(directory, 'config', 'user.name', 'Release fixture');
       git(directory, 'config', 'user.email', 'release@example.test');
@@ -329,6 +362,7 @@ describe('release source identity', () => {
       await writeFile(path.join(directory, 'package-lock.json'), JSON.stringify(lockfile));
       await writeFile(path.join(directory, CASE_SUPPORTED_CONTRACT_BASELINE_PATH), JSON.stringify(buildCaseSupportedContractBaseline()));
       await writeFile(path.join(directory, 'cli/runtime.mts'), 'export const value = 1;\n');
+      await putRecord(directory, '4.0.0');
       git(directory, 'init', '--quiet');
       git(directory, 'config', 'user.name', 'Release fixture');
       git(directory, 'config', 'user.email', 'release@example.test');
@@ -348,7 +382,7 @@ describe('release source identity', () => {
         const stderr = capture();
         assert.equal(await main(['--contribution'], { repositoryRoot: directory, stdout: stdout.stream, stderr: stderr.stream }), 0);
         assert.match(stdout.value(), /Public compatibility boundary: v4\.1\.0/u);
-        assert.match(stdout.value(), /Release identity: not assessed/u);
+        assert.match(stdout.value(), /Release identity and unrecorded CLI additions: not assessed/u);
         assert.doesNotMatch(stdout.value(), /untagged version|existing tag matches/u);
         assert.equal(stderr.value(), '');
         assert.equal(await main([], { repositoryRoot: directory, stdout: capture().stream, stderr: stderr.stream }), 2);
@@ -533,5 +567,181 @@ describe('release source identity', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe('CLI records and release tags', () => {
+  /** Both checks have to agree, because a contribution can lose history as well. */
+  const refuses = async (directory: string, version: string, reason: RegExp) => {
+    await putManifests(directory, version);
+    for (const args of [[], ['--contribution']]) {
+      const stderr = capture();
+      assert.equal(await main(args, { repositoryRoot: directory, stdout: capture().stream, stderr: stderr.stream, inspectIdentity: () => assert.fail('the records come first') }), 2);
+      assert.match(stderr.value(), reason);
+    }
+  };
+
+  test('have nothing to compare before a release from 3.0.0 on is tagged', async () => {
+    const directory = await releaseRepository('records-bootstrap', '3.0.0', 'v2.14.0');
+    try {
+      // The records of 2.14.0 and 3.0.0 were both written after the last public tag.
+      await putRecord(directory, '2.14.0');
+      await putRecord(directory, '3.0.0');
+      commit(directory, 'Record the CLI contract');
+      git(directory, 'tag', 'v3.0.0-rc.1');
+      assert.equal(assertTaggedCliRecords(directory, ['v2.14.0', 'v3.0.0-rc.1', 'not-a-release']), 0);
+      for (const mode of ['release', 'contribution'] as const) assert.equal(inspectPublicCompatibilityVersion(directory, '3.0.0', mode), '2.14.0');
+      // A record that no release holds yet is not history.
+      await putRecord(directory, '3.0.0', '{"release":"3.0.0","revised":true}\n');
+      assert.equal(inspectPublicCompatibilityVersion(directory, '3.0.0'), '2.14.0');
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  test('stay as each reachable tag holds them, whatever the checkout says about them', async () => {
+    const directory = await releaseRepository('records-kept', '3.0.0', 'v2.14.0'), exchange = 'test/fixtures/cli-release-3.0.0/watchlists-v9.json';
+    try {
+      await putRecord(directory, '2.14.0');
+      await putRecord(directory, '3.0.0');
+      await put(directory, exchange, '{"version":9}\n');
+      commit(directory, 'Release 3.0.0', 'v3.0.0');
+      assert.equal(assertTaggedCliRecords(directory, ['v2.14.0', 'v3.0.0']), 1);
+      // The next release adds a record and a fixture beside the earlier ones. Other fixtures are free to change.
+      await putRecord(directory, '3.1.0');
+      const late = 'test/fixtures/cli-release-3.0.0/further.json';
+      await put(directory, late, '{}\n');
+      assert.throws(() => assertTaggedCliRecords(directory, ['v3.0.0']), /further\.json is not in release tag/u);
+      await rm(path.join(directory, late));
+      await put(directory, 'test/fixtures/cli-release-3.1.0/further.json', '{}\n');
+      await put(directory, 'test/fixtures/lookup.json', '{}\n');
+      assert.equal(inspectPublicCompatibilityVersion(directory, '3.1.0'), '3.0.0');
+      commit(directory, 'Release 3.1.0', 'v3.1.0');
+      commit(directory, 'Release 3.1.1', 'v3.1.1');
+      await put(directory, 'test/fixtures/lookup.json', '{"changed":true}\n');
+      assert.equal(assertTaggedCliRecords(directory, ['v3.1.1', 'v3.0.0', 'v2.14.0', 'v3.1.0']), 3);
+      assert.equal(inspectPublicCompatibilityVersion(directory, '3.1.2', 'contribution'), '3.1.1');
+
+      for (const file of [recordFile('2.14.0'), recordFile('3.0.0'), recordFile('3.1.0'), exchange]) {
+        const original = await readFile(path.join(directory, file), 'utf8'), named = file.replaceAll('.', '\\.');
+        await writeFile(path.join(directory, file), original.replace('}', ' }'));
+        await refuses(directory, '3.1.2', new RegExp(`^${named} was changed since release v3\\.`, 'u'));
+        await rm(path.join(directory, file));
+        await refuses(directory, '3.1.2', new RegExp(`^${named} is missing since release v3\\.`, 'u'));
+        // The same bytes behind a link are not the record.
+        await put(directory, 'elsewhere.json', original);
+        await symlink(path.join(directory, 'elsewhere.json'), path.join(directory, file));
+        await refuses(directory, '3.1.2', new RegExp(`^${named} was changed`, 'u'));
+        await rm(path.join(directory, file));
+        await writeFile(path.join(directory, file), original);
+      }
+      // Committing the loss does not hide it.
+      await rm(path.join(directory, 'test/fixtures'), { recursive: true });
+      commit(directory, 'Lose the fixtures');
+      await refuses(directory, '3.1.2', /is missing since release v3\.0\.0/u);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  test('cannot be added for a release that is already tagged, and a tag cannot lack its first record', async () => {
+    const directory = await releaseRepository('records-late', '3.0.0', 'v2.14.0');
+    try {
+      await putRecord(directory, '3.0.0');
+      commit(directory, 'Release 3.0.0', 'v3.0.0');
+      commit(directory, 'Release 3.0.2', 'v3.0.2');
+      for (const late of ['3.0.1', '3.0.2']) {
+        await putRecord(directory, late);
+        await refuses(directory, '3.0.3', new RegExp(`record of ${late.replaceAll('.', '\\.')} is not in release tag v3\\.0\\.2`, 'u'));
+        await rm(path.join(directory, `test/fixtures/cli-release-${late}`), { recursive: true });
+      }
+      await putRecord(directory, '3.0.3');
+      assert.equal(inspectPublicCompatibilityVersion(directory, '3.0.3'), '3.0.2');
+      git(directory, 'tag', 'v4.0.0');
+      await refuses(directory, '4.0.1', /tag v4\.0\.0 holds no CLI contract record of 4\.0\.0/u);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  test('are compared only with tags that the checkout is built on, and need the complete history', async () => {
+    const directory = await releaseRepository('records-reachable', '3.0.0', 'v2.14.0');
+    try {
+      await putRecord(directory, '3.0.0');
+      commit(directory, 'Release 3.0.0', 'v3.0.0');
+      git(directory, 'switch', '--quiet', '--create', 'other');
+      await putRecord(directory, '3.0.0', '{"release":"3.0.0","other":true}\n');
+      commit(directory, 'Release from another line', 'v3.0.9');
+      await refuses(directory, '3.1.0', /cli-release-3\.0\.0\/contract\.json was changed since release v3\.0\.0/u);
+      git(directory, 'switch', '--quiet', '--detach', 'v3.0.0');
+      assert.equal(inspectPublicCompatibilityVersion(directory, '3.1.0'), '3.0.0');
+      const shallow = path.join(directory, 'shallow');
+      git(directory, 'clone', '--quiet', '--depth=1', pathToFileURL(directory).href, shallow);
+      for (const mode of ['release', 'contribution'] as const) assert.throws(() => inspectPublicCompatibilityVersion(shallow, '3.1.0', mode), /non-shallow Git checkout/u);
+      assert.throws(() => inspectReleaseVersionIdentity(shallow, 'v3.1.0', () => assert.fail('the history comes first')), /non-shallow Git checkout/u);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+});
+
+describe('unrecorded CLI additions', () => {
+  // Stands in for the contract check, which reads the real CLI. It fails unless it is asked about a release.
+  const contractCheck = (exit: number, reason: string) =>
+    `if (process.argv.slice(2).join(' ') !== '--release') process.exit(70);\nprocess.stderr.write(${JSON.stringify(reason)});\nprocess.exitCode = ${exit};\n`;
+
+  test('stop a release and the assembly of its package, but not a contribution', async () => {
+    const directory = await releaseRepository('unrecorded-addition', '3.0.0', 'v2.14.0'), tool = 'tools/cli-public-contract.mts';
+    const release = async () => {
+      const stdout = capture(), stderr = capture();
+      return { code: await main([], { repositoryRoot: directory, stdout: stdout.stream, stderr: stderr.stream }), stdout: stdout.value(), stderr: stderr.value() };
+    };
+    const assemble = () => checkCliPackage(directory, { publicationEnabled: true, expectedTag: 'v3.0.0', artifactDirectory: path.join(directory, 'candidate') });
+    try {
+      await putRecord(directory, '3.0.0');
+      await put(directory, tool, contractCheck(2, 'This build adds an example option.\n'));
+      commit(directory, 'Add an option');
+      assert.deepEqual(await release(), { code: 2, stdout: '', stderr: 'This build adds an example option.\n' });
+      await assert.rejects(assemble(), /^Error: This build adds an example option\.$/u);
+      await assert.rejects(readFile(path.join(directory, 'candidate/cli-package-report.json')), { code: 'ENOENT' });
+      const stdout = capture();
+      assert.equal(await main(['--contribution'], { repositoryRoot: directory, stdout: stdout.stream, stderr: capture().stream }), 0);
+      assert.match(stdout.value(), /unrecorded CLI additions: not assessed/u);
+
+      // The same version cannot be released again with the addition either, although its tools are no release input.
+      git(directory, 'tag', 'v3.0.0');
+      assert.equal((await release()).code, 2);
+      await assert.rejects(assemble(), /adds an example option/u);
+
+      await put(directory, tool, contractCheck(0, ''));
+      const accepted = await release();
+      assert.deepEqual([accepted.code, accepted.stderr], [0, '']);
+
+      // A check that could not run, for example because nothing is installed yet, is not a pass.
+      for (const broken of [contractCheck(1, 'private detail'), 'import "example-package-that-is-not-installed";\n']) {
+        await put(directory, tool, broken);
+        const { code, stderr } = await release();
+        assert.equal(code, 2);
+        assert.match(stderr, /could not be checked\. Install the locked dependencies/u);
+        assert.doesNotMatch(stderr, /private detail|example-package/u);
+      }
+      await rm(path.join(directory, tool));
+      assert.match((await release()).stderr, /could not be checked/u);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  test('are looked for only where a record exists, after the cheaper checks', async () => {
+    const directory = await releaseRepository('unrecorded-order', '3.0.0', 'v2.14.0'), asked: string[] = [];
+    const inspect = (tag: string) => inspectReleaseVersionIdentity(directory, tag, root => { asked.push(`${tag} ${root}`); });
+    try {
+      // Releases before 3.0.0 have no record.
+      inspect('v2.14.0');
+      inspect('v2.15.0');
+      assert.deepEqual(asked, []);
+      await putRecord(directory, '3.0.0');
+      commit(directory, 'Release 3.0.0', 'v3.0.0');
+      assert.equal(inspect('v3.0.0').state, 'tagged_current_sources');
+      assert.equal(inspect('v3.1.0').state, 'unreleased');
+      assert.equal(inspect('v3.1.0-rc.1').state, 'unreleased');
+      assert.deepEqual(asked, ['v3.0.0', 'v3.1.0', 'v3.1.0-rc.1'].map(tag => `${tag} ${directory}`));
+      asked.length = 0;
+      await putRecord(directory, '3.0.0', '{}\n');
+      assert.throws(() => inspect('v3.1.0'), /was changed since release v3\.0\.0/u);
+      await put(directory, 'cli/runtime.mts', 'export const value = 2;\n');
+      assert.throws(() => inspect('v3.0.0'), /already identifies different release inputs/u);
+      assert.deepEqual(asked, []);
+    } finally { await rm(directory, { recursive: true, force: true }); }
   });
 });
