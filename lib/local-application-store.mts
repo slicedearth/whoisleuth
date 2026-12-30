@@ -14,7 +14,7 @@ import {
   readLocalApplicationManifest,
 } from '../packages/workspace/local-application-protocol.mts';
 import { localDataManifestMatches, rebuildLocalDataDocument, type LocalDataCapture, type LocalDataDocumentReader, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
-import { blocks214WhenAdded, closesTo214, convertsOnOpening, isNewerSection, openingNeedsReview } from '../packages/workspace/workspace-upgrade.mts';
+import { convertsOnOpening, isNewerSection, narrowsWhenAdded, openingNeedsReview, releaseLeftBehind, wayBack } from '../packages/workspace/workspace-upgrade.mts';
 import { FILESYSTEM_COLLECTION_MANIFEST } from '../packages/contracts/browser-local-collection-manifest.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { LocalWorkspaceError } from './local-application-errors.mts';
@@ -183,8 +183,9 @@ export async function checkLocalApplicationContents(selected: string): Promise<r
 /** What opening these checked collections in the application would do. The application follows the same rule, and asks first. */
 export function localApplicationOpening(saved: readonly LocalWorkspaceContent[]) {
   const added = FILESYSTEM_COLLECTION_MANIFEST.filter(({ id }) => !saved.some(item => item.id === id))
-    .map(({ id, label, schemaVersion: currentVersion }) => ({ id, label, currentVersion })).filter(blocks214WhenAdded);
-  return { reviewed: openingNeedsReview(saved, added), converts: saved.some(convertsOnOpening), added, closesTo214: closesTo214(saved, added) };
+    .map(({ id, label, schemaVersion: currentVersion }) => ({ id, label, currentVersion })).filter(narrowsWhenAdded);
+  const earlier = releaseLeftBehind([...saved, ...added]);
+  return { reviewed: openingNeedsReview(saved, added), converts: saved.some(convertsOnOpening), added, earlier: earlier?.id ?? null, wayBack: wayBack(earlier, saved, added) };
 }
 
 /** One explicit folder; database paths and SQL never come from HTTP input. */

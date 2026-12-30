@@ -69,7 +69,7 @@
     changedOnly: boolean;
     setChangedOnly: (value: boolean) => void;
     message: string;
-    downloadWatchlists: () => void;
+    downloadWatchlists: (withoutHistory?: boolean) => void | Promise<void>;
     importFile: (event: Event) => void | Promise<void>;
     clearAll: () => void | Promise<void>;
     rescan: (name: string) => void | Promise<void>;
@@ -209,7 +209,7 @@
       <p>This older snapshot contains more than 2,000 distinct domains across its observations and membership records. Scanning and editing are paused; no domains or Brand contexts have been discarded.</p>
       <p>Review the retained history and contexts below, then export JSON before creating a separate watchlist with your selected domains. The original stays preserved until you explicitly delete it.</p>
       <p>{entry.domainMetadata.length} membership records · {entry.results.length} current {entry.results.length === 1 ? 'observation' : 'observations'} · 0 active scan targets.</p>
-      <button class="btn" onclick={downloadWatchlists}>Export preserved watchlists</button>
+      <button class="btn" onclick={() => downloadWatchlists()}>Export preserved watchlists</button>
     </section>
   {/if}
   <div class="awaiting card">

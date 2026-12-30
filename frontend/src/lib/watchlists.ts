@@ -24,6 +24,7 @@ import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observ
 import { applyWatchlistEdit, type WatchlistEdit } from './local-data-edits.ts';
 import { applyCandidateWatchHandoff, planCandidateWatchHandoff, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
 import { applyConfirmedWatchlistUpdate, reviewWatchlistUpdate, type ReviewedWatchlistUpdate, type WatchlistStorageReview } from '../../../packages/workspace/watchlist-storage-review.mts';
+import { buildWatchlistsWithoutHistory, isWatchlistCapabilityFile, mergeWatchlistCapabilityFile, serializeWatchlistCapabilityFile } from '../../../packages/workspace/watchlist-capability-file.mts';
 import type { OutstandingReviewRequest } from '../../../packages/workspace/watchlist-outstanding.mts';
 import type {
   WatchlistCollection,
@@ -39,6 +40,7 @@ import { editBrowserLocalData, measureBrowserLocalData, readBrowserLocalData, re
 import { LEGACY_WATCHLIST_KEY } from './browser-local-data-contract.ts';
 export { MAX_WATCHLIST_PORTABLE_BYTES } from '../../../packages/contracts/workspace-portability.mts';
 export { parseWatchlistExport } from './analysis/watchlist-store.ts';
+export { unknownWatchlistParts } from '../../../packages/workspace/watchlist-capability-file.mts';
 
 export const WATCHLIST_KEY = LEGACY_WATCHLIST_KEY;
 
@@ -182,9 +184,21 @@ export async function deleteWatchlist(name: string, expected: WatchlistEntry): P
   });
 }
 
-export async function importWatchlists(value:unknown){return updateBrowserLocalData('watchlists',(current)=>{const result=mergeWatchlistStores(current,value);const watchlists=boundedWatchlists(result.watchlists as Watchlists);return{document:watchlists,result:{added:result.added,updated:result.updated,skipped:result.skipped,shortened:result.shortened}};});}
+/** `leaveOut` names the optional parts of a file with capabilities that a person agreed to leave out. */
+export async function importWatchlists(value: unknown, leaveOut: readonly string[] = []) {
+  return updateBrowserLocalData('watchlists', current => {
+    const { added, updated, skipped, shortened, omitted, ...result } = isWatchlistCapabilityFile(value)
+      ? mergeWatchlistCapabilityFile(current, value, leaveOut) : { ...mergeWatchlistStores(current, value), omitted: null };
+    return { document: boundedWatchlists(result.watchlists as Watchlists), result: { added, updated, skipped, shortened, omitted } };
+  });
+}
 
-export async function exportWatchlists(){const blob=new Blob([serializeWatchlistExport(await loadWatchlists())],{type:'application/json'});downloadLocalFile(blob, `whoisleuth-watchlists-${new Date().toISOString().slice(0,10)}.json`);}
+/** The default export, or one without check history, which states in the file what it leaves out. */
+export async function exportWatchlists(withoutHistory = false) {
+  const watchlists = await loadWatchlists();
+  const text = withoutHistory ? serializeWatchlistCapabilityFile(buildWatchlistsWithoutHistory(watchlists)) : serializeWatchlistExport(watchlists);
+  downloadLocalFile(new Blob([text], { type: 'application/json' }), `whoisleuth-watchlists-${withoutHistory ? 'without-history-' : ''}${new Date().toISOString().slice(0, 10)}.json`);
+}
 
 // Every entry here came from storage, whose reader and writer already normalised all of it.
 export const watchlistActiveDomains = ({ membershipRecovery, domainMetadata }: WatchlistEntry): string[] => membershipRecovery ? [] : domainMetadata.map(({ domain }) => domain);

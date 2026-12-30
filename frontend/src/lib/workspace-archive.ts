@@ -34,7 +34,7 @@ import { conflictingBrandProfileIds } from '../../../packages/workspace/brand-pr
 import { caseStoreSavePreviewIsCurrent, prepareCaseImport, type CaseImportPreview } from '../../../packages/cases/case-storage-model.mts';
 import type { CaseRecord } from '../../../packages/cases/case-record-contracts.mts';
 import { WATCHLIST_SCHEMA } from '../../../packages/contracts/workspace-portability.mts';
-import { backupOpensIn214, VERSION_2_14_FORMATS } from '../../../packages/workspace/workspace-upgrade.mts';
+import { backupOpensIn, releaseLeftBehind } from '../../../packages/workspace/workspace-upgrade.mts';
 
 export { MAX_WORKSPACE_ARCHIVE_BYTES } from './analysis/workspace-archive.ts';
 export {
@@ -162,12 +162,15 @@ export async function createEncryptedWorkspaceArchiveDownload(
 }
 
 /**
- * A backup of a workspace that has not been converted, which version 2.14 can import. Watchlists stay exactly as they are
- * saved. A passphrase of null asks for a plain file, which an encrypted workspace never gives.
+ * A backup of a workspace that has not been converted, for the release that the conversion leaves behind. Watchlists stay
+ * exactly as they are saved. A passphrase of null asks for a plain file, which an encrypted workspace never gives.
  */
 export async function createUpgradeBackupDownload(review: BrowserLocalDataUpgradeReview, passphrase: string | null, generatedAt = new Date().toISOString(), readSource = readBrowserLocalDataUpgradeSource) {
   if (review.encrypted && passphrase === null) throw new Error('An encrypted workspace is backed up only into an encrypted file. Set a backup passphrase.');
-  if (!backupOpensIn214(review.collections)) throw new Error('Version 2.14 could not open a backup of this workspace. Leave it unchanged, and back it up with the version that saved it.');
+  const release = releaseLeftBehind([...review.collections, ...review.added]);
+  if (!release || !backupOpensIn(release, review.collections)) {
+    throw new Error(`${release ? `Version ${release.id}` : 'An earlier version'} could not open a backup of this workspace. Leave it unchanged, and back it up with the version that saved it.`);
+  }
   const { documents, older } = await readSource(review);
   const saved = older.get('watchlists'), document = saved?.document;
   const lists = document && typeof document === 'object' && 'watchlists' in document ? document.watchlists : {};
@@ -175,7 +178,7 @@ export async function createUpgradeBackupDownload(review: BrowserLocalDataUpgrad
     ...Object.fromEntries(SECTION_COLLECTIONS.map(([section, collection]) => [section, documents.get(collection)])),
     watchlists: {}, settings: reviewSettings(),
   }, {
-    watchlists: { schema: WATCHLIST_SCHEMA, version: saved?.version ?? VERSION_2_14_FORMATS.watchlists[1], exportedAt: generatedAt, watchlists: lists },
+    watchlists: { schema: WATCHLIST_SCHEMA, version: saved?.version ?? release.sections.watchlists[1], exportedAt: generatedAt, watchlists: lists },
   }, { generatedAt });
   // Read the file back before it is offered. A section that lost a record, or that cannot be read, is never handed out as a backup.
   const sections = new Map((await readWorkspaceArchive(archive)).sections.map(section => [section.id, section]));
@@ -185,7 +188,7 @@ export async function createUpgradeBackupDownload(review: BrowserLocalDataUpgrad
       throw new Error(`The backup could not keep every saved record of ${kept?.label ?? section}, so no file was prepared. Leave this workspace unchanged, and back it up with the version that saved it.`);
     }
   }
-  return passphrase === null ? plainDownload(archive, 'whoisleuth-workspace-for-2.14') : encryptedDownload(archive, passphrase, 'whoisleuth-workspace-encrypted-for-2.14');
+  return passphrase === null ? plainDownload(archive, `whoisleuth-workspace-for-${release.id}`) : encryptedDownload(archive, passphrase, `whoisleuth-workspace-encrypted-for-${release.id}`);
 }
 
 export async function decryptLocalWorkspaceArchive(raw: unknown, passphrase: string) {

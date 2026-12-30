@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { beforeEach, describe, test, type TestContext } from 'node:test';
 
 import { BrowserLocalDataError, BrowserLocalDataProvider, BrowserLocalDataUpgradeError, plaintextJsonCodec, type AnyLocalDataCollectionDefinition,
@@ -7,9 +8,14 @@ import { ANALYST_REVIEW_STATE_COLLECTION, BROWSER_LOCAL_COLLECTIONS, CASES_COLLE
 import { approveBrowserLocalDataUpgrade, createBrowserLocalDataService, initializeBrowserLocalData, readBrowserLocalData } from '../frontend/src/lib/browser-local-data-service.ts';
 import { createBrowserWorkspaceEncryption, unlockBrowserWorkspaceEncryption } from '../frontend/src/lib/browser-workspace-encryption.ts';
 import { createUpgradeBackupDownload, decryptLocalWorkspaceArchive } from '../frontend/src/lib/workspace-archive.ts';
+import { BROWSER_LOCAL_COLLECTION_MANIFEST } from '../packages/contracts/browser-local-collection-manifest.mts';
+import { SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS } from '../packages/contracts/case-portability.mts';
+import { WATCHLIST_EXCHANGE_VERSION, WATCHLIST_EXPORT_SUPPORTED_VERSIONS } from '../packages/contracts/workspace-portability.mts';
 import { analystReviewMaterialFingerprint, analystReviewSubjectKey } from '../packages/monitoring/analyst-review-state.mts';
 import { readWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
-import { backupOpensIn214, closesTo214, openingNeedsReview, opensIn214, VERSION_2_14_FORMATS, type SavedCollectionFormat } from '../packages/workspace/workspace-upgrade.mts';
+import { WORKSPACE_RELEASES, workspaceRelease, type WorkspaceRelease } from '../packages/workspace/workspace-releases.mts';
+import { backupOpensIn, narrowsWhenAdded, openingNeedsReview, releaseLeftBehind, wayBack, workspaceAccess, type SavedCollectionFormat, type WayBack,
+  type WorkspaceAccess } from '../packages/workspace/workspace-upgrade.mts';
 import type { LocalDataCapture, LocalDataStorageCommit } from '../packages/workspace/local-data-storage.mts';
 import { MemoryStorage } from './local-data-fixture.mts';
 import { LOCAL_DATA_BINARY_STORE, LOCAL_DATA_MANIFEST_STORE, LOCAL_DATA_RECORD_STORE, MemoryIndexedDb } from './memory-indexeddb.mts';
@@ -69,24 +75,90 @@ describe('the rule for a review', () => {
     for (const [expected, collections, absent] of [
       [true, [cases, older], []], [true, [cases], [lists]], [true, [saved('cases', 1, 12, 24)], []], [true, [saved('cases', 1, null, 24)], []],
       [false, [], [lists]], [false, [saved('cases', 0, 24), older], []], [false, [saved('cases', 0, 24)], [lists]],
+      [true, [cases, saved('watchlists', 3, 9)], [{ id: 'unlisted', currentVersion: 1 }]],
       [false, [cases, saved('watchlists', 3, 9)], []], [false, [cases, saved('watchlists', 3, 9)], [{ id: 'campaigns', currentVersion: 1 }]],
     ] satisfies [boolean, SavedCollectionFormat[], { id: string; currentVersion: number }[]][]) {
       assert.equal(openingNeedsReview(collections, absent), expected, JSON.stringify([collections, absent]));
     }
   });
+});
 
-  test('takes a format as readable by 2.14 only between its oldest and newest, and never guesses', () => {
-    for (const [id, [oldest, newest]] of Object.entries(VERSION_2_14_FORMATS)) {
-      assert.deepEqual([oldest - 1, oldest, newest, newest + 1].map(version => opensIn214([{ id, version }])), [false, true, true, false], id);
+describe('what a published release does with a workspace', () => {
+  const saved = (id: string, records: number, savedVersion: number | null, currentVersion = savedVersion ?? 1): SavedCollectionFormat => ({ id, records, savedVersion, currentVersion });
+  const lists = { id: 'watchlists', currentVersion: 9 }, earlier = workspaceRelease('2.14'), current = workspaceRelease('3.0');
+  const access = (release: WorkspaceRelease | null, formats: Readonly<Record<string, number | null>>) =>
+    workspaceAccess(release, Object.entries(formats).map(([id, version]) => ({ id, version })));
+
+  test('2.14 is recorded with the formats that it was published with', () => {
+    // Written out here, so a later format can change neither copy unnoticed.
+    assert.deepEqual(earlier, {
+      id: '2.14', closesAlone: [], archive: [5, 10],
+      collections: { evidence_cases: [1, 1], review_session: [1, 2], case_drafts: [1, 1], case_views: [1, 1], cases: [12, 24], campaigns: [1, 1], brand_profiles: [6, 12],
+        watchlists: [2, 7], shortlist: [3, 3], ct_history: [3, 3], detection_rules: [1, 2], relationship_observations: [1, 2], bulk_sessions: [4, 8],
+        website_snapshots: [4, 6], investigation_templates: [2, 3], bulk_review: [1, 2], analyst_review_state: [1, 2] },
+      sections: { cases: [12, 24], campaigns: [1, 1], brandProfiles: [6, 12], watchlists: [2, 7], shortlist: [3, 3], detectionRules: [1, 2], relationshipObservations: [1, 2],
+        bulkSessions: [4, 8], websiteSnapshots: [4, 6], investigationTemplates: [2, 3], bulkReview: [1, 2], analystReviewState: [1, 1], caseViews: [1, 1] },
+    });
+  });
+
+  test('the entry of this version names exactly what it reads', async () => {
+    const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const own = workspaceRelease(version.split('.').slice(0, 2).join('.')) ?? WORKSPACE_RELEASES.at(-1)!;
+    assert.deepEqual(own.collections, Object.fromEntries(BROWSER_LOCAL_COLLECTION_MANIFEST.map(({ id, minimumReadableVersion, schemaVersion }) => [id, [minimumReadableVersion, schemaVersion]])),
+      'A release that reads another format needs its own entry. A published entry stays as it is.');
+    assert.deepEqual(new Set(own.closesAlone), new Set(BROWSER_LOCAL_COLLECTION_MANIFEST.filter(({ newerFormatCloses }) => newerFormatCloses === 'section').map(({ id }) => id)));
+    assert.deepEqual(own.archive, [SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS[0], SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS.at(-1)]);
+    assert.deepEqual(own.sections.watchlists, [WATCHLIST_EXPORT_SUPPORTED_VERSIONS[0], WATCHLIST_EXPORT_SUPPORTED_VERSIONS.at(-1)]);
+    const formats = BROWSER_LOCAL_COLLECTION_MANIFEST.map(({ id, schemaVersion }) => saved(id, 1, schemaVersion));
+    assert.equal(backupOpensIn(own, formats), WATCHLIST_EXPORT_SUPPORTED_VERSIONS.includes(WATCHLISTS_COLLECTION.schemaVersion));
+    assert.equal(backupOpensIn(own, formats.map(format => format.id === 'watchlists' ? saved('watchlists', 1, WATCHLIST_EXCHANGE_VERSION) : format)), true);
+  });
+
+  test('separates editing, converting, reading only and refusing', () => {
+    for (const [release, formats, expected] of [
+      [earlier, { cases: 24, watchlists: 7 }, 'edit'], [earlier, { cases: 12, watchlists: 7 }, 'convert'], [earlier, {}, 'edit'],
+      // Any newer format closes all of 2.14, and one that is too old closes any release.
+      [earlier, { cases: 24, watchlists: 8 }, 'refused'], [earlier, { cases: 25 }, 'refused'], [earlier, { cases: 11 }, 'refused'], [current, { cases: 11, watchlists: 9 }, 'refused'],
+      [current, { cases: 24, watchlists: 9 }, 'edit'], [current, { cases: 24, watchlists: 7 }, 'convert'], [current, { cases: 25, watchlists: 9 }, 'refused'],
+      // Only these sections stay closed on their own, beside something that opens. Then nothing older is converted either.
+      [current, { cases: 24, watchlists: 10 }, 'read'], [current, { cases: 12, case_views: 2 }, 'read'], [current, { cases: 24, investigation_templates: 4 }, 'read'],
+      [current, { watchlists: 10 }, 'refused'], [current, { cases: 25, watchlists: 10 }, 'refused'], [current, { cases: 24, watchlists: 10, brand_profiles: 13 }, 'refused'],
+      // Nothing is guessed.
+      [current, { cases: null }, 'refused'], [current, { cases: 24, unlisted: 1 }, 'refused'], [current, { cases: 24, constructor: 1 }, 'refused'],
+      [current, { cases: 24.5 }, 'refused'], [current, { cases: Number.NaN }, 'refused'], [workspaceRelease('9.9'), { cases: 24 }, 'refused'], [workspaceRelease(undefined), {}, 'refused'],
+    ] satisfies [WorkspaceRelease | null, Record<string, number | null>, WorkspaceAccess][]) assert.equal(access(release, formats), expected, JSON.stringify([release?.id, formats]));
+  });
+
+  test('says what an opening takes from a release, and names the newest one that is left behind', () => {
+    const cases = saved('cases', 1, 24);
+    assert.deepEqual([releaseLeftBehind([cases, lists])?.id, releaseLeftBehind([cases])], ['2.14', null]);
+    // A format after 3.0 leaves 3.0 behind, which then reads the rest of the workspace.
+    const later = { id: 'watchlists', currentVersion: 10 };
+    assert.equal(releaseLeftBehind([cases, later])?.id, '3.0');
+    for (const [release, collections, absent, expected] of [
+      [earlier, [cases], [lists], 'closed'], [earlier, [cases, saved('watchlists', 1, 7, 9)], [], 'closed'], [earlier, [saved('cases', 1, 12, 24)], [], 'kept'],
+      [earlier, [saved('cases', 1, 11, 24)], [lists], 'unknown'], [earlier, [cases, saved('watchlists', 1, 9)], [], 'unknown'], [earlier, [cases, saved('watchlists', 1, null, 9)], [], 'unknown'],
+      [current, [cases, saved('watchlists', 1, 7, 9)], [], 'kept'], [current, [cases], [later], 'read'], [current, [cases, saved('watchlists', 1, 10)], [], 'kept'],
+      [current, [cases], [{ id: 'unlisted', currentVersion: 1 }], 'closed'], [null, [cases], [], 'unknown'],
+    ] satisfies [WorkspaceRelease | null, SavedCollectionFormat[], { id: string; currentVersion: number }[], WayBack][]) {
+      assert.equal(wayBack(release, collections, absent), expected, JSON.stringify([release?.id, collections, absent]));
     }
-    assert.equal(opensIn214([{ id: 'cases', version: null }]), false);
-    assert.equal(opensIn214([{ id: 'unlisted', version: 1 }]), false);
-    assert.equal(closesTo214([saved('cases', 1, 24)], [lists]), true);
-    assert.equal(closesTo214([saved('cases', 1, 11, 24)], [lists]), false, '2.14 cannot open it now either');
-    assert.equal(backupOpensIn214([saved('cases', 1, 12, 24), saved('watchlists', 1, 7, 9)]), true);
-    assert.equal(backupOpensIn214([saved('cases', 1, 24)]), true, 'a list that was never saved is an empty section');
-    assert.equal(backupOpensIn214([saved('watchlists', 1, 8, 9)]), false);
-    assert.equal(backupOpensIn214([saved('watchlists', 1, null, 9)]), false);
+    assert.deepEqual([lists, later, { id: 'cases', currentVersion: 24 }, { id: 'unlisted', currentVersion: 1 }].map(narrowsWhenAdded), [true, true, false, true]);
+  });
+
+  test('offers a backup only to a release that imports every section of it', () => {
+    for (const [release, collections, expected] of [
+      [earlier, [saved('cases', 1, 12, 24), saved('watchlists', 1, 7, 9)], true],
+      // A list that was never saved is an empty section. A saved one is never rewritten in an older format.
+      [earlier, [saved('cases', 1, 24)], true], [earlier, [saved('watchlists', 0, 9)], true], [earlier, [saved('watchlists', 1, 8, 9)], false], [earlier, [saved('watchlists', 1, null, 9)], false],
+      [current, [saved('watchlists', 1, 8, 9)], true], [current, [saved('watchlists', 1, 10)], false],
+      [earlier, [saved('cases', 1, 24), saved('unlisted', 1, 1)], false], [null, [saved('cases', 1, 24)], false],
+    ] satisfies [WorkspaceRelease | null, SavedCollectionFormat[], boolean][]) assert.equal(backupOpensIn(release, collections), expected, JSON.stringify([release?.id, collections]));
+    const written = { cases: 24, campaigns: 1, brandProfiles: 12, watchlists: 9, shortlist: 3, detectionRules: 2, relationshipObservations: 2, bulkSessions: 8,
+      websiteSnapshots: 6, investigationTemplates: 3, bulkReview: 2, analystReviewState: 1, caseViews: 1 }, { caseViews, ...without } = written;
+    assert.equal(backupOpensIn(earlier, [], written), true);
+    // A newer, additional or missing section makes that release refuse or skip part of the file.
+    for (const sections of [{ ...written, cases: 25 }, { ...written, later: caseViews }, without]) assert.equal(backupOpensIn(earlier, [], sections), false, JSON.stringify(sections));
   });
 });
 
@@ -94,7 +166,7 @@ describe('opening a workspace that 2.14 saved', () => {
   test('changes nothing and refuses every reader until the exact review is approved, then converts once', async () => {
     const { storage, service, saved } = await earlierWorkspace();
     const review = reviewOf(await service.initialize());
-    assert.deepEqual(conversions(review), [['watchlists', 2, 7, 9]]);
+    assert.deepEqual(conversions(review), [['watchlists', 2, 7, WATCHLISTS_COLLECTION.schemaVersion]]);
     assert.deepEqual([review.encrypted, review.added, review.collections.find(({ id }) => id === 'cases')?.records], [false, [], 1]);
     await assert.rejects(service.read('cases'), BrowserLocalDataUpgradeError);
     await assert.rejects(service.updateMany(['shortlist'], documents => ({ documents, result: null })), BrowserLocalDataUpgradeError);
@@ -139,7 +211,7 @@ describe('opening a workspace that 2.14 saved', () => {
     // The earlier version saves another list in a second tab.
     await saveLists(storage, { ...LISTS_7, Third: LISTS_7.Second });
     const changed = structuredClone(storage.held), stale = await service.approveUpgrade(review);
-    assert.deepEqual([conversions(reviewOf(stale)), stale.state === 'upgrade' && stale.changed], [[['watchlists', 3, 7, 9]], true]);
+    assert.deepEqual([conversions(reviewOf(stale)), stale.state === 'upgrade' && stale.changed], [[['watchlists', 3, 7, WATCHLISTS_COLLECTION.schemaVersion]], true]);
     assert.deepEqual([storage.commits, storage.held], [0, changed]);
     // Another collection counts too, because the backup holds it.
     const next = reviewOf(stale);
@@ -159,7 +231,7 @@ describe('opening a workspace that 2.14 saved', () => {
       return commit(change);
     });
     const state = await service.approveUpgrade(review);
-    assert.deepEqual([conversions(reviewOf(state)), state.state === 'upgrade' && state.changed], [[['watchlists', 1, 7, 9]], true]);
+    assert.deepEqual([conversions(reviewOf(state)), state.state === 'upgrade' && state.changed], [[['watchlists', 1, 7, WATCHLISTS_COLLECTION.schemaVersion]], true]);
     assert.deepEqual([storage.commits, storage.held.has('campaigns')], [0, false]);
   });
 
@@ -265,7 +337,7 @@ describe('an older browser copy', () => {
   test('added while a new workspace is created is reviewed instead of left behind', async t => {
     const { indexedDB, service, saved } = reopened(t);
     indexedDB.onsave = step => { if (step === 'writing') { indexedDB.onsave = null; preferences.set(WATCHLISTS_COLLECTION.legacyKey, older); } };
-    assert.deepEqual(conversions(reviewOf(await service.initialize())), [['watchlists', 2, 7, 9]]);
+    assert.deepEqual(conversions(reviewOf(await service.initialize())), [['watchlists', 2, 7, WATCHLISTS_COLLECTION.schemaVersion]]);
     assert.deepEqual([indexedDB.writes, saved()], [0, []]);
   });
 
@@ -308,7 +380,7 @@ describe('an encrypted workspace', async () => {
   test('is reviewed after it is unlocked, and only an encrypted backup leaves it', async t => {
     const { codec } = await unlock(t), { storage, service, saved } = await earlierWorkspace({ codec });
     const review = reviewOf(await service.initialize());
-    assert.deepEqual([review.encrypted, conversions(review)], [true, [['watchlists', 2, 7, 9]]]);
+    assert.deepEqual([review.encrypted, conversions(review)], [true, [['watchlists', 2, 7, WATCHLISTS_COLLECTION.schemaVersion]]]);
     let read = false;
     await assert.rejects(createUpgradeBackupDownload(review, null, LATER, async source => { read = true; return service.readUpgradeSource(source); }), /encrypted/u);
     assert.equal(read, false);
@@ -349,10 +421,12 @@ describe('the backup before the conversion', () => {
     assert.deepEqual([storage.commits, storage.held], [0, saved]);
   });
 
-  test('gives an absent list an empty section that 2.14 reads', async () => {
+  test('gives an absent list an empty section the previous reader can open', async () => {
     const { service } = await earlierWorkspace({ without: 'watchlists' });
     const { archive } = await createUpgradeBackupDownload(reviewOf(await service.initialize()), null, LATER, service.readUpgradeSource);
-    assert.deepEqual(archive.sections.watchlists, { schema: 'whoisleuth.watchlists', version: 7, exportedAt: LATER, watchlists: {} });
+    const previous = [...WORKSPACE_RELEASES].reverse().find(release => release.collections.watchlists[1] < WATCHLISTS_COLLECTION.schemaVersion);
+    assert.ok(previous);
+    assert.deepEqual(archive.sections.watchlists, { schema: 'whoisleuth.watchlists', version: previous.sections.watchlists[1], exportedAt: LATER, watchlists: {} });
   });
 
   test('prepares no file from other data than the reviewed data, or one that 2.14 could not open', async () => {
@@ -367,7 +441,9 @@ describe('the backup before the conversion', () => {
     await assert.rejects(createUpgradeBackupDownload(current, null, LATER, service.readUpgradeSource), { code: 'LOCAL_DATA_CONFLICT' });
 
     const later = await earlierWorkspace({ version: 8, lists: { Second: { updatedAt: NOW } } }), newer = reviewOf(await later.service.initialize());
-    await assert.rejects(createUpgradeBackupDownload(newer, null, LATER, () => assert.fail('No saved record is read.')), /2\.14/u);
+    // Exercise the 2.14 to 3.0 boundary even after a later release can back up version 8.
+    const toThree = { ...newer, collections: newer.collections.map(entry => entry.id === 'watchlists' ? { ...entry, currentVersion: 9 } : entry) };
+    await assert.rejects(createUpgradeBackupDownload(toThree, null, LATER, () => assert.fail('No saved record is read.')), /2\.14/u);
   });
 
   test('prepares no file when a section would lose a record', async () => {

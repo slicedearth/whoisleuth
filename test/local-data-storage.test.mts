@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import * as fc from 'fast-check';
-import { BrowserLocalDataError, BrowserLocalDataProvider, prepareLocalDataContent, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
+import { BrowserLocalDataError, BrowserLocalDataProvider, BrowserLocalDataUpgradeError, prepareLocalDataContent, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { localDataManifestMatches, type LocalDataCapture, type LocalDataStorage, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
 import { reconstructLocalDataDocument } from '../frontend/src/lib/browser-local-data-content.ts';
-import { BROWSER_LOCAL_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
+import { BROWSER_LOCAL_COLLECTIONS, CAMPAIGNS_COLLECTION, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { deferred } from './deferred.mts';
 import { fastCheckParameters } from './helpers/fast-check-config.mts';
 import { currentCaseFixture, CURRENT_CASE_TIME } from './support/current-case.mts';
@@ -157,12 +157,28 @@ test('creating a missing collection captures existing revisions together and pre
   await first.update(DEFINITION, () => ({ document: ['keep'], result: null }));
   const before = structuredClone([...store.collections]);
   store.captures.length = 0;
-  const third = { ...DEFINITION, id: 'third', legacyKey: 'third-legacy' };
   const reopened = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
-  await reopened.initialize([DEFINITION, SECOND, third]);
-  assert.deepEqual(store.captures, [['fixture', 'second'], ['fixture', 'second', 'third']]);
+  await reopened.initialize([DEFINITION, SECOND, CAMPAIGNS_COLLECTION]);
+  assert.deepEqual(store.captures, [['fixture', 'second'], ['fixture', 'second', 'campaigns']]);
   for (const [id, value] of before) assert.deepEqual(store.collections.get(id), value);
-  assert.deepEqual(await reopened.read(third), []);
+  assert.deepEqual(await reopened.read(CAMPAIGNS_COLLECTION), []);
+});
+
+test('an unlisted collection leaves saved work untouched until the exact upgrade is approved', async () => {
+  const store = memoryStorage(), first = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
+  await first.initialize([DEFINITION]);
+  await first.update(DEFINITION, () => ({ document: ['keep'], result: null }));
+  const before = structuredClone([...store.collections]);
+  const reopened = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
+  const review = await reopened.initialize([DEFINITION, SECOND]).then(() => assert.fail('Expected a review'), cause => {
+    assert.ok(cause instanceof BrowserLocalDataUpgradeError);
+    return cause.review;
+  });
+  assert.deepEqual(review.added.map(item => item.id), ['second']);
+  assert.deepEqual([...store.collections], before);
+  await reopened.initialize([DEFINITION, SECOND], { reviewedUpgrade: review.identity });
+  assert.deepEqual(await reopened.read(DEFINITION), ['keep']);
+  assert.deepEqual(await reopened.read(SECOND), []);
 });
 
 test('batched initialisation rejects a corrupt later collection without changing any saved record', async () => {

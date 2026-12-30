@@ -182,10 +182,15 @@ of the risk model that gave it. The recent history keeps that version too, and a
 deliberately scheduled watchlist includes it. Older records do not name a
 version, and none is filled in.
 This detail can include page titles, registrar names, nameservers and dates. It
-is included in watchlist exports and workspace backups. Keeping it makes no
+is included in full watchlist exports and workspace backups. Keeping it makes no
 additional requests. Watchlists are saved, exported and backed up in a compact
 form that needs WHOISleuth to open. This is not encryption: anyone who has the
 file can read it.
+
+“Export without check history” keeps the list names, members, latest and
+comparison values and Brand context. It replaces earlier checks and changes
+awaiting review with counts. The file is not encrypted. A full export or backup
+still includes the history.
 
 A watch reason can also hold up to six fixed conditions, such as no mail server
 or the same registrar. Each keeps the time of the check that confirmed it and,

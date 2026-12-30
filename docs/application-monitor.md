@@ -145,6 +145,20 @@ saved before then can be the time when a Bulk result arrived, not when the
 domain was observed. The saved record does not say which ones, so the panel says
 that they are uncertain instead of guessing.
 
+### Move lists without their history
+
+Use **Export JSON** for a full transfer, including check history, or for the CLI.
+**Export without check history** makes a separate browser file for starting new
+lists from their current members, values, comparison baselines and Brand context.
+Earlier checks and changes awaiting review stay behind. A recipient cannot use
+this copy to replace an existing list or infer that nothing changed earlier.
+Keep the full export if you need to recover those decisions.
+
+If the receiving version cannot interpret a required part, update it or use a
+full export. The app names any unfamiliar optional parts before you decide
+whether to import without them. Lists paused for membership recovery always
+need the full export.
+
 ### Watchlist storage
 
 **Watchlist storage**, below the saved lists, shows how much of the 2 MiB for

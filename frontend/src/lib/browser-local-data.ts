@@ -32,7 +32,7 @@ import {
   type LocalDataBinaryChanges as PreparedBinaryChanges,
   type LocalDataStorage,
 } from '../../../packages/workspace/local-data-storage.mts';
-import { blocks214WhenAdded, isNewerSection, openingNeedsReview } from '../../../packages/workspace/workspace-upgrade.mts';
+import { isNewerSection, narrowsWhenAdded, openingNeedsReview } from '../../../packages/workspace/workspace-upgrade.mts';
 
 // Retain the established entry point; the implementations have separate owners.
 export {
@@ -878,7 +878,7 @@ export class BrowserLocalDataProvider {
         : { id, label, source: 'legacy-localstorage' as const, records: absent!.prepared.records.length, savedVersion: absent!.version, currentVersion, files: null }));
     }
     const added = definitions.filter(({ id }) => missing.get(id)?.raw === null)
-      .map(({ id, label, schemaVersion: currentVersion }) => Object.freeze({ id, label, currentVersion })).filter(blocks214WhenAdded);
+      .map(({ id, label, schemaVersion: currentVersion }) => Object.freeze({ id, label, currentVersion })).filter(narrowsWhenAdded);
     if (!openingNeedsReview(collections, added)) return null;
     const files = collections.map(item => {
       const definition = definitions.find(({ id }) => id === item.id)!, snapshot = snapshots.get(item.id);

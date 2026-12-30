@@ -17,7 +17,7 @@
     open?: boolean;
     /** The sizes of these lists, for the parts of the page that say what a list no longer keeps. */
     review?: WatchlistStorageReview | null;
-    downloadWatchlists: () => void;
+    downloadWatchlists: (withoutHistory?: boolean) => void | Promise<void>;
     importFile: (event: Event) => void | Promise<void>;
     clearAll: () => void | Promise<void>;
     remove: (name: string) => void | Promise<void>;
@@ -48,8 +48,11 @@
   <h2>Files</h2>
   <div class="toolbar">
     <label class="btn file-btn">Import JSON<input id="watchlist-import" type="file" accept="application/json,.json" onchange={importFile}></label>
-    <button class="btn" type="button" onclick={downloadWatchlists}>Export JSON</button>
+    <button class="btn" type="button" onclick={() => downloadWatchlists()}>Export JSON</button>
+    <button class="btn" type="button" aria-describedby="watchlist-export-without-history" onclick={() => downloadWatchlists(true)}>Export without check history</button>
   </div>
+  <p id="watchlist-export-without-history">An export without check history keeps domains, latest and comparison values, and Brand context. It leaves out earlier checks and changes awaiting review.
+    It can only add lists that are not saved yet. Earlier versions and the command line refuse it.</p>
   <WatchlistStorage {watchlists} known={storage} {refreshing} bind:shownReview={review} />
   <h2>Delete</h2>
   <p>A deleted list loses its history and the changes that still wait in it. Export first if you may need them.</p>

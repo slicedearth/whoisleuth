@@ -32,6 +32,51 @@ async function seed(page: import('@playwright/test').Page, value: unknown) {
   await openConsoleView(page, 'watchlists');
 }
 
+test('an export without check history can add a list but cannot replace the saved history', async ({ page }, testInfo) => {
+  await seed(page, { Priority: { ...entry('priority.invalid'), history: [
+    { checkedAt: NOW, mode: 'fast', resultCount: 1, conclusiveCount: 1, changeCount: 0, omittedChanges: 0, changes: [] },
+  ] } });
+  const management = await manageWatchlists(page);
+  const button = management.getByRole('button', { name: 'Export without check history' });
+  for (const [theme, width] of [['dark', 320], ['light', 1280]] as const) {
+    await page.setViewportSize({ width, height: 810 });
+    await useTheme(page, theme);
+    await button.focus();
+    await expect(button).toBeFocused();
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`history-free-${width}.png`) });
+  }
+  const pending = page.waitForEvent('download');
+  await button.press('Enter');
+  const path = await (await pending).path();
+  const exported = JSON.parse(readFileSync(path!, 'utf8'));
+  expect(exported.capabilities).toContainEqual({ id: 'history-omitted', required: true, version: 1, counts: { checks: 1, 'waiting-domains': 0 } });
+  const original = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
+  const importFile = (value: unknown) => page.getByLabel('Import JSON', { exact: true }).setInputFiles({
+    name: 'lists.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)),
+  });
+  await importFile(exported);
+  await expect(page.getByText(/already saved here.*leaves out check history/)).toBeVisible();
+  expect(await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 })).toEqual(original);
+
+  const extended = { ...exported, file: { ...exported.file, watchlists: { Copy: exported.file.watchlists.Priority } } };
+  const extra = { id: 'other-totals', version: 1, required: true, counts: { events: 1 } };
+  extended.capabilities.push(extra);
+  await importFile(extended);
+  await expect(page.getByText(/needs other-totals/)).toBeVisible();
+  extra.required = false;
+  page.once('dialog', dialog => dialog.dismiss());
+  await importFile(extended);
+  await expect(page.getByText(/file was not imported/)).toBeVisible();
+  expect(await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 })).toEqual(original);
+  page.once('dialog', dialog => dialog.accept());
+  await importFile(extended);
+  await expect(page.getByText(/Imported 1 new.*leaves out 1 earlier check/)).toBeVisible();
+  const later = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 2 });
+  expect(later.records.map(row => row.id).sort()).toEqual(['Copy', 'Priority']);
+  expect(later.records.find(row => row.id === 'Priority')).toEqual(original.records[0]);
+});
+
 test('a maximum historical watchlist imports into paused recovery and downloads a re-importable export', async ({ page }) => {
   const historical = watchlistV5Boundary(readFileSync('test/fixtures/workspace-lifecycle/watchlist-v5-membership-overflow.json', 'utf8'), 2097152, 2);
   await page.goto('/monitor'); await openConsoleView(page, 'watchlists');

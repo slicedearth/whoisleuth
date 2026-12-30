@@ -6,7 +6,7 @@
   import { localApplicationInfo } from '#lib/local-application-storage.ts';
   import { createUpgradeBackupDownload, MAX_WORKSPACE_ARCHIVE_PASSPHRASE_BYTES, MIN_WORKSPACE_ARCHIVE_PASSPHRASE_CHARACTERS } from '#lib/workspace-archive.ts';
   import { WORKSPACE_ARCHIVE_COLLECTIONS } from '../../../../packages/contracts/browser-local-collection-manifest.mts';
-  import { backupOpensIn214, closesTo214, convertsOnOpening } from '../../../../packages/workspace/workspace-upgrade.mts';
+  import { backupOpensIn, convertsOnOpening, releaseLeftBehind, wayBack } from '../../../../packages/workspace/workspace-upgrade.mts';
 
   let { review, changed, localApplication, onconvert, onreview, onrefresh }: {
     review: BrowserLocalDataUpgradeReview;
@@ -30,7 +30,9 @@
 
   const portable = new Set<string>(WORKSPACE_ARCHIVE_COLLECTIONS.map(([, id]) => id));
   const converted = $derived(review.collections.filter(convertsOnOpening));
-  const closes = $derived(closesTo214(review.collections, review.added));
+  /** The release that a way back is described for, and what the conversion takes from it. */
+  const earlier = $derived(releaseLeftBehind([...review.collections, ...review.added]));
+  const back = $derived(wayBack(earlier, review.collections, review.added));
   const inFile = $derived(review.collections.filter(({ id, records }) => portable.has(id) && records > 0));
   const files = $derived(review.collections.find(({ id }) => id === 'cases')?.files ?? null);
   const localOnly = $derived(review.collections.filter(({ id, records }) => !portable.has(id) && records > 0));
@@ -82,7 +84,7 @@
 <section class="workspace-upgrade" aria-labelledby="workspace-upgrade-title">
   {#if left}
     <h1 id="workspace-upgrade-title" tabindex="-1" bind:this={heading}>This workspace was left unchanged</h1>
-    <p>It keeps its saved format. {closes ? 'WHOISleuth 2.14 can still open it.' : 'The version that saved it can still open it.'}{review.encrypted ? ' It is locked again in this tab.' : ''}</p>
+    <p>It keeps its saved format. {earlier && (back === 'closed' || back === 'read') ? `WHOISleuth ${earlier.id} can still open it.` : 'The version that saved it can still open it.'}{review.encrypted ? ' It is locked again in this tab.' : ''}</p>
     <button class="btn" type="button" onclick={onrefresh}>Review again</button>
   {:else}
     <h1 id="workspace-upgrade-title" tabindex="-1" bind:this={heading}>Review this workspace before it is converted</h1>
@@ -99,7 +101,7 @@
       {/each}
     </ul>
     <p>The conversion runs once, when you choose “Convert and open”. Either everything is converted or nothing is.</p>
-    <p><strong>{closes ? 'WHOISleuth 2.14 and earlier cannot open the converted workspace.' : 'The version that saved this workspace may not open it after that.'}</strong> An earlier version refuses all of it, including Cases.</p>
+    <p><strong>{earlier && back === 'closed' ? `WHOISleuth ${earlier.id} and earlier cannot open the converted workspace.` : earlier && back === 'read' ? `WHOISleuth ${earlier.id} can only read the converted workspace.` : 'The version that saved this workspace may not open it after that.'}</strong>{back === 'read' ? '' : ' An earlier version refuses all of it, including Cases.'}</p>
     {#if review.collections.some(({ source }) => source === 'legacy-localstorage')}<p>The older copy in this browser’s local storage is kept as it is.</p>{/if}
 
     <h2>Keep a way back</h2>
@@ -110,8 +112,8 @@
         <li>Start the application again with the original folder, open the new launch link and choose “Convert and open”.</li>
       </ol>
       <p>The copy keeps every record and original file in the saved formats, so the version that saved this folder can open the copy. Keep it until you no longer need that version.</p>
-    {:else if backupOpensIn214(review.collections)}
-      <p>Download a backup for version 2.14 first. It keeps Watchlists in their saved format, and 2.14 can import it into an empty workspace. A backup made after the conversion cannot restore Watchlists in 2.14.</p>
+    {:else if earlier && backupOpensIn(earlier, review.collections)}
+      <p>Download a backup for version {earlier.id} first. It keeps Watchlists in their saved format, and {earlier.id} can import it into an empty workspace. A backup made after the conversion cannot restore Watchlists in {earlier.id}.</p>
       <p><strong>In the file:</strong> {inFile.length ? inFile.map(({ label, records }) => `${label} (${records.toLocaleString()})`).join(', ') : 'no saved records'}, and your theme and active Brand choice.</p>
       {#if files?.count || localOnly.length}
         <p><strong>Not in the file:</strong></p>
@@ -119,7 +121,7 @@
           {#if files?.count}<li>{count(files.count, 'original file')} attached to Cases ({files.bytes.toLocaleString()} bytes). The conversion does not change them. After opening, prepare a workspace backup and download its file groups. Keep them with this file.</li>{/if}
           {#each localOnly as item (item.id)}
             <li>{item.label} ({item.records.toLocaleString()}). {item.id === 'evidence_cases' ? 'Download each report and its private original image in Cases. The conversion does not change them.'
-              : item.id === 'case_drafts' ? 'No backup holds these. If you may return to 2.14, save them into their Cases there first.' : 'This stays in this workspace only.'}</li>
+              : item.id === 'case_drafts' ? `No backup holds these. If you may return to ${earlier.id}, save them into their Cases there first.` : 'This stays in this workspace only.'}</li>
           {/each}
         </ul>
       {/if}
@@ -143,7 +145,7 @@
       {/if}
       <p role="status">{busy ? 'Preparing…' : preparedName ? `Prepared ${preparedName}. Check that the file was saved before you convert.` : 'No backup has been prepared here yet.'}</p>
     {:else}
-      <p>Version 2.14 could not open a backup made here, so none is offered. Leave this workspace unchanged, open it with the version that saved it, and download a workspace backup there.</p>
+      <p>{earlier ? `Version ${earlier.id}` : 'An earlier version'} could not open a backup made here, so none is offered. Leave this workspace unchanged, open it with the version that saved it, and download a workspace backup there.</p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 

@@ -61,7 +61,7 @@ export type BrowserLocalDataUpgradeReview = Readonly<{
   encrypted: boolean;
   createMissingCollections: readonly string[];
   collections: readonly BrowserLocalDataUpgradeCollection[];
-  /** Collections that are not saved here yet, whose empty new format is already more than version 2.14 reads. */
+  /** Collections that are not saved here yet, whose empty new format already stops a published release from editing the workspace. */
   added: readonly Readonly<{ id: string; label: string; currentVersion: number }>[];
 }>;
 
