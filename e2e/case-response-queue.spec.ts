@@ -169,7 +169,8 @@ test('Quick view keeps four reported pages apart and opens each next step on req
     await expect(row(name)).toHaveAttribute('data-result', result);
   }
   await expect(objects).not.toContainText(/gone|taken down/iu);
-  await expect(page.getByLabel('Recheck question counts')).toContainText('4 open questions · 2 answered · 2 unanswered');
+  const counts = page.getByRole('group', { name: 'Recheck question counts', exact: true });
+  await expect(counts).toContainText('4 open questions · 2 answered · 2 unanswered');
   const recheck = page.getByRole('form', { name: 'Record a recheck', exact: true });
   await expect(recheck).toBeHidden();
   for (const theme of ['light', 'dark'] as const) {
@@ -192,7 +193,7 @@ test('Quick view keeps four reported pages apart and opens each next step on req
   const resolve = page.getByRole('button', { name: /^Resolve question: .*\/one still served/u });
   await expect(resolve).toBeFocused();
   await resolve.press('Enter');
-  await expect(page.getByLabel('Recheck question counts')).toContainText('3 open questions · 1 answered · 2 unanswered');
+  await expect(counts).toContainText('3 open questions · 1 answered · 2 unanswered');
   await expect(row('one')).toHaveAttribute('data-result', 'still_observed');
 });
 

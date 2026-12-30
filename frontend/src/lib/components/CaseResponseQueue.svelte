@@ -73,9 +73,11 @@
       </li>
     {:else}<li>No open response action.</li>{/each}
   </ul>
-  {#if results.questions.open}<p class="question-counts" aria-label="Recheck question counts">
-    {results.questions.open} open question{results.questions.open === 1 ? '' : 's'} · {results.questions.answered} answered · {results.questions.unanswered} unanswered{results.questions.earlierWording ? ` · ${results.questions.earlierWording} with an answer to earlier wording` : ''}
-  </p>{/if}
+  {#if results.questions.open}
+    <div class="question-counts" role="group" aria-label="Recheck question counts">
+      <p>{results.questions.open} open question{results.questions.open === 1 ? '' : 's'} · {results.questions.answered} answered · {results.questions.unanswered} unanswered{results.questions.earlierWording ? ` · ${results.questions.earlierWording} with an answer to earlier wording` : ''}</p>
+    </div>
+  {/if}
   {#if results.objects.length}<section aria-label="Results by reported object">
     <h4>Results by reported object</h4>
     <ul class="queue-list" aria-label="Reported objects">
