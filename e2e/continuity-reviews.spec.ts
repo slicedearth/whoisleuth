@@ -1,5 +1,6 @@
 import { openConsoleView } from './console-navigation';
 import { createCase, updateCase, buildCaseExport } from '../packages/cases/case-model.mts';
+import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { currentBrandProfileBrowserStore, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
@@ -77,7 +78,7 @@ test('reviewing client continuity and channel instructions never edits the activ
   expect(await readBrowserLocalCollection(page, 'brand_profiles')).toEqual(before);
 });
 
-test('an offline rule replay withholds the later registrar until the reviewer makes a decision', async ({ page }) => {
+test('an offline rule replay withholds the later registrar until the reviewer makes a decision', async ({ page }, testInfo) => {
   await page.clock.setFixedTime(NOW);
   await page.goto('/monitor');
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': null });
@@ -115,6 +116,8 @@ test('an offline rule replay withholds the later registrar until the reviewer ma
     buffer: Buffer.from(JSON.stringify(buildCaseExport([item], i ? '2026-02-02T00:00:00Z' : second))),
   })));
   await expect(replay.getByRole('heading', { name: /Checkpoint 1 of 2/u })).toBeFocused();
+  await expect(replay.locator('time')).toHaveText([/01 Feb 2026.*UTC/u, /02 Feb 2026.*UTC/u]);
+  await expect(replay.locator('time').first()).toHaveAttribute('datetime', new Date(first).toISOString());
   await replay.getByText('nameservers · Show full value').press('Enter');
   for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 });
@@ -139,6 +142,43 @@ test('an offline rule replay withholds the later registrar until the reviewer ma
   await replay.getByRole('button', { name: 'Open next checkpoint' }).click();
   await expect(replay.getByRole('heading', { name: /Checkpoint 2 of 2/u })).toBeFocused();
   await expect(replay).toContainText('Replacement');
+  await expect(replay.getByText('What explains the result?')).toHaveCount(0);
+  await replay.getByLabel('Next action').selectOption('Monitor');
+  await replay.getByRole('button', { name: 'Reveal rule results' }).press('Enter');
+  await expect(replay).toContainText('registrar: different recorded evidence.');
   await conditions.getByLabel('Value').fill('Different');
   await expect(page.getByText(/Checkpoint 2 of 2/u)).toHaveCount(0);
+  await conditions.getByLabel('Value').fill('replacement');
+  await replay.locator(':scope > summary').press('Enter');
+  await replay.getByLabel('Review mode').selectOption({ label: 'Compare rules on one frozen Case' });
+  await replay.getByLabel('Historical rule export').setInputFiles({
+    name: 'prior.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      schema: 'whoisleuth.detection-rules', version: 1, exportedAt: first,
+      rules: [{ id: 'prior', name: 'Previous registrar', enabled: false, match: 'all',
+        riskDelta: 2, tag: '', conditions: [{ field: 'registrar', operator: 'equals', value: 'initial' }] }],
+    })),
+  });
+  await expect(replay).toContainText('not imported');
+  await replay.getByLabel('Baseline rule').selectOption('prior');
+  await expect(replay.getByText(/would match if enabled/)).toBeVisible();
+  await replay.getByLabel('Frozen Case export').setInputFiles({
+    name: 'case.json', mimeType: 'application/json', buffer: duplicate,
+  });
+  await expect(replay).toContainText('Fixed evidence · baseline: match · draft: no match');
+  await expect(replay).toContainText('rule choice changes the result');
+  await expect(replay.getByText('Baseline (if enabled) · all conditions')).toBeVisible();
+  await expect(replay.getByText('Assessment only')).toHaveCount(0);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 850 });
+    await useTheme(page, theme);
+    if (captureVisualEvidenceEnabled()) {
+      await replay.getByText('What explains the result?').evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: testInfo.outputPath(`replay-${width}.png`) });
+    }
+    await expectNoHorizontalOverflow(page);
+  }
+  await replay.getByRole('button', { name: 'Remove rule file' }).press('Enter');
+  await expect(replay.getByLabel('Baseline rule').locator('option[value=prior]')).toHaveCount(0);
+  await expect(replay.getByLabel('Frozen Case export')).toBeDisabled();
 });

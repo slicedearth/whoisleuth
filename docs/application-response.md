@@ -139,6 +139,20 @@ Decide the next action before revealing the two results. Mark unknown labels
 as unknown. A current Case alone cannot recreate what was known earlier.
 Keep any downloaded false-positive reference private.
 
+To isolate a rule revision, select **Compare rules on one frozen Case**.
+Choose a saved baseline or open a dated custom-rule JSON export (up to 2 MiB)
+and choose its rule. The file is not imported. Choose one Case export. Read
+each condition beside the draft: the observation stays fixed, even when the
+two rules reach different results. This mode does not count towards assessment.
+
+Both modes run the current evaluator, not a copy of older software. In blind
+replay, reveal a checkpoint to see changes in the capture route, recorded
+values and comparable fields. A route is not the underlying publisher. A
+previously missing answer that becomes available is not a confirmed change.
+Scores from incompatible models or collection contexts stay withheld.
+A disabled baseline is labelled and tested as if enabled. If the retained
+records cannot identify the same page, read the two predictions separately.
+
 ### Check which incident objects a response covers
 
 **Exact incident-object coverage** shows, for each link, your status, the actions
