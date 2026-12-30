@@ -115,7 +115,7 @@ export function writeCaseSupportedContractBaseline(): CaseSupportedContractBasel
   return current;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const args = new Set(process.argv.slice(2));
   if (args.has('--write')) {
     const baseline = writeCaseSupportedContractBaseline();
@@ -125,9 +125,12 @@ function main(): void {
   if (args.has('--check')) {
     const baseline = checkCaseSupportedContractBaseline();
     process.stdout.write(`Case supported-contract baseline verified: ${baseline.commitments.contracts.length} durable contracts.\n`);
+    // Loaded only for this check. The release check imports this module before anything is installed, and the CLI needs installed packages.
+    const { checkCliPublicContract } = await import('./cli-public-contract.mts');
+    process.stdout.write(`${await checkCliPublicContract()}\n`);
     return;
   }
   process.stdout.write(serialise(buildCaseSupportedContractBaseline()));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

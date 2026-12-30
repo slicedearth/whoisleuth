@@ -45,7 +45,7 @@ import { createScheduledWatchlist } from '../packages/monitoring/scheduled-monit
 import { reviewCandidateWatchInput, parseCandidateWatchInput } from '../cli/watchlist-review.mts';
 import { runCli } from '../cli/runner.mts';
 import { mergeHostedWatchlist } from '../frontend/src/lib/watchlists.ts';
-import { BRAND_PROFILE_SCHEMA_VERSION, MAX_CANDIDATE_OBSERVATIONS, MAX_CANDIDATE_EXCEPTIONS, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { BRAND_PROFILE_SCHEMA_VERSION, MAX_CANDIDATE_OBSERVATIONS, MAX_CANDIDATE_EXCEPTIONS, WATCHLIST_EXCHANGE_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { buildWorkspaceArchive, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 
 const fixtureText = readFileSync(
@@ -712,7 +712,7 @@ test('offline fixture plan and portable export never require a Lookup result', (
   const exported = reviewCandidateWatchInput(fixtureText, 'export', NOW) as ReturnType<
     typeof buildWatchlistExport
   >;
-  assert.equal(exported.version, WATCHLIST_SCHEMA_VERSION);
+  assert.equal(exported.version, WATCHLIST_EXCHANGE_VERSION);
   assert.deepEqual(mergeWatchlistStores({}, exported).watchlists['Example review']!.baseline, []);
   assert.throws(() => parseCandidateWatchInput({ ...fixture, version: 2 }), /schema 1/);
   assert.throws(

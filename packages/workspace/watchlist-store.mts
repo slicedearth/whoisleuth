@@ -9,6 +9,7 @@ import { mergeWatchDomainMetadata, normalizeWatchDomainMetadata } from './brand-
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorkspacePortableVersion, measureWorkspaceInput, ordinaryWorkspaceRecord, type WorkspaceInputSize } from './hostile-input.mts';
 import { isPackedWatchlistEntry, packedMemberSize, packWaitingChanges, packWatchlistEntry, unpackWatchlistEntry, WatchlistDomains, type PackedWatchlistEntry } from './watchlist-packed.mts';
+import { assertWatchlistExchange } from './watchlist-exchange.mts';
 import { UnpackedSizeError, type UnpackedBudget } from './packed-records.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from '../analysis/bounded-json.mts';
 import {
@@ -24,6 +25,7 @@ import {
   serialiseWorkspacePortableJson,
   WATCHLIST_SCHEMA,
   WATCHLIST_SCHEMA_VERSION,
+  WATCHLIST_EXCHANGE_VERSION,
   WATCHLIST_BROWSER_SUPPORTED_VERSIONS,
   WATCHLIST_EXPORT_SUPPORTED_VERSIONS,
 } from '../contracts/workspace-portability.mts';
@@ -33,6 +35,7 @@ export {
   MAX_WATCHLIST_NAME_LENGTH,
   MAX_WATCHLISTS,
   MAX_WATCHLIST_STORE_BYTES,
+  WATCHLIST_EXCHANGE_VERSION,
   WATCHLIST_SCHEMA,
   WATCHLIST_SCHEMA_VERSION,
 } from '../contracts/workspace-portability.mts';
@@ -47,8 +50,10 @@ export type WatchlistStore = {
   version: typeof WATCHLIST_SCHEMA_VERSION;
   watchlists: WatchlistCollection;
 };
-/** The same lists as they are stored, exported and archived. */
+/** The same lists as they are stored. */
 export type PackedWatchlistStore = Omit<WatchlistStore, 'watchlists'> & { watchlists: Record<string, PackedWatchlistEntry> };
+/** The same lists as files, backups, monitoring plans and the CLI hold them. */
+export type WatchlistExchange = { schema: typeof WATCHLIST_SCHEMA; version: typeof WATCHLIST_EXCHANGE_VERSION; watchlists: Record<string, PackedWatchlistEntry> };
 
 export type WatchlistUpdatePreview = Readonly<{
   name: string;
@@ -560,9 +565,19 @@ export function fitProducedWatchlists(watchlists: WatchlistCollection): Pick<Fit
   return { watchlists: fitted, shortened };
 }
 
-/** The lists as one packed document. Storage, files and archives all hold this form. */
+/** The lists as one packed document, as they are stored. Files hold `packWatchlistExchange` instead. */
 export function packWatchlistStore(watchlists: unknown): PackedWatchlistStore {
   return fittedWatchlists(normalizeWatchlistCollection(watchlists)).document;
+}
+
+/**
+ * The lists as every file holds them, whatever version the store has. The store still packs an entry in the layout of
+ * version 9. If its layout changes, keep that packer for this function.
+ */
+export function packWatchlistExchange(watchlists: unknown): WatchlistExchange {
+  const fitted = fittedWatchlists(normalizeWatchlistCollection(watchlists));
+  assertWatchlistExchange(fitted.watchlists);
+  return { schema: WATCHLIST_SCHEMA, version: WATCHLIST_EXCHANGE_VERSION, watchlists: fitted.document.watchlists };
 }
 
 type ReviewedStorageUse = WatchlistStorageUse & { reviewedBytes: ReadonlyMap<string, number> };
@@ -644,10 +659,10 @@ export function mergeWatchlistStores(
   conflictingProfileIds: ReadonlySet<string> = new Set(),
 ) {
   assertWorkspaceInputGraph(importedRaw, 'Imported watchlist document');
-  assertWorkspacePortableVersion(importedRaw, WATCHLIST_SCHEMA_VERSION, 'Imported watchlist document');
+  assertWorkspacePortableVersion(importedRaw, WATCHLIST_EXCHANGE_VERSION, 'Imported watchlist document');
   validateImportShape(importedRaw);
   const importedVersion = watchlistStoreVersion(importedRaw);
-  if (importedVersion !== null && importedVersion > WATCHLIST_SCHEMA_VERSION) {
+  if (importedVersion !== null && importedVersion > WATCHLIST_EXCHANGE_VERSION) {
     throw new Error(`This watchlist file uses newer schema ${importedVersion}. Update the app before importing it.`);
   }
   if (!WATCHLIST_EXPORT_SUPPORTED_VERSIONS.includes(Number(importedVersion))) {
@@ -722,12 +737,8 @@ export function buildWatchlistExport(
 ) {
   const exportedAt = normalizeExplicitIsoTimestamp(nowIso);
   if (!exportedAt) throw new Error('Watchlist export time must use an explicit timezone.');
-  return {
-    schema: WATCHLIST_SCHEMA,
-    version: WATCHLIST_SCHEMA_VERSION,
-    exportedAt,
-    watchlists: packWatchlistStore(watchlists).watchlists,
-  };
+  const { watchlists: packed, ...identity } = packWatchlistExchange(watchlists);
+  return { ...identity, exportedAt, watchlists: packed };
 }
 
 /** Preserve readable formatting when it fits; maximum stores need compact JSON. */

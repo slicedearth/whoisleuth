@@ -152,7 +152,9 @@ writes regular times as a rule. A comparison baseline is written as its
 differences from the latest result. Nothing is rounded or left out: opening a
 list gives the same records again. The form is not encryption. Browser storage,
 exports, backups and the CLI all use it, and it is also what the size limits
-count. Opened lists may hold at most 32 MiB of text and field names, with every
+count. Exports, backups, monitoring plans and the CLI keep writing version 9 for as
+long as 3.x is released, even if browser storage moves to a newer version. A list
+that version 9 cannot hold in full is not written, and the message names the field. Opened lists may hold at most 32 MiB of text and field names, with every
 baseline and repeated name counted in full. A save, an import and a reader apply
 that same limit, so lists that open can also be saved again. The reader also
 makes a rough count of each part before it builds it, with limits of 32 MiB and

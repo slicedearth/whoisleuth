@@ -9,7 +9,8 @@ command. See the [CLI reference](cli-reference.md) for file formats and limits.
 
 ## Installation
 
-Use Node.js 24 or later and npm. Install once:
+Use npm and Node.js 24 or later. Every 3.x release installs on Node.js 24; see
+[which Node.js to choose](#choose-a-nodejs-version). Install once:
 
 ```bash
 npm install -g --ignore-scripts @slicedearth/whoisleuth-cli
@@ -281,18 +282,63 @@ access rules; a Unix file mode does not make a shared destination private.
 For a failed save, see [recovery options](cli-lookup.md#recover-a-failed-save). To collect
 rendered pages, you need the [separate companion](cli-lookup.md#rendered-pages).
 
+### Choose a Node.js version
+
+The package accepts Node.js 24 and later, and no 3.x release will raise that
+minimum. The minimum only says what can run the CLI. It does not promise that the
+Node.js project still fixes security problems in that version.
+
+- **Tested:** each release is tested in full on Node.js 24, a long-term support
+  version. The installed package also gets a shorter check on Node.js 26.
+- **Allowed, but not tested:** npm also installs the CLI on other versions after 24.
+- **Security support:** the Node.js project sets the dates. Look them up in its
+  [release schedule](https://nodejs.org/en/about/previous-releases).
+
+Use the newest update of a long-term support version that still gets security
+fixes, and move to the next one before its support ends. An older Node.js can still
+run the CLI after that date, but nobody fixes new problems in it.
+
+### What stays the same in 3.x
+
+A script that works with 3.0.0 keeps working with later 3.x releases:
+
+- Commands, options, accepted values and number ranges stay. A default does not
+  change, and no earlier command line needs a new option.
+- A command that makes no requests stays offline.
+- JSON keeps its schema, version and fields, and CSV keeps its columns in the same
+  order. Files that 3.0.0 can read stay readable.
+- `--output` still keeps an existing file unless you add `--force`. Exit codes keep
+  their meaning.
+
+A later release can add commands, options, values, JSON fields and CSV columns
+after the last one. A new default or JSON version waits for 4.0, or needs an option
+that you choose. So ignore JSON fields that you do not know, and read `schema` and
+`version` first. Do not match help text or terminal wording, because both can change.
+
+Results can still differ, because sources, bundled data and corrected mistakes change
+what a command finds. A security fix can also refuse input that was accepted before.
+
+Watchlist files are one example. `watchlist-review export`, an approved
+`monitor-tick --json`, browser exports, backups and monitoring plans all write
+version 9 in every 3.x release, even if the browser stores its lists in a newer way.
+If a list ever holds something that version 9 cannot express, the export stops and
+names the field. It does not leave the value out.
+
 ### Check scripts after an upgrade
 
-If you have scripts that were written for release 2.14.0, list what changed:
+If you have scripts that were written for 2.14.0 or 3.0.0, list what changed since
+that release:
 
 ```bash
 whoisleuth doctor --upgrade-from 2.14.0
-whoisleuth doctor --upgrade-from 2.14.0 --json
+whoisleuth doctor --upgrade-from 3.0.0 --json
 ```
 
-Each entry names the commands, new options, output versions and exit statuses that
-changed. It describes the earlier and current behaviour, says what to do, and gives
-an example that makes no requests. The entries are in three groups:
+The report covers every release after the one you name, and each entry says which
+release made the change. Each entry names the commands, new options, output versions
+and exit statuses that changed. It describes the earlier and current behaviour, says
+what to do, and gives an example that makes no requests. If nothing changed, the
+report says so. The entries are in three groups:
 
 - `update`: a script that uses this can break.
 - `check`: the same field, file or exit status can now mean something else.
@@ -303,7 +349,7 @@ requests, and does not look for or read your scripts or saved results. The commo
 file options still apply: `--config` or `--profile` reads a configuration file, and
 `--output` writes the report to the file you name.
 
-The report lists differences that were confirmed between the two releases. It is not
+The report lists differences that were confirmed between the releases. It is not
 a comparison of every limit that applies while a command runs, such as file sizes and
 record counts.
 

@@ -370,7 +370,7 @@ import {
   SERVICE_DEPENDENCY_SIGNATURE_AUDIT_VERSION,
 } from './service-dependency-signature-audit.mts';
 import { CISA_KEV_STATUS_SCHEMA, CISA_KEV_STATUS_VERSION } from './cisa-kev-catalog-status.mts';
-import { CLI_PACKAGE_REPORT_SCHEMA, CLI_PACKAGE_REPORT_VERSION } from './cli-package.mts';
+import { CLI_PACKAGE_REPORT_SCHEMA, CLI_PACKAGE_REPORT_VERSION } from './cli-package-contract.mts';
 import { COMMON_INFRASTRUCTURE_SCHEMA, COMMON_INFRASTRUCTURE_VERSION, MAX_SNAPSHOT_BYTES } from '../packages/contracts/common-infrastructure.mts';
 import {
   FIRST_USE_STUDY_REPORT_SCHEMA,
@@ -392,7 +392,7 @@ import {
   REGISTRY_FIXTURE_FRESHNESS_SCHEMA,
   REGISTRY_FIXTURE_FRESHNESS_VERSION,
 } from './registry-fixture-freshness.mts';
-import { RELEASE_VERSION_CHECK_SCHEMA, RELEASE_VERSION_CHECK_VERSION } from './release-version-check.mts';
+import { RELEASE_VERSION_CHECK_SCHEMA, RELEASE_VERSION_CHECK_VERSION } from './release-version-contract.mts';
 import {
   REVIEWED_ACCURACY_INTAKE_SCHEMA,
   REVIEWED_ACCURACY_INTAKE_VERSION,

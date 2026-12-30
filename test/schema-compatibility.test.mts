@@ -113,7 +113,7 @@ import {
 import {
   buildWatchlistExport,
   WATCHLIST_SCHEMA,
-  WATCHLIST_SCHEMA_VERSION,
+  WATCHLIST_EXCHANGE_VERSION,
 } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import {
   buildCliBulkDocument,
@@ -820,7 +820,7 @@ describe('schema compatibility inventory', () => {
         buildCampaignTemporalReview([], []),
         NOW,
       ), CAMPAIGN_TEMPORAL_REVIEW_SCHEMA, CAMPAIGN_TEMPORAL_REVIEW_VERSION],
-      ['export.watchlists', buildWatchlistExport({}, NOW), WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION],
+      ['export.watchlists', buildWatchlistExport({}, NOW), WATCHLIST_SCHEMA, WATCHLIST_EXCHANGE_VERSION],
       ['export.shortlist', buildShortlistExport([], NOW), SHORTLIST_SCHEMA, SHORTLIST_SCHEMA_VERSION],
       ['export.detection-rules', buildDetectionRuleExport([], NOW), DETECTION_RULE_SCHEMA, DETECTION_RULE_SCHEMA_VERSION],
       ['export.relationship-observations', buildRelationshipObservationExport([], NOW), RELATIONSHIP_OBSERVATION_SCHEMA, RELATIONSHIP_OBSERVATION_SCHEMA_VERSION],

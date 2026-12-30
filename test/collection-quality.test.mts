@@ -8,6 +8,7 @@ import { compareCaseEvidence, caseEvidenceIncomparableReasons, normalizeSnapshot
 import { publishedCaseEvidenceTimelineForVerification } from '../packages/cases/case-evidence-model.mts';
 import { appendWatchlistScan, normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore, WATCHLIST_SCHEMA_VERSION } from '../packages/workspace/watchlist-store.mts';
+import { WATCHLIST_EXCHANGE_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { normalizeBulkSessionStore, serializeBulkSessionStore } from '../packages/workspace/bulk-session-model.mts';
 import { fromBulkSessionResult, toBulkSessionResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
 import { buildLookupWatchlistRecord } from '../frontend/src/lib/analysis/lookup-watchlist-handoff.ts';
@@ -199,7 +200,7 @@ describe('Watchlist qualified baselines', () => {
     const handoff = requiredValue(buildLookupWatchlistRecord('example.test', raw(), 'deep'));
     const entry = appendWatchlistScan(null, [handoff], { checkedAt: NOW }).entry;
     const document = buildWatchlistExport({ Review: entry }, NOW);
-    assert.equal(document.version, WATCHLIST_SCHEMA_VERSION);
+    assert.equal(document.version, WATCHLIST_EXCHANGE_VERSION);
     assert.deepEqual(mergeWatchlistStores({}, document).watchlists.Review!.results[0]!.webCollectionQuality, COMPLETE);
     assert.throws(() => normalizeWatchlistStore({ ...document, version: 2 }), /requires? Watchlist schema/u);
     assert.throws(() => normalizeWatchlistStore({ ...document, version: 2, watchlists: { Review: { results: [raw()] } } }), /quality requires Watchlist schema/u);

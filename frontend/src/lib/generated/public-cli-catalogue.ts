@@ -77,10 +77,11 @@ const SHARED_COMMAND_OPTIONS = [
   {
     "option": "--upgrade-from",
     "scope": "command",
-    "usage": "--upgrade-from \u003c2.14.0>",
+    "usage": "--upgrade-from \u003c2.14.0|3.0.0>",
     "description": "List compatibility changes for scripts since this earlier release, without running any checks. Other releases are refused.",
     "values": [
-      "2.14.0"
+      "2.14.0",
+      "3.0.0"
     ],
     "repeatable": false,
     "ranges": [],
@@ -2235,7 +2236,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "description": "Check the supported runtime and local terminal capabilities, or list compatibility changes for scripts since an earlier release.",
       "group": "utilities",
       "common": true,
-      "usage": "whoisleuth doctor [--json|--summary-json] [--network] [--upgrade-from \u003c2.14.0>] [--quiet] [--no-color]",
+      "usage": "whoisleuth doctor [--json|--summary-json] [--network] [--upgrade-from \u003c2.14.0|3.0.0>] [--quiet] [--no-color]",
       "example": "whoisleuth doctor --json\n  whoisleuth doctor --upgrade-from 2.14.0",
       "boundary": "The default check is offline. Public DNS, HTTPS and port 43 checks run only with --network. --summary-json omits private context and free-form diagnostic details. --upgrade-from prints a fixed report. It runs no checks, makes no requests and does not look for or read your scripts or saved results. The common file options still apply: --config or --profile reads a configuration file, and --output writes the report to the file you name.",
       "collection": {

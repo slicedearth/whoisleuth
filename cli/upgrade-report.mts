@@ -1,15 +1,14 @@
 // What a script written for an earlier release has to know about this one.
 //
 // This module is fixed text. It runs no command, opens no file, reads no Git history and makes no request. The runner
-// handles the common --config, --profile and --output options. test/cli-upgrade-report.test.mts compares it with the published 2.14.0 contract and with the
-// installed command registry and schema inventory, and runs every example. A missing or outdated entry fails there.
+// handles the common --config, --profile and --output options. Each entry belongs to the release that made the change and
+// says what that release does, so versions are written out here and do not follow later code. A report lists the entries of
+// every release after the earlier one. test/cli-upgrade-report.test.mts compares the reports with the recorded contracts and
+// with the installed command registry and schema inventory, and runs every example. A missing or wrong entry fails there.
 
 import { CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_REPORT_VERSION, type CliUpgradeSourceRelease } from '../packages/contracts/cli-doctor.mts';
-import {
-  LOCAL_MONITOR_REVIEW_SCHEMA, LOCAL_MONITOR_REVIEW_VERSION,
-  LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_STATE_SUPPORTED_VERSIONS, LOCAL_MONITOR_STATE_VERSION,
-} from '../packages/contracts/monitoring-plan.mts';
-import { WATCHLIST_EXPORT_SUPPORTED_VERSIONS, WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { LOCAL_MONITOR_REVIEW_SCHEMA, LOCAL_MONITOR_STATE_SCHEMA } from '../packages/contracts/monitoring-plan.mts';
+import { WATCHLIST_SCHEMA } from '../packages/contracts/workspace-portability.mts';
 import type { CliCommand } from './command-reference.mts';
 
 /** `update`: a script that uses this can break. `check`: the same field, file or exit status can now mean something else. `added`: new, and nothing earlier depends on it. */
@@ -21,7 +20,7 @@ type CliUpgradeOutput = Readonly<{
   /** Null when the earlier release had no such output. */
   previousVersion: number | null;
   currentVersion: number;
-  /** Versions that the installed commands accept as input. Empty when no command reads this output. */
+  /** Versions that the commands accept as input since this change. Empty when no command reads this output. */
   readsVersions: readonly number[];
 }>;
 
@@ -30,6 +29,8 @@ type CliUpgradeExit = Readonly<{ command: CliCommand; previous: readonly number[
 
 export type CliUpgradeChange = Readonly<{
   id: string;
+  /** The release that made the change. */
+  release: string;
   action: CliUpgradeAction;
   title: string;
   commands: readonly CliCommand[];
@@ -57,13 +58,14 @@ export type CliUpgradeReport = Readonly<{
 type ChangeInput = Pick<CliUpgradeChange, 'id' | 'action' | 'title' | 'commands' | 'previous' | 'current' | 'migration' | 'example'>
   & Partial<Pick<CliUpgradeChange, 'addedOptions' | 'outputs' | 'exits'>>;
 
-const change = (input: ChangeInput): CliUpgradeChange => ({
-  id: input.id, action: input.action, title: input.title, commands: input.commands,
+const changeIn = (release: string) => (input: ChangeInput): CliUpgradeChange => ({
+  id: input.id, release, action: input.action, title: input.title, commands: input.commands,
   addedOptions: input.addedOptions ?? [], outputs: input.outputs ?? [], exits: input.exits ?? [],
   previous: input.previous, current: input.current, migration: input.migration, example: input.example,
 });
 
-const CHANGES_SINCE_2_14: readonly CliUpgradeChange[] = [
+const change = changeIn('3.0.0');
+const CHANGES_IN_3_0: readonly CliUpgradeChange[] = [
   change({
     id: 'workflow-run-saved-run-kept', action: 'update', title: 'A text report no longer replaces a saved workflow',
     commands: ['workflow-run'], exits: [{ command: 'workflow-run', previous: [0, 4], current: 2 }],
@@ -81,18 +83,18 @@ const CHANGES_SINCE_2_14: readonly CliUpgradeChange[] = [
   change({
     id: 'watchlist-version', action: 'update', title: 'Exported Watchlists use a packed format',
     commands: ['watchlist-review', 'monitor-tick'],
-    outputs: [{ schema: WATCHLIST_SCHEMA, previousVersion: 7, currentVersion: WATCHLIST_SCHEMA_VERSION, readsVersions: WATCHLIST_EXPORT_SUPPORTED_VERSIONS }],
+    outputs: [{ schema: WATCHLIST_SCHEMA, previousVersion: 7, currentVersion: 9, readsVersions: [2, 3, 4, 5, 6, 7, 8, 9] }],
     previous: 'watchlist-review export and an approved monitor-tick --json wrote version 7, with one record for each domain in results.',
-    current: `Both write version ${WATCHLIST_SCHEMA_VERSION}. The names are in domains and their values are in columns under current. Both read versions ${Math.min(...WATCHLIST_EXPORT_SUPPORTED_VERSIONS)} to ${WATCHLIST_SCHEMA_VERSION}. In 2.14.0, watchlist-review plan and export exit 3 for input that holds a version ${WATCHLIST_SCHEMA_VERSION} list. monitor-tick exits 3 for a plan that holds one, with a version 1 or version 2 state file.`,
-    migration: 'Upgrade each computer that runs watchlist-review or monitor-tick on these files before you give it a new one, and update any script that reads results. Keep the version 7 files if you may return to 2.14.0, because this release does not write that version.',
-    example: { commands: ['whoisleuth watchlist-review export selection.json'], shows: `The exported document has version ${WATCHLIST_SCHEMA_VERSION}, and each list has domains instead of results.` },
+    current: 'Both write version 9. The names are in domains and their values are in columns under current. Both read versions 2 to 9. In 2.14.0, watchlist-review plan and export exit 3 for input that holds a version 9 list. monitor-tick exits 3 for a plan that holds one, with a version 1 or version 2 state file.',
+    migration: 'Upgrade each computer that runs watchlist-review or monitor-tick on these files before you give it a new one, and update any script that reads results. Keep the version 7 files if you may return to 2.14.0, because 3.0.0 does not write that version.',
+    example: { commands: ['whoisleuth watchlist-review export selection.json'], shows: 'The exported document has version 9, and each list has domains instead of results.' },
   }),
   change({
     id: 'monitor-state-version', action: 'update', title: 'The monitor-tick state file is rewritten in a newer format',
     commands: ['monitor-tick'],
-    outputs: [{ schema: LOCAL_MONITOR_STATE_SCHEMA, previousVersion: 1, currentVersion: LOCAL_MONITOR_STATE_VERSION, readsVersions: LOCAL_MONITOR_STATE_SUPPORTED_VERSIONS }],
+    outputs: [{ schema: LOCAL_MONITOR_STATE_SCHEMA, previousVersion: 1, currentVersion: 2, readsVersions: [1, 2] }],
     previous: 'The state file was version 1.',
-    current: `monitor-tick and monitor-review read versions 1 and ${LOCAL_MONITOR_STATE_VERSION}. The next cycle or review that is saved writes version ${LOCAL_MONITOR_STATE_VERSION}. --preview-state does not change the file. In 2.14.0, monitor-tick exits 2 for a version ${LOCAL_MONITOR_STATE_VERSION} file when the plan is one that it can read, also with --preview-state. It makes no lookups and leaves the file alone.`,
+    current: 'monitor-tick and monitor-review read versions 1 and 2. The next cycle or review that is saved writes version 2. --preview-state does not change the file. In 2.14.0, monitor-tick exits 2 for a version 2 file when the plan is one that it can read, also with --preview-state. It makes no lookups and leaves the file alone.',
     migration: 'Copy the state file, and the plan with its version 7 lists, before the first approved cycle. Use one CLI release for each state file.',
     example: { commands: ['whoisleuth monitor-tick plan.json --state monitor-state.json --preview-state --json'], shows: 'The preview reads a version 1 state file and does not change it.' },
   }),
@@ -218,7 +220,7 @@ const CHANGES_SINCE_2_14: readonly CliUpgradeChange[] = [
   change({
     id: 'monitor-review', action: 'added', title: 'Review what local monitoring found',
     commands: ['monitor-review'], exits: [{ command: 'monitor-review', previous: [2], current: 0 }],
-    outputs: [{ schema: LOCAL_MONITOR_REVIEW_SCHEMA, previousVersion: null, currentVersion: LOCAL_MONITOR_REVIEW_VERSION, readsVersions: [] }],
+    outputs: [{ schema: LOCAL_MONITOR_REVIEW_SCHEMA, previousVersion: null, currentVersion: 1, readsVersions: [] }],
     previous: 'There was no such command.',
     current: 'monitor-review lists the changes in a monitor-tick state file that nobody has reviewed. It changes the file only with --acknowledge.',
     migration: 'Nothing to change. Check for the command before a shared script uses it, because 2.14.0 exits 2.',
@@ -236,7 +238,7 @@ const CHANGES_SINCE_2_14: readonly CliUpgradeChange[] = [
   change({
     id: 'doctor-upgrade-from', action: 'added', title: 'Read this report',
     commands: ['doctor'], addedOptions: ['--upgrade-from'], exits: [{ command: 'doctor', previous: [2], current: 0 }],
-    outputs: [{ schema: CLI_UPGRADE_REPORT_SCHEMA, previousVersion: null, currentVersion: CLI_UPGRADE_REPORT_VERSION, readsVersions: [] }],
+    outputs: [{ schema: CLI_UPGRADE_REPORT_SCHEMA, previousVersion: null, currentVersion: 1, readsVersions: [] }],
     previous: 'doctor had no such option.',
     current: 'doctor --upgrade-from 2.14.0 prints this report as text or JSON. Without the option, doctor still writes its runtime report.',
     migration: 'Nothing to change.',
@@ -244,29 +246,34 @@ const CHANGES_SINCE_2_14: readonly CliUpgradeChange[] = [
   }),
 ];
 
-const LIMITATIONS: readonly string[] = [
-  'Every 2.14.0 command and option still exists, with the same defined choices and number ranges, and the list of exit statuses is the same. A command can still refuse an input or a combination that it accepted before, as the entries above say.',
+/** The changes of each release, oldest first. A later release that adds something gets a list of its own here. */
+const CHANGES: readonly CliUpgradeChange[] = [...CHANGES_IN_3_0];
+const isLater = (left: string, right: string) => left.localeCompare(right, 'en', { numeric: true }) > 0;
+
+const limitations = (previousRelease: string, changed: boolean): readonly string[] => [
+  `Every ${previousRelease} command and option still exists, with the same defined choices and number ranges or wider ones, and the list of exit statuses is the same.${changed ? ' A command can still refuse an input or a combination that it accepted before, as the entries above say.' : ''}`,
   'Limits that apply while a command runs, such as file sizes, record counts and request limits, were not compared as a whole. An entry names one only where it was tested.',
-  'The report covers commands, options, output versions, exit statuses, saved files and JSON values. Terminal wording and help text also changed. Use --json in scripts.',
+  'The report covers commands, options, output versions, exit statuses, saved files and JSON values. Terminal wording and help text can also change. Use --json in scripts.',
   'An entry that names a command or a file version applies to that command and version only. The report does not look for or read your scripts or saved results, and it runs none of the examples.',
 ];
 
-function buildCliUpgradeReport(previousRelease: CliUpgradeSourceRelease, installedRelease: string): CliUpgradeReport {
+function buildCliUpgradeReport(previousRelease: CliUpgradeSourceRelease, installedRelease: string, all = CHANGES): CliUpgradeReport {
+  const changes = all.filter(item => isLater(item.release, previousRelease));
   return {
     schema: CLI_UPGRADE_REPORT_SCHEMA, version: CLI_UPGRADE_REPORT_VERSION, previousRelease, installedRelease,
-    removedCommands: [], removedOptions: [], changes: CHANGES_SINCE_2_14, limitations: LIMITATIONS,
+    removedCommands: [], removedOptions: [], changes, limitations: limitations(previousRelease, changes.length > 0),
   };
 }
 
 const ACTION_HEADINGS: Readonly<Record<CliUpgradeAction, string>> = Object.freeze({
-  update: 'Update scripts that use these', check: 'Check scripts that depend on these', added: 'New in this release',
+  update: 'Update scripts that use these', check: 'Check scripts that depend on these', added: 'New commands and options',
 });
 
 function outputText({ schema, previousVersion, currentVersion }: CliUpgradeOutput): string {
   return `${schema} ${previousVersion === null ? `version ${currentVersion}, new` : `was version ${previousVersion}, now ${currentVersion}`}`;
 }
 
-function changeLines(item: CliUpgradeChange, report: CliUpgradeReport): string[] {
+function changeLines(item: CliUpgradeChange): string[] {
   const row = (label: string, value: string) => `  ${label.padEnd(12)} ${value}`;
   return [
     item.title,
@@ -274,8 +281,8 @@ function changeLines(item: CliUpgradeChange, report: CliUpgradeReport): string[]
     ...(item.addedOptions.length ? [row('New options', item.addedOptions.join(', '))] : []),
     ...item.outputs.map(output => row('Output', outputText(output))),
     ...item.exits.map(exit => row('Exit status', `${exit.command}: was ${exit.previous.join(' or ')}, now ${exit.current}`)),
-    row(report.previousRelease, item.previous),
-    row(report.installedRelease, item.current),
+    row('Before', item.previous),
+    row(`Since ${item.release}`, item.current),
     row('What to do', item.migration),
     row('Example', item.example.shows),
     ...item.example.commands.map(command => `    ${command}`),
@@ -287,8 +294,9 @@ function formatCliUpgradeReport(report: CliUpgradeReport): string {
   const lines = [`Changes for scripts from ${report.previousRelease} to ${report.installedRelease}`, ''];
   for (const action of CLI_UPGRADE_ACTIONS) {
     const items = report.changes.filter(item => item.action === action);
-    if (items.length) lines.push(`${ACTION_HEADINGS[action]}:`, '', ...items.flatMap(item => changeLines(item, report)));
+    if (items.length) lines.push(`${ACTION_HEADINGS[action]}:`, '', ...items.flatMap(changeLines));
   }
+  if (!report.changes.length) lines.push(report.previousRelease === report.installedRelease ? 'This is the same release, so there is nothing to change.' : 'Nothing that this report covers has changed.', '');
   lines.push('Removed:', `  Commands     ${report.removedCommands.join(', ') || 'none'}`, `  Options      ${report.removedOptions.join(', ') || 'none'}`, '', 'Limits:', ...report.limitations.map(item => `  ${item}`));
   return `${lines.join('\n')}\n`;
 }

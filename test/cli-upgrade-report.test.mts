@@ -11,7 +11,7 @@ import EXIT_CODES from '../cli/exit-codes.mts';
 import { runCli } from '../cli/runner.mts';
 import { buildCliUpgradeReport, CLI_UPGRADE_ACTIONS, formatCliUpgradeReport, type CliUpgradeReport } from '../cli/upgrade-report.mts';
 import { CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_SOURCE_RELEASES } from '../packages/contracts/cli-doctor.mts';
-import type { CliGrammarConstraint, CliOptionSpec, CliPositionalSpec } from '../packages/contracts/cli-grammar.mts';
+import { commandOptionForms, optionForm, positionalForm, ruleForm, type CliPublicContract } from '../tools/cli-public-contract.mts';
 import { createInstalledCliRunner } from '../tools/installed-cli-check.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
 
@@ -42,29 +42,16 @@ function workspace(files: Record<string, unknown> = {}) {
   return { path, save, run, read: (name: string) => readFileSync(path(name), 'utf8'), names: () => readdirSync(root).sort() };
 }
 
-// The published contract, written from the v2.14.0 sources, and the same facts read from this build.
+// The recorded contracts, and the same facts read from this build. 2.14.0 was written down from its published sources in a
+// slightly different layout.
 
-type PreviousContract = Readonly<{
-  release: string; commit: string;
-  commands: Record<string, { network: string; positionals: string[]; rules: string[] }>;
-  options: Record<string, 'all' | string[] | { except: string[] }>;
-  outputs: Record<string, [string | null, number, number[]]>;
-  exitCodes: Record<string, number>;
+type Recorded = Readonly<{
+  release: string;
+  commands: Readonly<Record<string, Readonly<{ positionals: readonly string[]; rules: readonly string[]; network?: string }>>>;
+  options: CliPublicContract['options']; outputs: CliPublicContract['outputs']; exitCodes: Readonly<Record<string, number>>;
 }>;
-const previous = JSON.parse(fixture('cli-release-2.14.0/contract.json')) as PreviousContract;
-const range = (value: CliOptionSpec['integerRanges'][number]) => `${value.minimum}-${value.maximum}${value.whenOptionPresent ? ` with ${value.whenOptionPresent}` : ''}`;
-const optionForm = (value: CliOptionSpec) => [value.option, value.valueKind, value.occurrence, ...(value.values.length ? [value.values.join('|')] : []),
-  ...(value.integerRanges.length ? [value.integerRanges.map(range).join('; ')] : []), ...(value.acceptsOptionLikeValue ? ['option-like value'] : [])].join(', ');
-const positionalForm = (value: CliPositionalSpec) => [value.name, value.valueKind, `${value.minimum}-${value.maximum}`, value.inputSource, ...(value.values.length ? [value.values.join('|')] : []),
-  ...(value.requiredWhenOptions.length ? [`required with ${value.requiredWhenOptions.join(' ')}`] : [])].join(', ');
-function ruleForm(value: CliGrammarConstraint): string {
-  if ('options' in value) return `${value.kind}: ${value.options.join(' ')}`;
-  if ('requiredOptions' in value) return `${value.option} ${value.kind}: ${value.requiredOptions.join(' ')}`;
-  return `${value.option}${'value' in value && value.value ? ` ${value.value}` : ''} ${value.kind}: ${value.excludedOptions.join(' ')}`;
-}
-const names = Object.keys(previous.commands);
-const previousOptions = (command: string) => Object.entries(previous.options)
-  .filter(([, users]) => users === 'all' || (Array.isArray(users) ? users.includes(command) : !users.except.includes(command))).map(([form]) => form);
+const recorded = new Map(CLI_UPGRADE_SOURCE_RELEASES.map(release => [release, JSON.parse(fixture(`cli-release-${release}/contract.json`)) as Recorded]));
+const previous = recorded.get('2.14.0')!;
 const current = new Map(CLI_COMMAND_REGISTRY.map(({ command }) => {
   const { grammar, execution } = commandDefinition(command);
   return [command as string, { network: execution.networkEffect as string, positionals: grammar.positionals.map(positionalForm), options: grammar.options.map(optionForm), rules: grammar.constraints.map(ruleForm) }];
@@ -80,54 +67,89 @@ const OUTSIDE_THE_CLI: Readonly<Record<string, string>> = {
   'export.monitor-choice-note': 'a note that only the browser saves, in builds that have it',
 };
 const declaredSchemas = new Set(CLI_COMMAND_REGISTRY.flatMap(({ command }) => commandDefinition(command).documentation.supportedSchemaIdentifiers));
-const changedSince = (entries: readonly InventoryEntry[]) => entries.filter(entry => {
-  const before = previous.outputs[entry.id];
-  return !before || before[1] !== entry.currentVersion || JSON.stringify(before[2]) !== JSON.stringify(entry.supportedVersions);
+/** The 3.0.0 record leaves out the browser and hosted stores, and has no written version for a format that no command writes. */
+const changedSince = (entries: readonly InventoryEntry[], from: Recorded) => entries.filter(entry => {
+  const before = from.outputs[entry.id];
+  if (!before) return from.release === '2.14.0' || /^(?:cli|export|import|filesystem)\./u.test(entry.id) && !entry.owner.startsWith('tools/');
+  return (before[1] ?? entry.currentVersion) !== entry.currentVersion || JSON.stringify(before[2]) !== JSON.stringify(entry.supportedVersions);
 });
 /** Changed formats that the report leaves out without a reason. An exception ends as soon as a command declares the format. */
-const unexplained = (entries: readonly InventoryEntry[]) => changedSince(entries)
-  .filter(entry => !report.changes.some(item => item.outputs.some(output => output.schema === entry.schema)))
+const unexplained = (entries: readonly InventoryEntry[], from = previous, against = report) => changedSince(entries, from)
+  .filter(entry => !against.changes.some(item => item.outputs.some(output => output.schema === entry.schema)))
   .filter(entry => !(entry.id in OUTSIDE_THE_CLI) || (entry.schema !== null && declaredSchemas.has(entry.schema)))
   .map(entry => entry.id as string);
+/** Commands and options that the report does not name as added, and named ones that are not new. */
+function unlisted(from: Recorded, against: CliUpgradeReport, now: ReadonlyMap<string, Readonly<{ options: readonly string[] }>> = current) {
+  const names = Object.keys(from.commands), added = missing([...now.keys()], names), options: string[] = [];
+  for (const command of names) for (const form of missing(now.get(command)?.options ?? [], commandOptionForms(from, command))) options.push(`${command} ${form.split(',')[0]}`);
+  const listedCommands = against.changes.filter(item => item.action === 'added' && !item.addedOptions.length).flatMap(item => item.commands as readonly string[]);
+  const listedOptions = against.changes.flatMap(item => item.commands.flatMap(command => item.addedOptions.map(option => `${command} ${option}`)));
+  return [...missing(added, listedCommands), ...missing(options, listedOptions), ...missing(listedCommands, added), ...missing(listedOptions, options)];
+}
 
-describe('CLI upgrade report against the published 2.14.0 contract', () => {
+for (const [release, from] of recorded) describe(`CLI upgrade report against the recorded ${release} contract`, () => {
+  const names = Object.keys(from.commands), against = buildCliUpgradeReport(release, '3.0.0');
+
   test('lists every command and option that was added, and removes none', () => {
-    assert.equal(previous.release, '2.14.0');
-    const added = missing([...current.keys()], names);
-    assert.deepEqual(missing(names, [...current.keys()]), report.removedCommands);
-    assert.deepEqual(report.changes.filter(item => item.action === 'added' && !item.addedOptions.length).flatMap(item => item.commands), added);
-    const options: string[] = [], removed: string[] = [];
+    assert.equal(from.release, release);
+    assert.deepEqual(missing(names, [...current.keys()]), against.removedCommands);
+    assert.deepEqual(unlisted(from, against), []);
+    const removed: string[] = [];
     for (const command of names) {
-      const before = previousOptions(command), now = current.get(command)!;
+      const before = commandOptionForms(from, command), now = current.get(command)!;
       removed.push(...missing(before, now.options));
-      for (const form of missing(now.options, before)) options.push(`${command} ${form.split(',')[0]}`);
-      assert.deepEqual(now.positionals, previous.commands[command]!.positionals, command);
-      assert.equal(now.network, previous.commands[command]!.network, command);
-      assert.deepEqual(missing(previous.commands[command]!.rules, now.rules), [], command);
+      assert.deepEqual(now.positionals, from.commands[command]!.positionals, command);
+      if (from.commands[command]!.network) assert.equal(now.network, from.commands[command]!.network, command);
+      assert.deepEqual(missing(from.commands[command]!.rules, now.rules), [], command);
       // A new rule may only concern an option that is itself new, or an earlier command line could now be refused.
       const newOptions = missing(now.options, before).map(form => form.split(',')[0]!);
-      for (const rule of missing(now.rules, previous.commands[command]!.rules)) assert.ok(newOptions.some(option => rule.startsWith(`${option} `)), `${command}: ${rule}`);
+      for (const rule of missing(now.rules, from.commands[command]!.rules)) assert.ok(newOptions.some(option => rule.startsWith(`${option} `)), `${command}: ${rule}`);
     }
-    assert.deepEqual(removed, report.removedOptions);
-    assert.deepEqual(report.changes.flatMap(item => item.commands.flatMap(command => item.addedOptions.map(option => `${command} ${option}`))).sort(), options.sort());
-    assert.deepEqual(EXIT_CODES, previous.exitCodes);
+    assert.deepEqual(removed, against.removedOptions);
+    assert.deepEqual(EXIT_CODES, from.exitCodes);
   });
 
   test('gives the exact versions of every changed CLI format and leaves out no change', () => {
     const { entries } = buildSchemaCompatibilityInventory();
-    const inventory = new Map(entries.map(entry => [entry.id as string, entry]));
-    assert.deepEqual(missing(Object.keys(previous.outputs), [...inventory.keys()]), []);
-    const changed = changedSince(entries);
-    assert.deepEqual(unexplained(entries), []);
-    const listed = report.changes.flatMap(item => item.outputs);
-    assert.equal(new Set(listed.map(output => output.schema)).size, listed.length);
-    for (const output of listed) {
-      const entry = changed.find(item => item.schema === output.schema);
-      assert.ok(entry, `${output.schema} has not changed since ${previous.release}`);
-      assert.equal(output.currentVersion, entry.currentVersion, output.schema);
-      assert.equal(output.previousVersion, previous.outputs[entry.id]?.[1] ?? null, output.schema);
-      if (output.readsVersions.length) assert.deepEqual([...output.readsVersions].sort((a, b) => a - b), [...entry.supportedVersions].sort((a, b) => a - b), output.schema);
+    assert.deepEqual(missing(Object.keys(from.outputs), entries.map(entry => entry.id)), []);
+    const changed = changedSince(entries, from);
+    assert.deepEqual(unexplained(entries, from, against), []);
+    // Entries of several releases can name one format. Together they lead from the recorded versions to the installed ones.
+    const outputs = against.changes.flatMap(item => item.outputs);
+    for (const schema of new Set(outputs.map(output => output.schema))) {
+      const listed = outputs.filter(output => output.schema === schema), entry = changed.find(item => item.schema === schema), reads = new Set(listed.flatMap(output => output.readsVersions));
+      assert.ok(entry, `${schema} has not changed since ${release}`);
+      assert.equal(listed.at(-1)!.currentVersion, entry.currentVersion, schema);
+      assert.equal(listed[0]!.previousVersion, from.outputs[entry.id]?.[1] ?? null, schema);
+      if (reads.size) assert.deepEqual([...reads].sort((a, b) => a - b), [...entry.supportedVersions].sort((a, b) => a - b), schema);
     }
+  });
+});
+
+describe('CLI upgrade report', () => {
+  test('starts from every recorded release and from no other one', () => {
+    const releases = readdirSync(new URL('./fixtures/', import.meta.url)).filter(name => name.startsWith('cli-release-')).map(name => name.slice('cli-release-'.length));
+    assert.deepEqual([...CLI_UPGRADE_SOURCE_RELEASES].sort(), releases.sort());
+  });
+
+  test('adds up the changes of every release after the earlier one', () => {
+    // A later release exists only here.
+    const later = { ...report.changes.at(-1)!, id: 'example-later-change', release: '3.1.0' }, all = [...report.changes, later];
+    const ids = (from: '2.14.0' | '3.0.0') => buildCliUpgradeReport(from, '3.1.0', all).changes.map(item => `${item.release} ${item.id}`);
+    assert.deepEqual(ids('2.14.0'), [...report.changes.map(item => `3.0.0 ${item.id}`), '3.1.0 example-later-change']);
+    assert.deepEqual(ids('3.0.0'), ['3.1.0 example-later-change']);
+    assert.ok(formatCliUpgradeReport(buildCliUpgradeReport('3.0.0', '3.1.0', all)).includes('Since 3.1.0'));
+    assert.ok(report.changes.every(item => item.release === '3.0.0'));
+  });
+
+  test('notices a later addition that no entry lists', () => {
+    const from = recorded.get('3.0.0')!, none = buildCliUpgradeReport('3.0.0', '3.1.0');
+    assert.deepEqual(none.changes, []);
+    const now = new Map([...current].map(([command, value]) => [command, command === 'diff' ? { ...value, options: [...value.options, '--example, flag, idempotent'] } : value]));
+    now.set('example-review', current.get('diff')!);
+    assert.deepEqual(unlisted(from, none, now), ['example-review', 'diff --example']);
+    const { entries } = buildSchemaCompatibilityInventory(), like = entries.find(entry => entry.id === 'cli.doctor')!;
+    assert.deepEqual(unexplained([...entries, { ...like, id: 'cli.example-review', schema: 'whoisleuth.cli.example-review' } as unknown as InventoryEntry], from, none), ['cli.example-review']);
   });
 
   test('accepts a new browser-only note, but no other new or changed format', () => {
@@ -191,8 +213,18 @@ describe('doctor --upgrade-from', () => {
     for (const action of CLI_UPGRADE_ACTIONS) assert.ok(value.changes.some(item => item.action === action), action);
   });
 
+  test('says so when nothing has changed since the installed release', async () => {
+    const json = await doctor(['--upgrade-from', '3.0.0', '--json']), text = await doctor(['--upgrade-from', '3.0.0']);
+    assert.deepEqual([json.code, json.stderr, text.code, text.stderr], [EXIT_CODES.SUCCESS, '', EXIT_CODES.SUCCESS, '']);
+    const value = json.json() as CliUpgradeReport;
+    assert.deepEqual([value.previousRelease, value.changes, value.removedCommands, value.removedOptions], ['3.0.0', [], [], []]);
+    assert.ok(!text.stdout.includes('2.14.0'));
+    const lines = (stdout: string) => stdout.split('\n').filter(Boolean).length;
+    assert.ok(lines(text.stdout) > 0 && lines(text.stdout) < lines((await doctor(['--upgrade-from', '2.14.0'])).stdout));
+  });
+
   test('refuses a release that was not compared and options that would run or hide something', async () => {
-    const releases = ['2.13.0', '3.0.0', 'v2.14.0', 'latest', ''].map(release => ['--upgrade-from', release]);
+    const releases = ['2.13.0', '3.0.1', '3.1.0', 'v2.14.0', 'latest', ''].map(release => ['--upgrade-from', release]);
     const mixed = [['--network'], ['--summary-json'], ['--quiet'], ['--upgrade-from', '2.14.0'], ['extra']].map(extra => ['--upgrade-from', '2.14.0', ...extra]);
     for (const args of [...releases, ['--upgrade-from'], ...mixed]) {
       assert.throws(() => parseCliArguments(['doctor', ...args]), CliUsageError, args.join(' '));

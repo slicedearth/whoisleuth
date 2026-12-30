@@ -10,7 +10,7 @@ import { mailWatchlistRows, nearlyShortenedWatchlists, noisyWatchlistRows, saveW
 import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
 import { buildWatchlistExport, normalizeWatchlistStore, packWatchlistStore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { buildMonitoringPlan } from '../packages/monitoring/monitoring-plan.mts';
-import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { WATCHLIST_EXCHANGE_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { watchlistV5Boundary } from '../test/helpers/watchlist-v5-boundary.mts';
 
 const WATCHLIST_KEY = 'whois-rdap-watchlist-v1';
@@ -158,7 +158,7 @@ test('a list of 2,000 changing domains opens with its monitoring plan, and a sma
   expect(normalizeWatchlistStore(plan.watchlists).watchlists).toEqual({ Small: lists.Small });
 });
 
-test('unknown Watchlist times remain visible and portable without invented dates', async ({ page }) => {
+test('unknown Watchlist times remain visible and portable without invented dates', async ({ page, browserName }) => {
   await seed(page, { Undated: { ...entry('undated.invalid'), updatedAt: null, history: [{
     checkedAt: null, mode: 'saved', resultCount: 1, conclusiveCount: 1, changeCount: 1, omittedChanges: 0,
     changes: [{ domain: 'undated.invalid', field: 'nameservers', before: ['ns1.example.test'],
@@ -183,8 +183,10 @@ test('unknown Watchlist times remain visible and portable without invented dates
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   const exported = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  expect(exported.version).toBe(WATCHLIST_SCHEMA_VERSION);
+  expect(exported.version).toBe(WATCHLIST_EXCHANGE_VERSION);
   expect(normalizeWatchlistStore(exported).watchlists.Undated!.history[0]!.checkedAt).toBeNull();
+  // Native macOS WebKit uses Option–Tab to include buttons.
+  const previousControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Shift+Tab' : 'Shift+Tab';
   for (const theme of ['dark', 'light']) for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
@@ -192,7 +194,10 @@ test('unknown Watchlist times remain visible and portable without invented dates
     await expect(page.locator('.history-summary')).toContainText('Times unknown');
     await expectNoHorizontalOverflow(page);
     if (width === 320) {
-      await row.getByRole('button', { name: 'History', exact: true }).focus();
+      // History keeps its focus from the theme before, so it is reached from the next button each time.
+      await row.getByRole('button', { name: 'Rescan in Bulk', exact: true }).focus();
+      await page.keyboard.press(previousControl);
+      await expect(row.getByRole('button', { name: 'History', exact: true })).toBeFocused();
       await expect(row.getByRole('button', { name: 'History', exact: true })).toBeInViewport({ ratio: 1 });
     }
     if (process.env.WHOISLEUTH_E2E_VISUAL_EVIDENCE === '1') {

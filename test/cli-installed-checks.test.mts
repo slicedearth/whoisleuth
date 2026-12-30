@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { resolveCliProfileArguments } from '../cli/config-profile.mts';
 import { runCli } from '../cli/runner.mts';
 import { createInstalledCliRunner, type RunInstalledCli } from '../tools/installed-cli-check.mts';
+import { checkInstalledCliContract } from '../tools/cli-contract-package-check.mts';
 import { checkInstalledCliDiscovery } from '../tools/cli-discovery-package-check.mts';
 import { checkInstalledCliEvidence } from '../tools/cli-evidence-package-check.mts';
 import { checkInstalledCliWorkflows, checkInstalledLocalMmdb } from '../tools/cli-workflow-package-check.mts';
@@ -71,6 +73,16 @@ const packets = [
     label: 'doctor', corrupt: (value: any) => { value.networkRequested = true; }, expected: /Installed offline doctor/u },
   { name: 'upgrade report', run: (directory: string, run: RunInstalledCli) => checkInstalledCliDiscovery(directory, version, run),
     label: 'upgrade report', corrupt: (value: any) => { value.installedRelease = value.previousRelease; }, expected: /Installed upgrade report returned the wrong contract/u },
+  ...([
+    ['a missing field', 'contract command catalogue', value => { for (const item of value.commands) delete item.usage; }, /no longer prints commands\[\]\.usage/u],
+    ['a field of another type', 'contract Lookup timeline', value => { value.summary = 'none'; }, /prints summary as string, not object/u],
+    ['an upgrade report that repeats a release', 'contract upgrade report from the first release', value => { value.changes = [{ release: '3.0.0' }]; }, /lists changes of 3\.0\.0 itself/u],
+    ['a relabelled exchange', 'contract Watchlist exchange', value => { value.version = 10; }, /not exported as version 9/u],
+    ['a lossy exchange', 'contract Watchlist read again', value => { delete Object.values<any>(value.watchlists)[0].current; }, /differs from the one that was read/u],
+    ['a changed default', 'contract default', value => { value.scope.concurrency = 8; }, /no longer set the Bulk concurrency/u],
+  ] as [string, string, (value: any) => void, RegExp][]).map(([name, label, corrupt, expected], index) => ({ repeats: index > 0,
+    name: `contract with ${name}`, run: (directory: string, run: RunInstalledCli) => checkInstalledCliContract(root, directory, version, run), label, corrupt, expected,
+  })),
   { name: 'evidence', run: (directory: string, run: RunInstalledCli) => checkInstalledCliEvidence(root, directory, run),
     label: 'evidence package verification', corrupt: (value: any) => { value.package.entries[1].byteLength = 9; }, expected: /Installed package round trip/u },
   { name: 'image derivation', run: (directory: string, run: RunInstalledCli) => checkInstalledCliEvidence(root, directory, run),
@@ -113,14 +125,16 @@ test('installed local database checks reject changed identity, metadata, stale a
 });
 
 for (const packet of packets) test(`installed ${packet.name} checks preserve independent expectations`, async context => {
-  for (const corrupt of [false, true]) await context.test(corrupt ? 'rejects changed behaviour' : 'accepts the offline workflow', async () => {
+  // The unchanged run of one check is enough for all of its faults.
+  for (const corrupt of 'repeats' in packet && packet.repeats ? [true] : [false, true]) await context.test(corrupt ? 'rejects changed behaviour' : 'accepts the offline workflow', async () => {
     const directory = await mkdtemp(join(tmpdir(), `installed-${packet.name}-`));
     let corrupted = false;
     try {
       const deny = () => { throw new Error('Package check attempted a network operation.'); };
       const task = packet.run(directory, async (args, label, expected = 0, diagnostics) => {
         let stdout = '', stderr = '';
-        const code = await runCli(args, {
+        // The entry point reads --config and --profile before it runs a command.
+        const code = await runCli(await resolveCliProfileArguments(args, { environment: {}, homeDirectory: directory }), {
           stdout: { write(value) { stdout += value; } }, stderr: { write(value) { stderr += value; } },
           runUnifiedLookup: deny, safeFetch: deny, resolvePublicAddresses: deny,
           whoisQuery: deny, fetchHomepage: deny, collectTlsIntelligence: deny,

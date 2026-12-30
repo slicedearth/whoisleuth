@@ -24,6 +24,23 @@ tasks.
 Use the committed lockfile. Do not replace it with an independently resolved
 dependency tree.
 
+### Node.js versions
+
+Four statements about Node.js are easy to confuse:
+
+| Statement | Where it is set | For 3.x |
+|---|---|---|
+| Which versions can install the project and the CLI | `engines` in `package.json` | 24 or later. A 3.x release does not raise it. |
+| Which version is tested in full | `.nvmrc` | One exact version of the Node.js 24 line. Use it for repository work. |
+| Which other version is checked | The CLI package job in `.github/workflows/ci.yml` | Node.js 26 runs the installed CLI package. |
+| Which versions get security fixes | The [Node.js release schedule](https://nodejs.org/en/about/previous-releases) | The Node.js project decides, not this one. |
+
+Take security updates for the tested version by changing `.nvmrc`. When the Node.js
+project announces the end of support for that line, move `.nvmrc` to a newer
+long-term support line before the date, and keep one check on Node.js 24 for as long
+as 3.x is released. Raising the `engines` minimum would stop existing
+installations from updating, so it waits for a new major version.
+
 ## Install and run
 
 ```bash
@@ -524,6 +541,7 @@ The less common commands below each have one narrow purpose:
 | Command | Purpose |
 | --- | --- |
 | `npm run schema:inventory` | Verify current schema ownership, compatibility and evidence-storage baselines. |
+| `npm run compatibility:check` | Compare this build with the Case contract baseline and with every recorded CLI contract. See [Keep the CLI contract](#keep-the-cli-contract). |
 | `npm run capabilities:check` | Verify generated capability and public-product projections. |
 | `npm run privacy:check` | Verify the generated privacy/data-flow catalogue. |
 | `npm run verification:ownership:check` | Account for every tracked file and unignored addition; report classified owners and conservative fallbacks separately. |
@@ -549,6 +567,35 @@ unavailable rather than zero. It reads checked-in assets only, performs no
 refresh or network request, and does not fail an ordinary run merely because an
 optional retained source has aged. Use `npm run sources:health -- --strict` for
 the explicit maintenance gate; each entry names its narrower strict command.
+
+### Keep the CLI contract
+
+`test/fixtures/cli-release-3.0.0/contract.json` records what scripts can depend on in
+3.0.0: commands, options, defaults, accepted command lines, requests, file formats,
+printed fields and exit codes. Every 3.x build is compared with it through the real
+parser and real command runs. [What stays the same in 3.x](cli.md#what-stays-the-same-in-3x)
+gives the rules. The comparison ignores help text and terminal wording.
+
+Additions pass. When the check reports a break, keep the earlier behaviour and give
+the new one an option of its own. Do not edit the record to make the check pass.
+
+A release that adds something gets a record beside the earlier ones, so that later
+releases keep the addition too:
+
+1. Set the new version, then run `node tools/cli-public-contract.mts --record`. It
+   first checks every earlier record. It refuses a build that breaks one, a release
+   that is already recorded, and a release that adds nothing, such as most patches.
+   If the file of a listed release is missing, restore it first. The command writes
+   nothing until then, and it starts a new history only for a new major version.
+2. Review the new file, and add the line that the command prints to `RECORDED` in
+   that tool. Never change or remove an earlier line. The check fails if a listed
+   record is missing, was changed or belongs to another release.
+3. Add the new release to `CLI_UPGRADE_SOURCE_RELEASES`, and list its changes in
+   `cli/upgrade-report.mts`. The test for the report fails while an addition is
+   missing.
+
+`compatibility:check` also fails when a new version adds something that is not yet
+recorded. The installed package check repeats the runs that need no network.
 
 Source refresh, catalogue updates and release publication are separate from
 ordinary verification. Use the corresponding guide or command help before

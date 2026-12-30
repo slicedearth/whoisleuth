@@ -88,7 +88,8 @@ const SHARED_OPTIONS = [
     "arity": 1,
     "valueKind": "enum",
     "values": [
-      "2.14.0"
+      "2.14.0",
+      "3.0.0"
     ],
     "integerRanges": [],
     "occurrence": "once",

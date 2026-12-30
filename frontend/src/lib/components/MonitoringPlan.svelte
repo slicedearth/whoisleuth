@@ -3,7 +3,7 @@
   import { buildMonitoringPlan, reviewMonitoringCapacity, type MonitoringTargetPolicy } from '../../../../packages/monitoring/monitoring-plan.mts';
   import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION, MONITORING_PURPOSES, type MonitoringPurpose } from '../../../../packages/contracts/monitoring-plan.mts';
   import { ALLOWED_SCHEDULE_INTERVAL_HOURS, MAX_SCHEDULED_DOMAINS } from '../../../../packages/monitoring/scheduled-monitor-model.mts';
-  import { packWatchlistStore } from '../../../../packages/workspace/watchlist-store.mts';
+  import { packWatchlistExchange } from '../../../../packages/workspace/watchlist-store.mts';
   import { WATCH_PRIORITIES } from '../../../../packages/workspace/brand-candidate-workflow.mts';
   import { downloadLocalFile } from '../download-local-file';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
@@ -16,8 +16,8 @@
   let selectedDomain = $state('');
   let maxLookupsPerDay = $state(MAX_SCHEDULED_DOMAINS);
   let open = $state(false);
-  // The plan reader accepts a large list only in its saved form. The download holds the same document.
-  const watchlists = $derived(packWatchlistStore({ [name]: entry }));
+  // The plan reader accepts a large list only in its packed form. The download holds the same document, in the version that files use.
+  const watchlists = $derived(packWatchlistExchange({ [name]: entry }));
   const domains = $derived(new Set(entry.membershipRecovery ? [] : watchlistActiveDomains(entry)));
   const input = $derived({ schema: MONITORING_PLAN_INPUT_SCHEMA, version: MONITORING_PLAN_VERSION, watchlists, purpose, intervalHours,
     targetPolicies: Object.values(policies).filter(policy => domains.has(policy.domain)), maxLookupsPerDay });

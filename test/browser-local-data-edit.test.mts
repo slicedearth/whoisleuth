@@ -11,7 +11,7 @@ import { applyWatchlistEdit, type WatchlistEdit } from '../frontend/src/lib/loca
 import { waitingWatchlistRows } from '../frontend/src/lib/analysis/watchlist-review-rows.ts';
 import { applyWatchlistReviewDecision } from '../packages/monitoring/watchlist-context-review.mts';
 import type { AnalystReviewStateStore } from '../packages/monitoring/analyst-review-state.mts';
-import { WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { WATCHLIST_SCHEMA, WATCHLIST_EXCHANGE_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { applyReviewedWatchlistUpdate, normalizeWatchlistStore, planWatchlistUpdate, serializeWatchlistExport, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { checked, LocalWorker, MemoryStorage } from './local-data-fixture.mts';
 
@@ -195,7 +195,7 @@ for (const [label, codecOf] of [
     await first.provider.close();
 
     const exported = JSON.parse(serializeWatchlistExport(await (await workspace((await codecOf()).codec, createWorker, LISTS, storage)).read(), TIMED_EXPORT));
-    assert.deepEqual([exported.schema, exported.version, exported.exportedAt], [WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION, TIMED_EXPORT]);
+    assert.deepEqual([exported.schema, exported.version, exported.exportedAt], [WATCHLIST_SCHEMA, WATCHLIST_EXCHANGE_VERSION, TIMED_EXPORT]);
     assertOriginalTimes(normalizeWatchlistStore(exported).watchlists, [TIMED_REVIEW]);
   });
 

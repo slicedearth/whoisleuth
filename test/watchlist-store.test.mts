@@ -24,6 +24,7 @@ import {
 import { mergeHostedWatchlist, resolveWatchlistMutationTarget } from '../frontend/src/lib/watchlists.ts';
 import { sameData } from '../frontend/src/lib/same-data.ts';
 import { registrationFieldSource } from '../packages/evidence/registration-nameservers.mts';
+import { WATCHLIST_EXCHANGE_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { appendWatchlistScan, watchlistActiveDomains, MAX_WATCHLIST_DOMAINS } from '../packages/workspace/watchlist-history.mts';
 import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
@@ -463,7 +464,7 @@ test('Watchlist 7 bounds other publishers to comparable registration values on b
   const switched = saveRows(first, [{ ...other, observedAt: T1 }]).watchlists;
   const gap = saveRows(switched, [{ ...other, observedAt: T2,
     sourceCoverage: [{ source: 'whois', state: 'partial' }, { source: 'availability', state: 'complete' }] }], 'replace').watchlists;
-  const file = { schema: WATCHLIST_SCHEMA, version: WATCHLIST_SCHEMA_VERSION, watchlists: JSON.parse(JSON.stringify(gap)) };
+  const file = { schema: WATCHLIST_SCHEMA, version: WATCHLIST_EXCHANGE_VERSION, watchlists: JSON.parse(JSON.stringify(gap)) };
   const alternates = file.watchlists.Review.baseline[0].registrationAlternates;
   const fields = ['createdDate', 'expiryDate', 'nameservers', 'privacyProtected', 'registrarName'];
   assert.deepEqual(Object.keys(alternates).sort(), fields);
@@ -685,7 +686,7 @@ test('imports preserve newer or equally dated local watchlist observations and h
   const before = structuredClone(local);
   for (const updatedAt of ['2025-01-01T00:00:00Z', NOW, 'invalid', undefined]) {
     const result = mergeWatchlistStores(local, {
-      schema: WATCHLIST_SCHEMA, version: WATCHLIST_SCHEMA_VERSION,
+      schema: WATCHLIST_SCHEMA, version: WATCHLIST_EXCHANGE_VERSION,
       watchlists: { Local: entry({ updatedAt, results: [{ domain: 'older.example' }] }) },
     });
     assert.deepEqual(result.watchlists, expected);
@@ -699,14 +700,14 @@ test('imports reject unrelated, malformed, and future schemas', () => {
   assert.throws(() => mergeWatchlistStores({}, { Priority: entry() }), /not a WHOISleuth watchlist export/i);
   assert.throws(() => mergeWatchlistStores({}, { schema: 'whoisleuth.cases', watchlists: {} }), /not a WHOISleuth watchlist export/);
   assert.throws(() => mergeWatchlistStores({}, { schema: WATCHLIST_SCHEMA, version: 1, watchlists: {} }), /supported WHOISleuth watchlist export/);
-  assert.throws(() => mergeWatchlistStores({}, { schema: 'whoisleuth.watchlists', version: WATCHLIST_SCHEMA_VERSION + 1, watchlists: {} }), /newer schema/);
+  assert.throws(() => mergeWatchlistStores({}, { schema: 'whoisleuth.watchlists', version: WATCHLIST_EXCHANGE_VERSION + 1, watchlists: {} }), /newer schema/);
   assert.equal(watchlistStoreVersion({ schema: WATCHLIST_SCHEMA, version: 2.5, watchlists: {} }), 2.5);
 });
 
 test('unknown local or incoming update times cannot authorise replacing a watchlist', () => {
   for (const [localTime, incomingTime] of [[null, NOW], [NOW, null], [null, null]]) {
     const local = { Local: entry({ updatedAt: localTime }) };
-    const result = mergeWatchlistStores(local, { schema: WATCHLIST_SCHEMA, version: WATCHLIST_SCHEMA_VERSION,
+    const result = mergeWatchlistStores(local, { schema: WATCHLIST_SCHEMA, version: WATCHLIST_EXCHANGE_VERSION,
       watchlists: { Local: entry({ updatedAt: incomingTime, results: [{ domain: 'different.example' }] }) } });
     assert.equal(result.updated, 0);
     assert.equal(result.skipped, 1);
@@ -725,7 +726,7 @@ test('unknown history times survive current serialisation and export while genui
     assert.equal(normalized.watchlists.Epoch?.history[0]?.checkedAt, '1970-01-01T00:00:00.000Z');
     assert.deepEqual(normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(normalized))), normalized);
     const exported = buildWatchlistExport(normalized, NOW);
-    assert.equal(exported.version, WATCHLIST_SCHEMA_VERSION);
+    assert.equal(exported.version, WATCHLIST_EXCHANGE_VERSION);
     assert.deepEqual(mergeWatchlistStores({}, exported).watchlists, normalized.watchlists);
   }
 });
@@ -752,7 +753,7 @@ test('oversized normalized evidence fails before browser storage is touched', ()
 test('portable exports carry schema identity and normalized watchlists', () => {
   const lists = normalizeWatchlistStore({ Priority: entry() }).watchlists, result = buildWatchlistExport(lists, NOW);
   assert.equal(result.schema, 'whoisleuth.watchlists');
-  assert.equal(result.version, WATCHLIST_SCHEMA_VERSION);
+  assert.equal(result.version, WATCHLIST_EXCHANGE_VERSION);
   assert.equal(result.exportedAt, NOW);
   assert.deepEqual(normalizeWatchlistStore(result).watchlists, lists);
   assert.throws(

@@ -19,6 +19,9 @@ import { buildCaseSupportedContractBaseline, type CaseSupportedContractBaseline 
 import { assertCaseSupportedContractTransition, CASE_SUPPORTED_CONTRACT_BASELINE_PATH } from './case-supported-contract-baseline.mts';
 import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';
 import { CLI_PACKAGE_SUPPORT_FILES } from './cli-package-contract.mts';
+import { RELEASE_VERSION_CHECK_SCHEMA, RELEASE_VERSION_CHECK_VERSION } from './release-version-contract.mts';
+
+export { RELEASE_VERSION_CHECK_SCHEMA, RELEASE_VERSION_CHECK_VERSION } from './release-version-contract.mts';
 
 type JsonRecord = Record<string, unknown>;
 type WritableLike = { write(value: string): unknown };
@@ -42,8 +45,6 @@ export type ReleaseVersionDerivedOutputIdentity = Readonly<{
   checkedReports: number;
 }>;
 
-export const RELEASE_VERSION_CHECK_SCHEMA = 'whoisleuth.release-version-check';
-export const RELEASE_VERSION_CHECK_VERSION = 2;
 export const MAX_RELEASE_VERSION_LENGTH = MAX_SEMANTIC_VERSION_LENGTH;
 export const MAX_RELEASE_MANIFEST_BYTES = 2 * 1024 * 1024;
 export const MAX_RELEASE_DERIVED_REPORTS = 1_000;

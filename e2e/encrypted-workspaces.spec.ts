@@ -15,7 +15,7 @@ import { FILE_BYTES, FILE_NAME, openRetainedFiles, selectOriginal, storedFiles }
 import { mailWatchlistRows, noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
 import { holdPageSave, LARGE_SAVE_WORKERS, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
 import { normalizeWatchlistStore, serializeWatchlistExport, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
-import { WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { WATCHLIST_SCHEMA, WATCHLIST_EXCHANGE_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { SCHEDULED_MONITOR_PROTOCOL_VERSION } from '../packages/monitoring/scheduled-monitor-command.mts';
 import { SCHEDULED_MONITOR_PROTOCOL_SCHEMA } from '../packages/monitoring/scheduled-monitor-protocol.mts';
 
@@ -524,7 +524,7 @@ for (const place of ['page', 'worker'] as const) test(`source, receipt, list and
     const downloaded = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
     const text = readFileSync(await (await downloaded).path(), 'utf8'), file = JSON.parse(text);
-    expect([file.schema, file.version, file.exportedAt]).toEqual([WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION, exportedAt]);
+    expect([file.schema, file.version, file.exportedAt]).toEqual([WATCHLIST_SCHEMA, WATCHLIST_EXCHANGE_VERSION, exportedAt]);
     // A supplied observation keeps its own time, not the later receipt, save or reopening time.
     for (const { received, ...check } of CHECKS) if ('supplied' in check) expect(text).not.toContain(received);
     expect(text).not.toContain(SAVED_AT);

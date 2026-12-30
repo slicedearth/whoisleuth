@@ -324,6 +324,7 @@ export function createVerificationRules(
         'test/cli-command-registry.test.mts',
         'test/cli-process.test.mts',
         'test/cli-investigation-run.test.mts',
+        'test/cli-public-contract.test.mts',
       ),
       focusedBrowser: browser(),
       specialised: specialised(
@@ -652,10 +653,11 @@ export function createVerificationRules(
       impactOnly: true,
       matches: (value: string) =>
         /^tools\/cli-[a-z-]+-package-check\.mts$/u.test(value) || [
+          'tools/cli-public-contract.mts', 'tools/cli-contract-runs.mts',
           'tools/cli-package.mts', 'tools/cli-package-contract.mts', 'tools/cli-footprint.mts',
           'tools/cli-archive-difference.mts', 'tools/installed-dependency-evidence.mts', 'tools/optional-package.mts',
         ].includes(value),
-      focusedUnit: unit('test/cli-package.test.mts', 'test/cli-footprint.test.mts'),
+      focusedUnit: unit('test/cli-package.test.mts', 'test/cli-footprint.test.mts', 'test/cli-installed-checks.test.mts', 'test/cli-public-contract.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('cli-package'),
       browserRequired: false,

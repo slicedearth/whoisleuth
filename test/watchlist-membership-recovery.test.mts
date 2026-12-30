@@ -16,7 +16,7 @@ import {
   type WatchlistCollection,
 } from '../packages/workspace/watchlist-store.mts';
 import { watchlistActiveDomains } from '../packages/workspace/watchlist-history.mts';
-import { MAX_WATCHLIST_STORE_BYTES, MAX_WATCHLIST_PORTABLE_BYTES, WATCHLIST_RECOVERY_METADATA_BYTES, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { MAX_WATCHLIST_STORE_BYTES, MAX_WATCHLIST_PORTABLE_BYTES, WATCHLIST_EXCHANGE_VERSION, WATCHLIST_RECOVERY_METADATA_BYTES, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { watchlistV5Boundary } from './helpers/watchlist-v5-boundary.mts';
 import { createBrowserWorkspaceEncryption, unlockBrowserWorkspaceEncryption } from '../frontend/src/lib/browser-workspace-encryption.ts';
 import { planCandidateWatchHandoff } from '../packages/workspace/candidate-watch-handoff.mts';
@@ -88,7 +88,7 @@ test('independent schema-5 writer bytes reconstruct cold without pruning or acti
   assert.deepEqual(watchlistActiveDomains(read.Unaffected!), ['unaffected.example']);
   assert.equal(projectHostedWatchlistEntry(recovered), null);
   const exported = buildWatchlistExport(read, '2026-10-04T00:00:00.000Z');
-  assert.equal(exported.version, WATCHLIST_SCHEMA_VERSION);
+  assert.equal(exported.version, WATCHLIST_EXCHANGE_VERSION);
   assert.deepEqual(mergeWatchlistStores({}, JSON.parse(JSON.stringify(exported))).watchlists, read);
   assert.deepEqual(mergeWatchlistStores({}, old).watchlists, read);
   const written = await prepareLocalDataContent(WATCHLISTS_COLLECTION, read, plaintextJsonCodec);
