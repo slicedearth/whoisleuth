@@ -301,8 +301,9 @@ test('a hosted monitoring choice is compared after a reload only when its encryp
   await page.route('**/api/capabilities', route => route.fulfill({ json: { version: 1, runtime: 'netlify', authoritative: true, controls: null, limitations: [],
     features: [{ id: 'scheduled_monitoring', status: 'supported', execution: 'worker', scanModes: ['fast'] }] } }));
   await page.route('**/api/scheduled-monitor', async route => {
-    if (route.request().method() === 'POST') changes += 1;
-    await route.fulfill({ json: { state: { schema: SCHEDULED_MONITOR_PROTOCOL_SCHEMA, version, watchlists: [] }, capacity: { version: 1, triggerIntervalMinutes: 5, lookupLimitPerInvocation: 2,
+    const change = route.request().method() === 'POST';
+    if (change) changes += 1;
+    await route.fulfill({ json: { ...(change ? { action: 'created', id: 'hosted-watchlist01' } : {}), state: { schema: SCHEDULED_MONITOR_PROTOCOL_SCHEMA, version, watchlists: [] }, capacity: { version: 1, triggerIntervalMinutes: 5, lookupLimitPerInvocation: 2,
       theoreticalLookupsPerWeek: 4032, admittedLookupsPerWeek: 3024, projectedLookupsPerWeek: 0, remainingLookupsPerWeek: 3024, utilizationPercent: 0, reservePercent: 25 } } });
   });
   await page.goto('/dashboard');

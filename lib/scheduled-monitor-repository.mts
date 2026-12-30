@@ -133,10 +133,11 @@ class ScheduledMonitorRepository<State, Recovery = never> {
     state: State;
     version: string | null;
     recovery: Recovery | null;
+    encrypted: string | null;
   }> {
     const raw = normalizeSnapshot(await abortable(() => this.rawStore.read(this.namespace, options), options.signal));
     options.signal?.throwIfAborted();
-    return { ...this.inspect(raw.value), version: raw.version };
+    return { ...this.inspect(raw.value), version: raw.version, encrypted: raw.value };
   }
 
   async read(options: ScheduledMonitorOperationOptions = {}): Promise<State> {
@@ -153,9 +154,13 @@ class ScheduledMonitorRepository<State, Recovery = never> {
     options: ScheduledMonitorOperationOptions = {},
   ): Promise<{ state: State; result: Result; recovery: Recovery | null }> {
     if (typeof mutator !== 'function') throw new Error('A scheduled monitoring state update is required.');
+    let refused: { encrypted: string; saved: { state: State; result: Result; recovery: Recovery | null } } | null = null;
     for (let attempt = 0; attempt < MAX_UPDATE_ATTEMPTS; attempt += 1) {
       options.signal?.throwIfAborted();
       const current = await this.snapshot(options);
+      // A provider client can resend a conditional write whose first reply was lost. The resend is then refused
+      // because the first one was saved. Every encryption is unique, so finding this one stored proves that.
+      if (refused && current.encrypted === refused.encrypted) return refused.saved;
       const outcome = normalizeUpdate<Result>(await abortable(() => mutator(structuredClone(current.state)), options.signal));
       options.signal?.throwIfAborted();
       if (outcome.changed === false) {
@@ -169,12 +174,12 @@ class ScheduledMonitorRepository<State, Recovery = never> {
       const committed = await abortable(
         () => this.rawStore.compareAndSet(this.namespace, current.version, encrypted, options), options.signal,
       );
-      if (committed === true) {
-        return { state, result: outcome.result, recovery: current.recovery };
-      }
+      const saved = { state, result: outcome.result, recovery: current.recovery };
+      if (committed === true) return saved;
       if (committed !== false) {
         throw new Error('Scheduled monitoring storage returned an invalid compare-and-set result.');
       }
+      refused = { encrypted, saved };
     }
     throw new Error('Scheduled monitoring state changed concurrently; try again.');
   }

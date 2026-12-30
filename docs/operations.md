@@ -327,6 +327,10 @@ Existing internal IDs that are not UUIDs are not shared. With a secret,
 `X-WHOISleuth-Signature` carries
 `sha256=` and the hex HMAC-SHA256 of `<X-WHOISleuth-Timestamp>.<body>`. Verify
 the signature against the raw body and reject stale timestamps before acting.
+Check the schema and version before interpreting the body. Reject an unsupported
+version without acting on it. A successful HTTP status confirms transport only,
+not that the destination acted. After a lost reply, check the receiving log;
+do not replay an action on the assumption that delivery failed.
 Delivery uses the address-checked
 fetch path. It stops at the earlier of five seconds or cycle cancellation,
 follows no redirect, ignores the response body and never retries. Alerts are

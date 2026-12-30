@@ -277,6 +277,53 @@ test('signed alerts use the cycle deadline and count destination outcomes withou
   assert.deepEqual((await repository.read()).watchlists.map(watchlist => watchlist.status), ['complete', 'complete']);
 });
 
+test('a run whose storage replies are lost after saving looks up once and sends one alert, which is never sent again', async () => {
+  // The destination can take the alert and lose its own reply. That is a failure here, not an acknowledgement.
+  for (const [acknowledged, counts] of [
+    [true, { attempted: 1, delivered: 1, rejected: 0, failed: 0 }],
+    [false, { attempted: 1, delivered: 0, rejected: 0, failed: 1 }],
+  ] as const) {
+    const blobs = new FakeBlobStore();
+    const watchlistId = '00000000-0000-4000-8000-000000000001';
+    await new ScheduledMonitorRepository<ScheduledMonitorState>({
+      rawStore: createNetlifyBlobVersionedTextStore(blobs), encryptionKey: key, namespace,
+      emptyState: emptyScheduledMonitorState, normalizeState: normalizeScheduledMonitorState,
+    }).update((state) => ({ result: null, state: { ...state, watchlists: [createScheduledWatchlist({
+      id: watchlistId, name: 'Priority domains', entry: fixtureEntry(['alpha.invalid']), intervalHours: 24, now: new Date(START).toISOString(),
+    })] } }));
+    const seeded = blobs.writes;
+    let lookups = 0, saved = 0;
+    const received: MonitorAlert[] = [];
+    const deploy = { context: 'production', published: true };
+    const run = (now: number) => runScheduledMonitorInvocation({ deploy }, {
+      env: readyEnv({ [MONITOR_WEBHOOK_URL_ENV]: 'https://hooks.example/alert' }),
+      blobStoreFactory: () => ({
+        getWithMetadata: blobs.getWithMetadata.bind(blobs),
+        async set(...args) {
+          if ((await blobs.set(...args)).modified) saved += 1;
+          return blobs.set(...args);
+        },
+      }),
+      lookup: async () => { lookups += 1; return { availability: { state: 'registered' } }; },
+      now: () => now,
+      deliverAlert: (configuration, alert, options) => deliverMonitorAlert(configuration, alert, { ...options, fetcher: async (_url, init) => {
+        received.push(JSON.parse(String(init?.body)));
+        if (!acknowledged) throw new Error('reply lost');
+        return new Response(null, { status: 204 });
+      } }),
+    });
+    const result = await run(START);
+    assert.equal(result.status, 'complete');
+    assert.deepEqual(scheduledMonitorLogRecord(result, deploy).alertWebhook, { status: 'ready', ...counts });
+    assert.deepEqual([lookups, received.length, received[0]?.watchlistId], [1, 1, watchlistId]);
+    // Each saved step was refused once when it was resent, and no step was saved twice.
+    assert.equal(blobs.writes - seeded, saved * 2);
+    const later = await run(START + 5 * 60_000);
+    assert.equal(scheduledMonitorLogRecord(later, deploy).alertWebhook?.attempted, 0);
+    assert.deepEqual([lookups, received.length], [1, 1]);
+  }
+});
+
 test('the default lookup path honors the hosted lookup emergency switch without network work', async () => {
   const blobs = new FakeBlobStore();
   const repository = new ScheduledMonitorRepository<ScheduledMonitorState>({

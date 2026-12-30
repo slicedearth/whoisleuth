@@ -132,6 +132,29 @@ describe('provider-neutral scheduled monitoring repository', () => {
     assert.equal(rawStore.writeCalls, 2);
   });
 
+  test('finds its own saved write after a refused resend, and never takes another write for it', async () => {
+    for (const overtaken of [false, true]) {
+      const rawStore = new MemoryVersionedTextStore();
+      const other = repository(rawStore);
+      let lost = true;
+      const repo = repository({
+        read: rawStore.read.bind(rawStore),
+        compareAndSet: async (key, expectedVersion, value) => {
+          const saved = await rawStore.compareAndSet(key, expectedVersion, value);
+          if (!lost) return saved;
+          lost = false;
+          // The same change by someone else encrypts to different bytes.
+          if (overtaken) await other.update((state) => ({ state, result: null }));
+          return rawStore.compareAndSet(key, expectedVersion, value);
+        },
+      });
+      let mutations = 0;
+      const outcome = await repo.update((state) => ({ state: { ...state, count: state.count + 1 }, result: ++mutations }));
+      assert.deepEqual([mutations, outcome.result], overtaken ? [2, 2] : [1, 1]);
+      assert.deepEqual(await repo.read(), outcome.state);
+    }
+  });
+
   test('fails with a stable error after the conflict retry ceiling', async () => {
     const rawStore = new MemoryVersionedTextStore();
     rawStore.conflicts = MAX_UPDATE_ATTEMPTS;

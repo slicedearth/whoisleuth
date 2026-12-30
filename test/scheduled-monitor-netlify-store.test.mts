@@ -1,4 +1,5 @@
 import { requiredValue } from './value-assertions.mts';
+import { randomBytes } from 'node:crypto';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getStore } from '@netlify/blobs';
@@ -8,6 +9,7 @@ import {
 } from '../lib/scheduled-monitor-netlify-store.mts';
 import type { NetlifyBlobStore } from '../lib/scheduled-monitor-netlify-store.mts';
 import { MAX_ENVELOPE_BYTES } from '../lib/scheduled-monitor-crypto.mts';
+import { ScheduledMonitorRepository } from '../lib/scheduled-monitor-repository.mts';
 import { deferred } from './deferred.mts';
 
 type BlobRead = Awaited<ReturnType<NetlifyBlobStore['getWithMetadata']>>;
@@ -162,6 +164,38 @@ describe('scheduled monitoring Netlify Blobs adapter', () => {
       assert.equal(write.method?.toLowerCase(), 'put');
       assert.equal(new Headers(write.headers).get('if-match'), '"v1"');
     }
+  });
+
+  test('an SDK resend after a lost reply is refused, and the repository still confirms its one saved write', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const stored: { body: string; etag: string }[] = [];
+    const puts: number[] = [];
+    const blobs = getStore({
+      name: 'fixture-monitor', siteID: 'fixture-site', token: '<example-token>',
+      edgeURL: 'https://blobs.example', uncachedEdgeURL: 'https://uncached.example',
+      fetch: async (_input, init) => {
+        const current = stored.at(-1), headers = new Headers(init?.headers);
+        if (init?.method?.toLowerCase() !== 'put') {
+          return current ? new Response(current.body, { headers: { etag: current.etag } }) : new Response(null, { status: 404 });
+        }
+        const refused = headers.get('if-none-match') === '*' ? Boolean(current) : headers.get('if-match') !== current?.etag;
+        puts.push(refused ? 412 : 200);
+        if (refused) return new Response(null, { status: 412 });
+        stored.push({ body: String(init?.body), etag: `"v${stored.length + 1}"` });
+        // The value is saved, but its reply never arrives. The SDK waits, then sends the same conditional write again.
+        setImmediate(() => t.mock.timers.tick(5_000));
+        throw new TypeError('connection reset');
+      },
+    });
+    const repository = new ScheduledMonitorRepository<{ count: number }>({
+      rawStore: createNetlifyBlobVersionedTextStore(blobs), encryptionKey: randomBytes(32).toString('base64'), namespace: 'fixture:monitor',
+      emptyState: () => ({ count: 0 }), normalizeState: (value) => ({ count: Number((value as { count?: unknown }).count) }),
+    });
+    for (const expected of [1, 2]) {
+      const outcome = await repository.update((state) => ({ state: { count: state.count + 1 }, result: state.count + 1 }));
+      assert.deepEqual([outcome.result, outcome.state.count, (await repository.read()).count], [expected, expected, expected]);
+    }
+    assert.deepEqual(puts, [200, 412, 200, 412]);
   });
 
   test('rejects malformed stores, Blob keys, entries, versions, values, and write responses', async () => {

@@ -25,6 +25,7 @@ import {
   MAX_INVESTIGATION_RUN_BYTES,
   MAX_INVESTIGATION_RUN_SELECTIONS,
   MAX_INVESTIGATION_RUN_SELECTION_LENGTH,
+  INVESTIGATION_RUN_STATES,
   type InvestigationRunState,
   type WorkflowArtifactBinding,
 } from '../packages/contracts/investigation-run.mts';
@@ -57,6 +58,12 @@ type WorkflowSelection = Readonly<{ stepId: string; value: string }>;
 type RetainedSelections = Readonly<{ stepId: string; values: readonly string[] }>;
 type InvestigationPlan = ReturnType<typeof buildInvestigationPlan>;
 type InvestigationStep = InvestigationPlan['steps'][number];
+
+// Every field that versions 1 to 3 have been written with. A resumed run would drop any other field.
+const RUN_KEYS = new Set(['schema', 'version', 'generatedAt', 'recipe', 'subject', 'state', 'networkApprovedForThisRun', 'reviewsConfirmedForThisRun',
+  'selections', 'artifactBindings', 'completedSteps', 'currentStep', 'limitations']);
+const STEP_KEYS = new Set(['id', 'command', 'arguments', 'mode', 'exitCode', 'result', 'artifact', 'inputs']);
+const UNSUPPORTED_RESUME_STATE = 'Investigation resume state contains fields or a state that this version does not support. It was not changed. Resume it with the version that saved it.';
 
 const PLACEHOLDER_PATTERN = /^<[^>]+>$/u;
 // These collectors can return useful incomplete observations. Offline validation
@@ -284,6 +291,15 @@ function parseResumeState(
     || root.recipe !== plan.recipe.id || root.subject !== plan.subject || !Array.isArray(root.completedSteps)) {
     throw new CliUsageError('Investigation resume state must match this versioned recipe and subject.');
   }
+  if (Object.keys(root).some((key) => !RUN_KEYS.has(key))
+    || root.state !== undefined && !INVESTIGATION_RUN_STATES.some((state) => root.state === state)) throw new CliUsageError(UNSUPPORTED_RESUME_STATE);
+  if (root.currentStep != null) {
+    const pending = root.currentStep as Record<string, unknown>;
+    const planned = plan.steps.find(step => step.id === pending.id);
+    if (!planned || Object.keys(pending).some(key => !Object.hasOwn(planned, key))) {
+      throw new CliUsageError(UNSUPPORTED_RESUME_STATE);
+    }
+  }
   const selections = root.version === 1
     ? Object.freeze([]) as readonly RetainedSelections[]
     : Object.freeze(normalizeRetainedSelections(plan, root.selections, 'Investigation resume state'));
@@ -308,6 +324,8 @@ function parseResumeState(
       throw new CliUsageError('Investigation resume state contains a malformed or out-of-order step.');
     }
     const item = value as Record<string, unknown>;
+    // The installed recipe already describes its own step, so a copy of that description holds no state.
+    if (Object.keys(item).some((key) => !STEP_KEYS.has(key) && !Object.hasOwn(planned, key))) throw new CliUsageError(UNSUPPORTED_RESUME_STATE);
     if (
       item.id !== planned.id
       || item.command !== planned.command

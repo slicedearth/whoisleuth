@@ -249,7 +249,7 @@ test('hosted creation and replacement admit every observed member or send nothin
   const fetcher: typeof fetch = async (_input, options) => {
     const payload = JSON.parse(String(options?.body)).command;
     sent.push(payload.entry.results.map((row: { domain: string }) => row.domain));
-    return new Response(JSON.stringify(responseFixture()), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify(responseFixture({ action: payload.action === 'create' ? 'created' : 'updated', id: hosted.id })), { headers: { 'content-type': 'application/json' } });
   };
   for (const count of [99, 100, 101, 0]) {
     const domains = Array.from({ length: count }, (_, i) => `item-${i}.example`);
@@ -299,6 +299,45 @@ test('bounds server error text and rejects malformed successful responses', asyn
     error: `bad\n${'x'.repeat(500)}`,
   }), { status: 503 })), /Hosted monitoring request failed \(503\)/);
   await assert.rejects(fetchScheduledMonitoring(async () => new Response('{}', { status: 200 })), /invalid response/i);
+});
+
+test('a change is confirmed only by a reply that names its own action and list', async () => {
+  const id = 'watchlist-00000001', other = 'watchlist-00000002';
+  type Command = Parameters<typeof mutateScheduledMonitoring>[0];
+  const cases: readonly (readonly [Command, readonly string[]])[] = [
+    [{ action: 'create', name: 'Priority domains', entry: entry(), intervalHours: 24 }, ['created']],
+    [{ action: 'update', id, enabled: true }, ['updated', 'unchanged']],
+    [{ action: 'review', id, reviews: [{ domain: 'alpha.invalid', token: 'fixture' }] }, ['reviewed']],
+    [{ action: 'delete', id, expectedContent: 'reviewed-copy/1' }, ['deleted']],
+  ];
+  let requests = 0;
+  const send = (command: Command, result: Record<string, unknown>) => mutateScheduledMonitoring(command, async () => {
+    requests += 1;
+    return new Response(JSON.stringify(responseFixture(result)), { headers: { 'content-type': 'application/json' } });
+  });
+  const unconfirmed = (error: unknown) => {
+    assert.ok(error instanceof ScheduledMonitoringRequestError);
+    // No refusal code: the change may have been saved, so the page must not say that it was not.
+    assert.deepEqual([error.code, error.otherVersion], [null, false]);
+    assert.match(error.message, /without confirming.*refresh/iu);
+    return true;
+  };
+  for (const [command, confirming] of cases) {
+    for (const action of ['created', 'updated', 'unchanged', 'reviewed', 'deleted']) {
+      const state = action === 'deleted'
+        ? { ...responseFixture().state, watchlists: [publicWatchlist({ id: other })] }
+        : responseFixture().state;
+      if (confirming.includes(action)) assert.equal((await send(command, { action, id, state })).action, action);
+      else await assert.rejects(send(command, { action, id }), unconfirmed, `${command.action} answered by ${action}`);
+    }
+    // A cached or replayed reading of the lists, and the result of a change to another list.
+    await assert.rejects(send(command, {}), unconfirmed, command.action);
+    await assert.rejects(send(command, { action: confirming[0], id: other }), unconfirmed, command.action);
+  }
+  await assert.rejects(send({ action: 'delete', id, expectedContent: 'reviewed-copy/1' }, { action: 'deleted', id }), unconfirmed);
+  await assert.rejects(send({ action: 'update', id, enabled: false }, { action: 'unchanged', id }), unconfirmed);
+  await assert.rejects(send({ action: 'create', name: 'Second list', entry: entry(), intervalHours: 24 }, { action: 'created', id }), unconfirmed);
+  assert.equal(requests, cases.length * 7 + 3);
 });
 
 test('a reply in another version asks for a reload, and only a known refusal says that nothing was changed', async () => {

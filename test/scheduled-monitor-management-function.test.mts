@@ -11,7 +11,10 @@ import {
 } from '../lib/scheduled-monitor-configuration.mts';
 import { MANAGEMENT_ERROR_CODES } from '../lib/scheduled-monitor-management.mts';
 import { encryptScheduledMonitorState } from '../lib/scheduled-monitor-crypto.mts';
-import { SCHEDULED_MONITOR_UNAVAILABLE_CODE } from '../lib/scheduled-monitor-runtime.mts';
+import { createScheduledMonitorRepository, SCHEDULED_MONITOR_UNAVAILABLE_CODE } from '../lib/scheduled-monitor-runtime.mts';
+import { createNetlifyBlobVersionedTextStore } from '../lib/scheduled-monitor-netlify-store.mts';
+import { appendWatchlistScan, watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
+import { outstandingForReview, outstandingReviewToken } from '../packages/workspace/watchlist-outstanding.mts';
 import type { HostedWatchlist } from '../packages/monitoring/scheduled-monitor-protocol.mts';
 import { SCHEDULED_MONITOR_VERSION_MISMATCH, wrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
 import {
@@ -704,6 +707,261 @@ test('surfaces count-only recovery before and during the write that cleans encry
 
   const settled = JSON.parse((await runScheduledMonitorManagementFunction(event(), options)).body || '');
   assert.equal(settled.recovery, null);
+});
+
+/** One hosted list with a change that waits for review, behind a store that can save a write and lose its reply. */
+function retryHarness(domains = ['alpha.invalid'], readClock?: () => number) {
+  const store = new FakeBlobStore();
+  const row = (registrarName: string, observedAt: string) => ({
+    domain: 'alpha.invalid', scanDepth: 'fast', availability: 'registered', registrationSource: 'rdap', registrarName, observedAt, mutationTypes: [],
+  });
+  const item = createScheduledWatchlist({ id: 'watchlist-00000001', name: 'Priority domains', entry: fixtureEntry(domains), intervalHours: 24, now: NOW });
+  const checked = [['First Registrar', '2026-07-16T10:00:00.000Z'], ['Second Registrar', '2026-07-16T11:00:00.000Z']] as const;
+  const entry = checked.reduce<typeof item.entry>((current, [registrar, checkedAt]) => (
+    appendWatchlistScan(current, domains.map(domain => ({ ...row(registrar, checkedAt), domain })), { checkedAt, mode: 'fast' }).entry as never
+  ), item.entry);
+  store.entry = {
+    data: encryptScheduledMonitorState({ ...emptyScheduledMonitorState(), watchlists: [{ ...item, entry }] }, key, namespace), etag: '"v0"', metadata: {},
+  };
+  let sequence = 1;
+  let clock = Date.parse(NOW);
+  let interruption: { saved: boolean; next: () => Promise<unknown> } | null = null;
+  const options: ManagementFunctionOptions = {
+    env: readyEnv(), now: readClock ?? (() => (clock += 1_000)), randomUUID: () => `generated-${String(++sequence).padStart(8, '0')}`,
+    blobStoreFactory: () => ({
+      getWithMetadata: store.getWithMetadata.bind(store),
+      async set(...args) {
+        const current = interruption;
+        interruption = null;
+        // The client resends a write whose reply was lost, and the resend is refused.
+        if (current?.saved) await store.set(...args);
+        await current?.next();
+        return store.set(...args);
+      },
+    }),
+  };
+  const send = async (command: Record<string, unknown>) => {
+    const response = await runScheduledMonitorManagementFunction(commandEvent(command), options);
+    return { status: response.statusCode, body: JSON.parse(response.body || '') };
+  };
+  const lists = async (): Promise<HostedWatchlist[]> => (
+    JSON.parse((await runScheduledMonitorManagementFunction(event(), options)).body || '').state.watchlists
+  );
+  /** The commands that a page would send for the list as it is stored now. */
+  const commands = async () => {
+    const current = requiredValue((await lists())[0]);
+    const reviews = watchlistOutstanding(current.entry as never).members.flatMap((member) => {
+      const view = outstandingForReview(member, null);
+      return view ? [{ domain: member.domain, token: outstandingReviewToken(view) }] : [];
+    });
+    return {
+      create: { action: 'create', name: 'Second list', entry: fixtureEntry(['beta.invalid']), intervalHours: 24 },
+      pause: { action: 'update', id: item.id, enabled: false },
+      replace: { action: 'update', id: item.id, entry: fixtureEntry(['gamma.invalid']), expectedContent: current.contentToken },
+      review: { action: 'review', id: item.id, reviews },
+      delete: { action: 'delete', id: item.id, expectedContent: current.contentToken },
+    };
+  };
+  const waiting = async () => (await commands()).review.reviews.length;
+  return { store, id: item.id, send, lists, commands, waiting,
+    loseReply: (next: () => Promise<unknown> = async () => {}) => { interruption = { saved: true, next }; },
+    overtake: (next: () => Promise<unknown>) => { interruption = { saved: false, next }; } };
+}
+
+test('a change that was saved before its reply was lost is confirmed once, and repeating it has no second effect', async () => {
+  const cases: readonly (readonly [keyof Awaited<ReturnType<ReturnType<typeof retryHarness>['commands']>>, string, number, string])[] = [
+    ['create', 'created', 409, MANAGEMENT_ERROR_CODES.NAME_CONFLICT],
+    ['pause', 'updated', 200, 'unchanged'],
+    ['replace', 'updated', 409, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED],
+    ['review', 'reviewed', 409, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED],
+    ['delete', 'deleted', 404, MANAGEMENT_ERROR_CODES.NOT_FOUND],
+  ];
+  for (const [kind, action, repeatedStatus, repeated] of cases) {
+    const harness = retryHarness();
+    const command = (await harness.commands())[kind];
+    assert.equal(await harness.waiting(), 1);
+    harness.loseReply();
+    const saved = await harness.send(command);
+    assert.deepEqual([saved.status, saved.body.action], [200, action], kind);
+    assert.deepEqual(saved.body.state.watchlists, await harness.lists(), kind);
+    if (kind === 'create') assert.deepEqual((await harness.lists()).map((list) => list.id), [harness.id, saved.body.id]);
+    if (kind === 'review') assert.equal(await harness.waiting(), 0);
+
+    const stored = harness.store.entry?.data;
+    const again = await harness.send(command);
+    assert.deepEqual([again.status, again.body.errorCode ?? again.body.action], [repeatedStatus, repeated], kind);
+    assert.equal(harness.store.entry?.data, stored, kind);
+    // The next change starts from the confirmed copy as usual.
+    if (kind !== 'delete') {
+      assert.equal((await harness.send((await harness.commands()).delete)).body.action, 'deleted', kind);
+    }
+  }
+});
+
+test('a saved change that another write follows before it is confirmed is never called refused', async () => {
+  const unconfirmed = async (run: (harness: ReturnType<typeof retryHarness>) => Promise<{ status: number; body: { error: string; errorCode: string } }>) => {
+    const harness = retryHarness();
+    const answer = await run(harness);
+    assert.deepEqual([answer.status, answer.body.errorCode], [503, SCHEDULED_MONITOR_UNAVAILABLE_CODE]);
+    assert.match(answer.body.error, /not confirmed.*refresh/iu);
+    return harness;
+  };
+
+  // Another person renames the new list. Creating it again would schedule the same domains twice.
+  const created = await unconfirmed(async (harness) => {
+    harness.loseReply(async () => harness.send({ action: 'update', id: requiredValue((await harness.lists())[1]).id, name: 'Renamed' }));
+    return harness.send((await harness.commands()).create);
+  });
+  assert.deepEqual((await created.lists()).map((list) => list.name), ['Priority domains', 'Renamed']);
+
+  // A scheduled check adds history without a new revision, and another person's change adds a revision.
+  const followers: readonly ((harness: ReturnType<typeof retryHarness>) => Promise<unknown>)[] = [
+    (harness) => createScheduledMonitorRepository({ env: readyEnv(), store: createNetlifyBlobVersionedTextStore(harness.store) })
+      .update((state) => ({ result: null, state: { ...state, watchlists: state.watchlists.map((list) => ({
+        ...list, updatedAt: '2026-07-16T12:05:00.000Z', lastRunAt: '2026-07-16T12:05:00.000Z',
+      })) } })),
+    (harness) => harness.send({ action: 'update', id: harness.id, intervalHours: 12 }),
+  ];
+  for (const follow of followers) {
+    const replaced = await unconfirmed(async (harness) => {
+      const { replace } = await harness.commands();
+      harness.loseReply(() => follow(harness));
+      return harness.send(replace);
+    });
+    assert.deepEqual((await replaced.lists()).map((list) => list.entry.results.map((result) => result.domain)), [['gamma.invalid']]);
+    const reviewed = await unconfirmed(async (harness) => {
+      const { review } = await harness.commands();
+      harness.loseReply(() => follow(harness));
+      return harness.send(review);
+    });
+    assert.equal(await reviewed.waiting(), 0);
+  }
+
+  // Another person replaces the list, so the reviewed domain and its review are both gone.
+  const dropped = await unconfirmed(async (harness) => {
+    harness.loseReply(async () => harness.send((await harness.commands()).replace));
+    return harness.send((await harness.commands()).review);
+  });
+  assert.deepEqual((await dropped.lists()).map((list) => list.entry.results.map((result) => result.domain)), [['gamma.invalid']]);
+});
+
+test('a saved change whose reply was lost is never applied again over a later decision', async () => {
+  const cases: readonly (readonly [Record<string, unknown>, Record<string, unknown>])[] = [
+    [{ enabled: false }, { enabled: true }],
+    [{ intervalHours: 12 }, { intervalHours: 6 }],
+    [{ name: 'First name' }, { name: 'Later name' }],
+    [{ enabled: false, intervalHours: 12 }, { enabled: true }],
+  ];
+  for (const [first, later] of cases) {
+    const harness = retryHarness();
+    const { writes } = harness.store;
+    let decided: HostedWatchlist[] = [];
+    harness.loseReply(async () => {
+      const answer = await harness.send({ action: 'update', id: harness.id, ...later });
+      assert.deepEqual([answer.status, answer.body.action], [200, 'updated']);
+      decided = answer.body.state.watchlists;
+    });
+    const answer = await harness.send({ action: 'update', id: harness.id, ...first });
+    assert.deepEqual([answer.status, answer.body.errorCode], [503, SCHEDULED_MONITOR_UNAVAILABLE_CODE]);
+    assert.match(answer.body.error, /not confirmed.*refresh/iu);
+    // Two commits, then one refused resend. No further request overwrites the later decision.
+    assert.equal(harness.store.writes - writes, 3);
+    assert.equal(harness.store.entry?.etag, '"v2"');
+    assert.deepEqual(await harness.lists(), decided);
+    assert.partialDeepStrictEqual(decided[0], { ...later, revision: 3 });
+    // Asked again after a refresh, the same change is a new decision.
+    assert.equal((await harness.send({ action: 'update', id: harness.id, ...first })).body.action, 'updated');
+    assert.partialDeepStrictEqual((await harness.lists())[0], first);
+  }
+
+  // A new list that someone has already deleted is not scheduled again.
+  const harness = retryHarness();
+  const { create } = await harness.commands();
+  harness.loseReply(async () => {
+    const added = requiredValue((await harness.lists())[1]);
+    assert.equal((await harness.send({ action: 'delete', id: added.id, expectedContent: added.contentToken })).body.action, 'deleted');
+  });
+  assert.equal((await harness.send(create)).status, 503);
+  assert.deepEqual((await harness.lists()).map((list) => list.id), [harness.id]);
+  assert.equal((await harness.send(create)).body.action, 'created');
+});
+
+test('a saved change whose reply was lost is confirmed when a later write left it in place', async () => {
+  for (const later of [{ intervalHours: 12 }, { name: 'Later name' }, { enabled: false }]) {
+    const harness = retryHarness();
+    const { writes } = harness.store;
+    harness.loseReply(() => harness.send({ action: 'update', id: harness.id, ...later }));
+    const answer = await harness.send({ action: 'update', id: harness.id, enabled: false });
+    // A no-op from the second writer leaves the original encrypted copy available to confirm.
+    const commits = 'enabled' in later ? 1 : 2;
+    assert.deepEqual([answer.status, answer.body.action], [200, commits === 1 ? 'updated' : 'unchanged']);
+    assert.equal(harness.store.writes - writes, commits + 1);
+    assert.equal(harness.store.entry?.etag, `"v${commits}"`);
+    assert.deepEqual(await harness.lists(), answer.body.state.watchlists);
+    assert.partialDeepStrictEqual(answer.body.state.watchlists[0], { ...later, enabled: false });
+  }
+});
+
+test('a change that another write overtakes before it is saved is still refused', async () => {
+  for (const kind of ['replace', 'delete'] as const) {
+    const harness = retryHarness();
+    const commands = await harness.commands();
+    harness.overtake(() => harness.send(commands.pause));
+    const refused = await harness.send(commands[kind]);
+    assert.deepEqual([refused.status, refused.body.errorCode], [409, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED], kind);
+    assert.deepEqual((await harness.lists()).map((list) => [list.enabled, list.entry.results[0]?.domain]), [[false, 'alpha.invalid']]);
+  }
+  // An unrelated setting that was saved first does not matter, and both are kept.
+  const unrelated = retryHarness();
+  unrelated.overtake(() => unrelated.send({ action: 'update', id: unrelated.id, intervalHours: 12 }));
+  assert.equal((await unrelated.send((await unrelated.commands()).pause)).body.action, 'updated');
+  assert.deepEqual((await unrelated.lists()).map((list) => [list.enabled, list.intervalHours]), [[false, 12]]);
+  // Another person reviews the same change first. A change that leaves the reviewed evidence alone does not matter.
+  for (const [first, status, answer] of [['review', 409, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED], ['pause', 200, 'reviewed']] as const) {
+    const harness = retryHarness();
+    const commands = await harness.commands();
+    harness.overtake(() => harness.send(commands[first]));
+    const second = await harness.send(commands.review);
+    assert.deepEqual([second.status, second.body.errorCode ?? second.body.action], [status, answer], first);
+    assert.equal(await harness.waiting(), 0);
+  }
+});
+
+test('a review on a different member at the attempted time cannot mask a competing review', async () => {
+  let at = Date.parse(NOW);
+  const harness = retryHarness(['alpha.invalid', 'beta.invalid'], () => at);
+  const { review } = await harness.commands();
+  const one = (domain: string) => ({ ...review, reviews: review.reviews.filter(item => item.domain === domain) });
+  assert.equal((await harness.send(one('beta.invalid'))).status, 200);
+  const alpha = one('alpha.invalid');
+  harness.overtake(async () => {
+    at += 1_000;
+    assert.equal((await harness.send(alpha)).status, 200);
+  });
+  const later = await harness.send(alpha);
+  assert.deepEqual([later.status, later.body.errorCode], [409, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED]);
+  assert.equal(await harness.waiting(), 0);
+});
+
+test('a storage failure during a change is reported as not confirmed, because the change may be saved', async () => {
+  const store = new FakeBlobStore();
+  const options: ManagementFunctionOptions = {
+    env: readyEnv(), now: () => Date.parse(NOW), randomUUID: () => 'generated-00000001',
+    blobStoreFactory: () => ({
+      getWithMetadata: store.getWithMetadata.bind(store),
+      async set(...args) { await store.set(...args); throw new Error('private provider detail'); },
+    }),
+  };
+  const response = await runScheduledMonitorManagementFunction(commandEvent({
+    action: 'create', name: 'Priority domains', entry: fixtureEntry(), intervalHours: 24,
+  }), options);
+  const body = JSON.parse(response.body || '');
+  assert.deepEqual([response.statusCode, body.errorCode], [503, SCHEDULED_MONITOR_UNAVAILABLE_CODE]);
+  assert.match(body.error, /not confirmed.*refresh/iu);
+  assert.doesNotMatch(body.error, /private provider detail/u);
+  assert.equal(store.writes, 1);
+  const read = await runScheduledMonitorManagementFunction(event(), options);
+  assert.equal(JSON.parse(read.body || '').state.watchlists.length, 1);
 });
 
 test('maps expected conflicts and hides unexpected storage failures', async () => {

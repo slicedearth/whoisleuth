@@ -2003,6 +2003,24 @@ describe('resumable Bulk checkpoints', () => {
         /invalid or duplicate result/u,
       );
 
+      // Another version saved something that this one does not know. Resuming would drop it at the next save.
+      const later = join(directory, 'later.json');
+      for (const extend of [
+        (document: Record<string, unknown>) => { document.collectionPolicy = 'fixture'; },
+        (document: { results: Record<string, unknown>[] }) => { document.results[0]!.settled = false; },
+        (document: { results: { classified: Record<string, unknown> }[] }) => { document.results[0]!.classified.scope = 'fixture'; },
+      ]) {
+        const changed = JSON.parse(checkpointText);
+        extend(changed);
+        const saved = JSON.stringify(changed);
+        await writeFile(later, saved, { mode: 0o600 });
+        for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(
+          createBulkCheckpointWriter({ path: later, queries, deep: false, resume: true, classifyQuery: classifiedDomain, now: () => NOW }),
+          /does not support.*not changed/u,
+        );
+        assert.equal(await readFile(later, 'utf8'), saved);
+      }
+
       const resumed = await createBulkCheckpointWriter({ path, queries, deep: false, resume: true, classifyQuery: classifiedDomain, now: () => NOW });
       assert.deepEqual(resumed.initialResults.map((item) => item.query), ['one.example']);
       assert.equal(resumed.initialResults[0]?.collectionOrigin, 'resumed_checkpoint');

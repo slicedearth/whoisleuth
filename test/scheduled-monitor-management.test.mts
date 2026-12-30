@@ -661,6 +661,39 @@ test('one shared review covers exactly the shown changes and a replacement keeps
   assert.deepEqual((await waiting()).map(value => value.domain), ['beta.invalid']);
 });
 
+test('the page confirms what the host reports for the list it changed, and no other reply', async () => {
+  const { mutateScheduledMonitoring, ScheduledMonitoringRequestError } = await import('../frontend/src/lib/scheduled-monitoring.ts');
+  const { unwrapScheduledMonitorCommand } = await import('../packages/monitoring/scheduled-monitor-command.mts');
+  const first = watchlist(), second = watchlist({ id: 'watchlist-00000002', name: 'Second list', domains: ['beta.invalid'] });
+  const harness = manager(state([first, second]));
+  const host: typeof fetch = async (_input, options) =>
+    Response.json(await harness.manager.execute(unwrapScheduledMonitorCommand(JSON.parse(String(options?.body)))));
+  const keep = { action: 'update', id: second.id, enabled: second.enabled } as const;
+
+  // Nothing had to be saved, and the host says so for this list.
+  const kept = await mutateScheduledMonitoring(keep, host);
+  assert.deepEqual([kept.action, kept.id, harness.repository.writes], ['unchanged', second.id, 0]);
+
+  // The same lists as a plain reading, as a change to the other list, and as another kind of change to this one.
+  const read = await harness.manager.read();
+  for (const reply of [read, { ...read, action: 'updated', id: first.id }, { ...read, action: 'reviewed', id: second.id }]) {
+    await assert.rejects(mutateScheduledMonitoring(keep, async () => Response.json(reply)), (error: unknown) => {
+      assert.ok(error instanceof ScheduledMonitoringRequestError);
+      assert.deepEqual([error.code, error.otherVersion], [null, false]);
+      assert.doesNotMatch(error.message, /nothing was changed/iu);
+      return true;
+    });
+  }
+
+  const paused = await mutateScheduledMonitoring({ ...keep, enabled: false }, host);
+  assert.deepEqual([paused.action, paused.id], ['updated', second.id]);
+  const created = await mutateScheduledMonitoring({ action: 'create', name: 'Third list', entry: { ...entry(['gamma.invalid']), domainMetadata: [] } as never, intervalHours: 24 }, host);
+  assert.equal(created.action, 'created');
+  const shown = required(created.state.watchlists.find(item => item.id === second.id));
+  const deleted = await mutateScheduledMonitoring({ action: 'delete', id: second.id, expectedContent: shown.contentToken }, host);
+  assert.deepEqual([deleted.action, deleted.id, harness.repository.writes], ['deleted', second.id, 3]);
+});
+
 test('a host that expects a bare command refuses the envelope before it writes, and the page says to reload', async () => {
   const { mutateScheduledMonitoring, SCHEDULED_MONITOR_VERSION_MISMATCH } = await import('../frontend/src/lib/scheduled-monitoring.ts');
   const item = watchlist();

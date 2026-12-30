@@ -18,6 +18,10 @@ const MAX_CHECKPOINT_JSON_DEPTH = 12;
 const MAX_CHECKPOINT_OBJECT_KEYS = 256;
 const MAX_CHECKPOINT_ARRAY_ITEMS = 1_024;
 const MAX_CHECKPOINT_STRING_LENGTH = 32_768;
+// Every field that a version 2 checkpoint has been written with. The next save would drop any other field.
+const CHECKPOINT_KEYS = new Set(['schema', 'version', 'mode', 'inputDigestSha256', 'queryCount', 'startedAt', 'updatedAt', 'results']);
+const CHECKPOINT_RESULT_KEYS = new Set(['index', 'query', 'ok', 'classified', 'result', 'error', 'observedAt', 'collectionContext']);
+const UNSUPPORTED_CHECKPOINT = 'Bulk checkpoint contains fields that this version does not support. It was not changed. Resume it with the version that saved it.';
 const COMPACT_RESULT_KEYS = new Set(['availability', 'diagnostics']);
 const COMPACT_DIAGNOSTIC_KEYS = new Set(['version', 'rdap', 'whois', 'availability', 'timing']);
 
@@ -127,6 +131,9 @@ function normalizeCheckpointResult(
   const classified = classifyQuery(query);
   const result = normalizeCompactResult(item.result, classified);
   const storedClassified = recordOrNull(item.classified);
+  if (storedClassified && Object.keys(storedClassified).some(key => !Object.hasOwn(classified, key))) {
+    throw new CliUsageError(UNSUPPORTED_CHECKPOINT);
+  }
   if (!result || storedClassified?.type !== classified.type || storedClassified.value !== classified.value) return null;
   return {
     index: Number(index), query, ok: true, classified, result, observedAt,
@@ -162,6 +169,7 @@ function parseBulkCheckpoint(
     || document.queryCount !== options.queries.length) {
     throw new CliUsageError('Bulk checkpoint does not match the current input or scan mode.');
   }
+  if (Object.keys(document).some(key => !CHECKPOINT_KEYS.has(key))) throw new CliUsageError(UNSUPPORTED_CHECKPOINT);
   const startedAt = normalizedTimestamp(document.startedAt);
   const updatedAt = normalizedTimestamp(document.updatedAt);
   if (!startedAt || !updatedAt || !Array.isArray(document.results)) {
@@ -170,6 +178,9 @@ function parseBulkCheckpoint(
   const results: BulkLookupResult[] = [];
   const seen = new Set<number>();
   for (const candidate of document.results.slice(0, options.queries.length + 1)) {
+    if (Object.keys(recordOrNull(candidate) ?? {}).some(key => !CHECKPOINT_RESULT_KEYS.has(key))) {
+      throw new CliUsageError(UNSUPPORTED_CHECKPOINT);
+    }
     const result = normalizeCheckpointResult(candidate, options.queries, options.classifyQuery);
     if (!result || seen.has(result.index)) throw new CliUsageError('Bulk checkpoint contains an invalid or duplicate result.');
     seen.add(result.index);

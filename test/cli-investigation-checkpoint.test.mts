@@ -217,6 +217,38 @@ test('a text report never replaces a saved workflow, and JSON resumes in place r
   assert.deepEqual((await readdir(root)).sort(), ['alias', 'lookup.json', 'report.txt', 'run.json']);
 });
 
+test('a run saved with fields or a state from another version is refused in place, and the unchanged run still resumes', async (context) => {
+  const root = await directory(context), state = join(root, 'run.json'), lookup = join(root, 'lookup.json');
+  await writeFile(lookup, await readFile(SAVED_LOOKUP));
+  const recipe = ['workflow-run', 'evidence-handoff', 'Fixture review'];
+  assert.equal((await run([...recipe, '--select', `verify=${lookup}`, '--json', '--output', state])).code, EXIT_CODES.SUCCESS);
+  const saved = await readFile(state, 'utf8');
+  type Run = { state: string; completedSteps: Record<string, unknown>[] } & Record<string, unknown>;
+  const changes: readonly ((value: Run) => void)[] = [
+    value => { value.retryPolicy = 'fixture'; },
+    value => { value.completedSteps[0]!.superseded = true; },
+    value => { value.currentStep = { id: value.completedSteps[0]!.id, approvalScope: 'fixture' }; },
+    value => { value.state = 'awaiting_other_approval'; },
+  ];
+  for (const change of changes) {
+    const value = JSON.parse(saved) as Run;
+    change(value);
+    const other = JSON.stringify(value);
+    await writeFile(state, other);
+    for (const action of [['--json', '--output', state, '--force'], ['--preview', '--json']]) {
+      const refused = await run([...recipe, '--resume', state, ...action]);
+      assert.equal(refused.code, EXIT_CODES.USAGE);
+      assert.equal(refused.stdout, '');
+      assert.match(refused.stderr, /does not support.*not changed/u);
+      assert.equal(await readFile(state, 'utf8'), other);
+    }
+  }
+  await writeFile(state, saved);
+  assert.equal((await run([...recipe, '--resume', state, '--json', '--output', state, '--force'])).code, EXIT_CODES.SUCCESS);
+  assert.equal(JSON.parse(await readFile(state, 'utf8')).completedSteps.length, 1);
+  assert.deepEqual((await readdir(root)).sort(), ['lookup.json', 'run.json']);
+});
+
 test('a failed step keeps its checkpoint and exit status on stdout, in a new file and in place', async (context) => {
   const root = await directory(context), lookup = join(root, 'lookup.json'), state = join(root, 'run.json');
   await writeFile(lookup, await readFile(SAVED_LOOKUP));

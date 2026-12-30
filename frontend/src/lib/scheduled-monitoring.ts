@@ -1,4 +1,4 @@
-import { isScheduledMonitorId, MAX_SCHEDULED_RECOVERY_COUNT } from './analysis/scheduled-monitor-model.ts';
+import { isScheduledMonitorId, MAX_SCHEDULED_RECOVERY_COUNT, normalizeScheduledWatchlistName } from './analysis/scheduled-monitor-model.ts';
 import { recordOrNull } from '../../../lib/json-record.mts';
 import {
   SCHEDULED_MONITOR_PROTOCOL_VERSION,
@@ -190,6 +190,22 @@ export { SCHEDULED_MONITOR_VERSION_MISMATCH };
 const STATE_VERSION_MESSAGE = 'This page and hosted monitoring are different versions. Reload the page, then check the current watchlists before you change anything.';
 const UNCONFIRMED_VERSION_MESSAGE = 'This page and hosted monitoring are different versions, so it is not known whether the change was saved. Reload the page, then check the current watchlists before you change anything.';
 
+const UNCONFIRMED_CHANGE_MESSAGE = 'Hosted monitoring answered without confirming this change. Refresh hosted monitoring before trying again.';
+
+/** A readable reply is not enough. It must name this action and this list before the page says that the change was saved. */
+function confirms(reply: ScheduledMonitoringResponse, command: ScheduledMonitoringCommand): boolean {
+  if (command.action !== 'create' && reply.id !== command.id) return false;
+  const list = reply.state.watchlists.find(item => item.id === reply.id);
+  if (command.action === 'delete') return reply.action === 'deleted' && !list;
+  if (!list) return false;
+  if (command.action === 'review') return reply.action === 'reviewed';
+  if (command.name !== undefined && list.name !== normalizeScheduledWatchlistName(command.name)) return false;
+  if (command.intervalHours !== undefined && list.intervalHours !== command.intervalHours) return false;
+  if (command.action === 'create') return reply.action === 'created';
+  return (reply.action === 'updated' || reply.action === 'unchanged')
+    && (command.enabled === undefined || command.enabled === list.enabled);
+}
+
 /** The only replies known to precede any write: this release's refusal, and how earlier hosts refuse the envelope. */
 function refusedForVersion(status: number, code: string | null, message: string | null): boolean {
   return status === 409 ? code === SCHEDULED_MONITOR_VERSION_MISMATCH
@@ -254,5 +270,7 @@ export async function mutateScheduledMonitoring(
     maximumBytes: STANDARD_JSON_RESPONSE_BYTES,
     timeoutMs: 20_000,
   });
-  return parseResponse(result.response, result.body, 'change');
+  const next = parseResponse(result.response, result.body, 'change');
+  if (!confirms(next, command)) throw new ScheduledMonitoringRequestError(UNCONFIRMED_CHANGE_MESSAGE, null);
+  return next;
 }

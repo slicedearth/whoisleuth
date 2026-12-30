@@ -11,6 +11,7 @@ import {
 export const MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES = 1024 * 1024;
 const MANAGEMENT_STORAGE_TIMEOUT_MS = 15_000;
 export const SCHEDULED_MONITOR_NO_STORE = Object.freeze({ 'Cache-Control': 'no-store' });
+const UPDATE_NOT_CONFIRMED = 'The hosted update was not confirmed. Refresh hosted monitoring before trying again.';
 const MANAGEMENT_STATUS = Object.freeze({
   [MANAGEMENT_ERROR_CODES.INVALID_REQUEST]: 400,
   [MANAGEMENT_ERROR_CODES.NOT_FOUND]: 404,
@@ -73,7 +74,7 @@ export async function executeScheduledMonitorManagement(
   } catch (error) {
     if (signal.aborted) return monitorManagementUnavailable(method === 'GET'
       ? 'Hosted monitoring could not finish reading the stored watchlists.'
-      : 'The hosted update was not confirmed. Refresh hosted monitoring before trying again.');
+      : UPDATE_NOT_CONFIRMED);
     if (error instanceof ScheduledMonitorStateUnreadableError) return json(503, {
       error: 'Stored monitoring data cannot be opened with the current configuration. The deployment operator must check the data key and namespace or follow the recovery/reset procedure in the operations guide. No stored data was changed.',
       errorCode: 'SCHEDULED_MONITOR_STATE_UNREADABLE',
@@ -81,6 +82,8 @@ export async function executeScheduledMonitorManagement(
     if (error instanceof ScheduledMonitorManagementError) return json(MANAGEMENT_STATUS[error.code] || 400, {
       error: error.message, errorCode: error.code,
     }, SCHEDULED_MONITOR_NO_STORE);
-    return monitorManagementUnavailable(error instanceof ScheduledMonitorUnavailableError ? error.message : 'Scheduled monitoring storage is temporarily unavailable.');
+    if (error instanceof ScheduledMonitorUnavailableError) return monitorManagementUnavailable(error.message);
+    // Storage can fail after it saved a change, so only a read can be reported as simply unavailable.
+    return monitorManagementUnavailable(method === 'GET' ? 'Scheduled monitoring storage is temporarily unavailable.' : UPDATE_NOT_CONFIRMED);
   }
 }

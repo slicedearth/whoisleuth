@@ -568,6 +568,44 @@ function applyCommand(
   return applyUpdate(state, command, timestamp);
 }
 
+/**
+ * Whether the stored copy can already hold an attempt that storage reported as refused. A resent write is also refused
+ * when its first copy was saved, and another writer can change the state before it is read again.
+ */
+function mayHoldAttempt(state: ScheduledMonitorState, attempt: RepositoryUpdate<ScheduledMonitorCommandResult>, command: unknown): boolean {
+  const { action, id } = attempt.result;
+  const stored = state.watchlists.find((watchlist) => watchlist.id === id);
+  const tried = attempt.state.watchlists.find((watchlist) => watchlist.id === id);
+  // The new list may already have been deleted. A second create would silently undo that decision.
+  if (action === 'created' || !stored) return true;
+  if (!tried) return false;
+  if (action === 'reviewed') {
+    if (stored.revision > tried.revision) return true;
+    const requests = normalizeCommand(command).reviews as readonly { domain: string }[];
+    const attempted = reviewsByMember(tried), retained = reviewsByMember(stored);
+    return requests.some(({ domain }) => {
+      const review = attempted.get(domain), current = retained.get(domain);
+      // A later review can replace the receipt. An unrelated member with the same time cannot.
+      return !!review && !!current && (current.through > review.through ||
+        (current.through === review.through && current.mark === review.mark && current.reviewedAt === review.reviewedAt));
+    });
+  }
+  // A scheduled check keeps the revision and the settings. Another person's change advances the revision.
+  return stored.revision > tried.revision
+    || (stored.revision === tried.revision && managedSettings(stored) === managedSettings(tried));
+}
+
+const managedSettings = ({ name, enabled, intervalHours, sources }: ScheduledWatchlist): string => (
+  JSON.stringify([name, enabled, intervalHours, sources])
+);
+const reviewsByMember = (watchlist: ScheduledWatchlist) => new Map(watchlistOutstanding(watchlist.entry).members
+  .map(({ domain, reviews }) => [domain, reviews.find(review => review.brandProfileId === null)] as const));
+
+/** Not a refusal, so it carries no management code. The host reports it as an update that was not confirmed. */
+function unconfirmed(): never {
+  throw new Error('An earlier attempt of this scheduled monitoring update may have been saved.');
+}
+
 function createScheduledMonitorManager(options: ScheduledMonitorManagerOptions) {
   if (!options || !repositoryContract(options.repository)) {
     throw new Error('A scheduled monitoring repository is required for management.');
@@ -598,11 +636,23 @@ function createScheduledMonitorManager(options: ScheduledMonitorManagerOptions) 
       };
     },
     async execute(command: unknown, operation?: ScheduledMonitorOperationOptions) {
-      const outcome = await options.repository.update((state) => applyScheduledMonitorCommand(
-        state,
-        command,
-        { now, randomUUID: idSource },
-      ), operation);
+      let attempt: RepositoryUpdate<ScheduledMonitorCommandResult> | null = null;
+      const outcome = await options.repository.update((state) => {
+        const uncertain = attempt !== null && mayHoldAttempt(state, attempt, command);
+        // Creating the list again would schedule it twice.
+        if (uncertain && attempt?.result.action === 'created') unconfirmed();
+        try {
+          attempt = applyScheduledMonitorCommand(state, command, { now, randomUUID: idSource });
+          // A later writer may have reversed the change. A no-op can confirm the requested settings;
+          // a review still has to name outstanding evidence with its original, single-use token.
+          if (uncertain && attempt.changed !== false && attempt.result.action !== 'reviewed') unconfirmed();
+          return attempt;
+        } catch (error) {
+          // A refusal says that nothing was changed, which this one cannot know.
+          if (uncertain) unconfirmed();
+          throw error;
+        }
+      }, operation);
       return publicResult(outcome.state, outcome.result, outcome.recovery ?? null);
     },
   };

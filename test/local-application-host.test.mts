@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import express from 'express';
+import { unzipSync, zipSync } from 'fflate';
 import { startLocalApplication, type LocalApplicationInstance } from '../lib/local-application-host.mts';
 import { LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
 import { PRERENDERED_ROUTES } from '../lib/prerendered-routes.mts';
@@ -334,6 +335,47 @@ test('a confirmed rejection permits a deliberate retry and malformed acknowledge
     mode = 'empty';
     await data.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null }));
     assert.equal(writes, 1); assert.equal((await data.read(CASES_COLLECTION)).length, 1);
+  } finally { await data.close(); await instance.close(); }
+}));
+
+test('a page left open from another version is refused before anything is saved, and a current page carries on', async () => fixture(async options => {
+  type Transaction = { version: number; collections: { manifest: { schemaVersion: number } }[] };
+  const instance = await startLocalApplication({ ...options, create: true, offline: true });
+  const send = authenticatedFetch(instance, await session(instance));
+  let page: ((transaction: Transaction) => void) | null = null, writes = 0, receipts = 0;
+  const data = provider(instance, async (input, init) => {
+    const endpoint = new URL(String(input)).pathname;
+    if (endpoint.includes('/receipt/')) receipts++;
+    if (!endpoint.endsWith('/commit') || !page) return send(input, init);
+    writes++;
+    const files = unzipSync(new Uint8Array(await new Response(init!.body).arrayBuffer()));
+    const transaction = JSON.parse(new TextDecoder().decode(files['transaction.json'])) as Transaction;
+    page(transaction);
+    return send(input, { ...init, body: new Blob([new Uint8Array(zipSync({ ...files, 'transaction.json': new TextEncoder().encode(JSON.stringify(transaction)) }, { level: 0 }))]) });
+  });
+  const save = () => data.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null }));
+  const pages: readonly ((transaction: Transaction) => void)[] = [
+    transaction => { transaction.version -= 1; },
+    transaction => { transaction.version += 1; },
+    transaction => { transaction.collections[0]!.manifest.schemaVersion -= 1; },
+    transaction => { transaction.collections[0]!.manifest.schemaVersion += 1; },
+  ];
+  try {
+    await data.initialize(FILESYSTEM_COLLECTIONS);
+    for (const other of pages) {
+      page = other;
+      await assert.rejects(save(), (cause: Error & { code?: string }) => {
+        assert.equal(cause.code, 'LOCAL_DATA_VERSION_CHANGED');
+        assert.match(cause.message, /different versions.*nothing was changed.*reload/iu);
+        return true;
+      });
+      assert.deepEqual(await data.read(CASES_COLLECTION), []);
+    }
+    // A refusal is certain, so the page neither asks for a receipt nor sends the change again.
+    assert.deepEqual([writes, receipts], [pages.length, 0]);
+    page = null;
+    await save();
+    assert.equal((await data.read(CASES_COLLECTION)).length, 1);
   } finally { await data.close(); await instance.close(); }
 }));
 
