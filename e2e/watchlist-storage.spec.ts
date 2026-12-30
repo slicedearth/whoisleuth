@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import type { Route } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalCollectionReadAfterWrite, readBrowserLocalCollection, useTheme } from './helpers';
+import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalCollectionReadAfterWrite, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { caseRecord } from './case-test-fixtures';
+import { LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { MEASURING_WORKER, routeLargeSaveWorkers } from './local-worker-fixtures';
 import { mailWatchlistRows, nearlyShortenedWatchlists, noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
 import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
@@ -40,8 +42,8 @@ test('registration gaps preserve list identity and open only the reviewed page i
     First: { ...entry('shared.invalid'), results: [dated('shared.invalid', recent), ...rows] },
     Second: { ...entry('shared.invalid'), results: [{ ...dated('shared.invalid', recent), observedAtBasis: 'receipt' }] },
   });
-  const coverage = page.getByRole('region', { name: 'Registration coverage by member' });
-  await coverage.getByRole('button', { name: 'Review registration coverage' }).press('Enter');
+  const coverage = page.getByRole('region', { name: 'Evidence coverage by member' });
+  await coverage.getByRole('button', { name: 'Review evidence coverage' }).press('Enter');
   await expect(coverage.getByText(/1 of 23 active memberships/)).toBeVisible();
   await expect(coverage.getByRole('status').filter({ hasText: '22 matching' })).toBeVisible();
   const evidence = coverage.getByRole('combobox', { name: 'Evidence', exact: true });
@@ -53,7 +55,7 @@ test('registration gaps preserve list identity and open only the reviewed page i
     await page.setViewportSize({width, height: 814});
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
-    expect((await new AxeBuilder({page}).include('[aria-label="Registration coverage by member"]').analyze()).violations).toEqual([]);
+    expect((await new AxeBuilder({page}).include('[aria-label="Evidence coverage by member"]').analyze()).violations).toEqual([]);
     if (captureVisualEvidenceEnabled()) {
       await evidence.evaluate(element => element.scrollIntoView({ block: 'center' }));
       await page.screenshot({ path: testInfo.outputPath(`coverage-${width}.png`) });
@@ -70,6 +72,52 @@ test('registration gaps preserve list identity and open only the reviewed page i
   const expected = await result.getByRole('button').innerText();
   await coverage.getByRole('button', {name: 'Review page in Bulk (1)'}).press('Enter');
   await expect(page.getByLabel('Domains')).toHaveValue(expected.trim());
+});
+
+test('evidence coverage reads only dated exact-host Case checkpoints alongside the Watchlist', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  const domain = 'watched.example';
+  const pin = { checkpointId: 'saved', observationHostname: domain, observedAt: NOW, createdAt: NOW, completeness: 'complete',
+    sourceState: 'success', collectionDepth: 'deep', truncated: false,
+    sourceSchema: { collection: 'lookup_result', schema: LOOKUP_EVIDENCE_SCHEMA, version: LOOKUP_EVIDENCE_SCHEMA_VERSION } };
+  const record = caseRecord({ domain, updatedAt: NOW, evidencePins: [
+    { ...pin, id: 'a', category: 'dns', source: 'DNS', field: 'dns.a', label: 'IPv4', value: '192.0.2.1' },
+    { ...pin, id: 'aaaa', category: 'dns', source: 'DNS', field: 'dns.aaaa', label: 'IPv6', value: '2001:db8::1' },
+    { ...pin, id: 'leaf', category: 'tls', source: 'TLS', field: 'tls.certificate_sha256', label: 'Leaf', value: 'b'.repeat(64), truncated: true },
+    { ...pin, id: 'mx', category: 'dns', source: 'DNS', field: 'dns.mx', label: 'MX', value: 'mx.example', observedAt: '2026-07-01T00:00:00.000Z' },
+    { ...pin, id: 'page', category: 'page_identity', source: 'static homepage observation', field: 'page.title',
+      label: 'Title', value: 'Private title', observationHostname: 'other.example' },
+  ] });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [record] }),
+    [WATCHLIST_KEY]: currentBrowserLocalDocument('watchlists', { List: entry(domain) }),
+  }, { clearStorage: true, destination: '/monitor?view=watchlists' });
+  const coverage = page.getByRole('region', { name: 'Evidence coverage by member' });
+  await coverage.getByRole('button', { name: 'Review evidence coverage' }).press('Enter');
+  const requests: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/lookup')) requests.push(request.url()); });
+  const saved = async () => (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records;
+  const before = await saved();
+  await expect(coverage.getByRole('listitem')).toContainText('Observation time unknown');
+  await coverage.getByRole('button', { name: 'Include saved Case checkpoints' }).press('Enter');
+  await coverage.getByRole('button', { name: /DNS · A and AAAA 1/ }).press('Enter');
+  await expect(coverage.getByText('No memberships match these filters.')).toBeVisible();
+  await coverage.getByRole('button', { name: /Certificate · TLS leaf 0/ }).press('Enter');
+  await expect(coverage.getByRole('listitem')).toContainText('Incomplete or unverified checkpoint');
+  await coverage.getByRole('button', { name: /Website · page title 0/ }).press('Enter');
+  await expect(coverage.getByRole('listitem')).toContainText('No matching checkpoint');
+  await coverage.getByRole('button', { name: /Mail · MX hosts 0/ }).press('Enter');
+  await expect(coverage.getByRole('listitem')).toContainText('Older than the window');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 850 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({ page }).include('[aria-label="Evidence coverage by member"]').analyze()).violations).toEqual([]);
+  }
+  await coverage.getByRole('combobox', { name: 'Window', exact: true }).selectOption({ label: '30 days' });
+  await expect(coverage.getByRole('button', { name: /Mail · MX hosts 1/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(await saved()).toEqual(before);
+  expect(requests).toEqual([]);
 });
 
 test('an export without check history can add a list but cannot replace the saved history', async ({ page }, testInfo) => {
@@ -215,6 +263,69 @@ test('watchlist workload preview separates purpose and cadence without collectin
   }
   expect((await readBrowserLocalCollection(page, 'watchlists')).records).toEqual(original.records);
   expect(requests).toBe(0);
+});
+
+test('a local simulation combines overlapping lists and shows which checks wait after downtime', async ({ page }, testInfo) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  await seed(page, {
+    First: entry('one.test'),
+    Second: { ...entry('one.test'), results: ['one.test', 'two.test', 'three.test'].flatMap(domain => entry(domain).results) },
+    second: entry('separate.test'),
+    Unsupported: entry('child.one.test'),
+  });
+  const saved = async () => (await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 3 })).records;
+  const before = await saved();
+  const requests: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/lookup')) requests.push(request.url()); });
+  await openWatchlist(page, 'First');
+  const plan = page.locator('.monitoring-plan');
+  await plan.locator(':scope > summary').press('Enter');
+  await plan.getByText(/^Combine active Watchlists/).press('Enter');
+  await plan.getByRole('checkbox', { name: 'Unsupported' }).press('Space');
+  await expect(plan.getByRole('button', { name: 'Download local monitoring plan' })).toBeDisabled();
+  await expect(plan.getByText(/Local runs require exact registrable domains/)).toBeVisible();
+  await plan.getByRole('checkbox', { name: 'Unsupported' }).press('Space');
+  await plan.getByRole('checkbox', { name: 'Second', exact: true }).press('Space');
+  const conflict = plan.getByRole('checkbox', { name: 'second', exact: true });
+  await conflict.check();
+  await expect(plan.getByRole('status')).toContainText('differ only in letter case');
+  await expect(plan.getByText('Simulate local checks')).toHaveCount(0);
+  await conflict.uncheck();
+  await plan.getByText('Simulate local checks', { exact: true }).press('Enter');
+  const simulation = plan.getByRole('region', { name: 'Local monitoring simulation' });
+  await expect(simulation).toContainText('4 memberships, 3 distinct targets');
+  await simulation.getByLabel('Downtime').selectOption('24');
+  await expect(simulation).toContainText('24 skipped cycles');
+  await expect(simulation).toContainText('Catch-up: 1 h after return');
+  await expect(simulation.locator('dd')).toHaveText(['18', '18 of 21', '3']);
+  await simulation.getByText('Daily limits and missed checks', { exact: true }).press('Enter');
+  await expect(simulation.getByRole('listitem').nth(1)).toContainText('Day 2 · 0 attempts · 3 missed');
+  await simulation.getByRole('button', { name: 'By domain' }).press('Enter');
+  await expect(simulation.getByRole('listitem').filter({ hasText: 'one.test' })).toContainText('2 lists');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) {
+      await simulation.getByText('Daily limits and missed checks').evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: testInfo.outputPath(`simulation-${width}.png`) });
+    }
+    expect((await new AxeBuilder({ page }).include('.monitoring-plan').analyze()).violations).toEqual([]);
+  }
+  await simulation.getByLabel('Simulation window').selectOption('90');
+  await simulation.getByLabel('Simulated cycle frequency').selectOption('1440');
+  await expect(simulation).toContainText('Attempts in expired groups: 2');
+  await simulation.getByLabel('Offline from midnight').selectOption('90');
+  await simulation.getByLabel('Downtime').selectOption('0');
+  await simulation.getByLabel('Simulation window').selectOption('7');
+  await expect(simulation.locator('dd')).toHaveText(['11', '9 of 21', '12']);
+  const file = page.waitForEvent('download');
+  await plan.getByRole('button', { name: 'Download local monitoring plan' }).click();
+  const input = JSON.parse(readFileSync(await (await file).path(), 'utf8'));
+  expect(buildMonitoringPlan(input, NOW).counts).toMatchObject({ watchlistMemberships: 4, distinctTargets: 3, sharedMemberships: 1 });
+  expect(Object.keys(normalizeWatchlistStore(input.watchlists).watchlists).sort()).toEqual(['First', 'Second']);
+  expect(await saved()).toEqual(before);
+  expect(requests).toEqual([]);
 });
 
 test('a list of 2,000 changing domains opens with its monitoring plan, and a smaller one downloads', async ({ page }) => {

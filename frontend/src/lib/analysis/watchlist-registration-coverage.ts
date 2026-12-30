@@ -6,6 +6,9 @@ import type { WatchlistCollection } from '../../../../packages/workspace/watchli
 export const coverageLabels = {
   missing: 'No result saved',
   limited: 'Inconclusive registration',
+  unrecorded: 'No matching checkpoint',
+  incomplete: 'Incomplete or unverified checkpoint',
+  ambiguous: 'Several checkpoints at the same time',
   receipt: 'Receipt time only',
   undated: 'Observation time unknown',
   future: 'After the review time',
@@ -17,12 +20,16 @@ export type CoverageRow = Readonly<{
   name: string; domain: string; state: CoverageState; observedAt: string | null;
 }>;
 
+export function dateCoverage(observedAt: string, start: string, end: string): CoverageState {
+  if (observedAt > end) return 'future';
+  return observedAt < start ? 'older' : 'recent';
+}
+
 function classify(row: CompactWatchlistRecord | undefined, observedAt: string | null, start: string, end: string): CoverageState {
   if (!row) return 'missing';
   if (comparableWatchlistValue('availability', row) === undefined) return 'limited';
   if (!observedAt) return row.observedAtBasis === 'receipt' ? 'receipt' : 'undated';
-  if (observedAt > end) return 'future';
-  return observedAt < start ? 'older' : 'recent';
+  return dateCoverage(observedAt, start, end);
 }
 
 /** One result per active membership. A baseline, another list or yesterday's list-wide scan does not date a member. */

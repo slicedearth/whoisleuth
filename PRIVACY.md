@@ -927,8 +927,14 @@ only in the current view until cleared or closed; downloads contain the review,
 not original files. Assisted CLI prompts remain on stderr and do not rewrite
 inputs. The operator controls retention of CLI input and output files.
 
+The optional evidence coverage view reads saved Case checkpoints locally for
+the exact hostname. It shows dates and limits for DNS addresses, mail
+exchangers, TLS certificates and page titles, not the original values.
+Workload simulation uses the lists you choose. No checks run and no outage
+settings are stored or included in the plan.
+
 Monitoring workload previews read existing watchlists without scheduling or
-collecting. A deliberate plan download retains the selected watchlist and
+collecting. A deliberate plan download retains the selected watchlists and
 per-domain purpose/cadence/priority configuration. The optional local
 `monitor-tick --approve-network` invocation sends normal Fast/Deep requests for
 explicitly selected registrable domains. It retains only the existing compact

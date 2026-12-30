@@ -11,6 +11,7 @@
   import WatchlistCheck from '#lib/components/WatchlistCheck.svelte';
   import WatchlistDomainChooser from '#lib/components/WatchlistDomainChooser.svelte';
   import WatchlistRegistrationCoverage from './WatchlistRegistrationCoverage.svelte';
+  import type { CaseCoverageSource } from '#lib/analysis/watchlist-evidence-coverage.ts';
   import WatchlistManagement from '#lib/components/WatchlistManagement.svelte';
   import WatchlistSummary from '#lib/components/WatchlistSummary.svelte';
   import MonitoringPlan from '#lib/components/MonitoringPlan.svelte';
@@ -32,6 +33,7 @@
 
   let {
     watchlists,
+    caseCoverage,
     storage,
     refreshing,
     names,
@@ -57,6 +59,7 @@
     comparison = '',
   }: {
     watchlists: Watchlists;
+    caseCoverage: CaseCoverageSource;
     /** The storage review of exactly these lists, once there is one. */
     storage: WatchlistStorageReview | null;
     /** The saved lists are being read again, which also measures larger ones. */
@@ -186,7 +189,7 @@
 <div class="monitor-desk">
 {#if names.length}
   {#key watchlists}
-    <WatchlistRegistrationCoverage {watchlists} {refreshing} {formatDate} {rescan} inspect={(name, domain) => {
+    <WatchlistRegistrationCoverage {watchlists} {caseCoverage} {refreshing} {formatDate} {rescan} inspect={(name, domain) => {
       setSelected(name);
       setChangedOnly(false);
       asked = { name, part: 'history' };
@@ -331,7 +334,7 @@
     {/if}
   </section>
   {#if linked || reasonsOf === selected}<WatchlistDomainMetadata bind:this={reasons} {watchlists} name={selected} {entry} {brandNames} onsaved={onreviewed} {whole} />{/if}
-  <MonitoringPlan name={selected} {entry} />
+  {#key selected}<MonitoringPlan name={selected} {entry} lists={watchlists} />{/key}
   </div>
 {/if}
 </div>

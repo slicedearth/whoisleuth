@@ -5,8 +5,8 @@ import { parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { exact } from '../packages/evidence/artifact-structure.mts';
 import { sha256ArtifactDigestV2 } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
-import { buildMonitoringPlan, monitoringPriorityRank } from '../packages/monitoring/monitoring-plan.mts';
-import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorStateWithRecovery, scheduledNextRunAt,
+import { buildMonitoringPlan, initialScheduler, monitoringGroups } from '../packages/monitoring/monitoring-plan.mts';
+import { normalizeScheduledMonitorStateWithRecovery, scheduledNextRunAt,
   MAX_SCHEDULED_DOMAINS, type ScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 import { selectScheduledMonitorTick, SCHEDULED_MONITOR_RETRY_DELAY_MS, type ScheduledMonitorRepositoryContract } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
@@ -81,29 +81,6 @@ export async function prepareLocalMonitorState(plan: MonitorPlan, raw: string | 
   }
   return { schema: LOCAL_MONITOR_STATE_SCHEMA, version: LOCAL_MONITOR_STATE_VERSION, configurationDigestSha256: configuration.digest,
     quota: { day: time.slice(0, 10), attempts: 0 }, scheduler: initialScheduler(plan, time) };
-}
-
-function monitoringGroups(plan: MonitorPlan) {
-  const groups = new Map<string, typeof plan.targets>();
-  for (const target of plan.targets) {
-    const key = `${target.mode}-${target.intervalHours}`, members = groups.get(key) ?? [];
-    members.push(target); groups.set(key, members);
-  }
-  return [...groups].map(([key, members]) => {
-    const priority = [...members].sort((a, b) => monitoringPriorityRank(a.priority) - monitoringPriorityRank(b.priority))[0]!.priority;
-    return { id: `local-${priority}-monitor-${key}`, members, mode: members[0]!.mode };
-  });
-}
-function initialScheduler(plan: MonitorPlan, at: string): ScheduledMonitorState {
-  const state = emptyScheduledMonitorState();
-  state.watchlists = monitoringGroups(plan).map(({ id, members }) => createScheduledWatchlist({ id,
-    name: `${members[0]!.purpose} · ${members[0]!.intervalHours} hours`, intervalHours: members[0]!.intervalHours, now: at,
-    // The first actual local cycle establishes its own baseline. Differing
-    // observations from overlapping watchlists are never arbitrarily merged.
-    entry: { updatedAt: null, results: [...members].sort((a, b) => monitoringPriorityRank(a.priority) - monitoringPriorityRank(b.priority) || a.domain.localeCompare(b.domain))
-      .map(target => ({ domain: target.domain, scanDepth: 'fast', availability: 'unknown', mutationTypes: [] })), history: [], baseline: [] },
-  }));
-  return state;
 }
 
 function quotaAt(state: LocalState, at: string) {

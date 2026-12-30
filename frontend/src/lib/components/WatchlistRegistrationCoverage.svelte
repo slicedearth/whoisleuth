@@ -1,14 +1,16 @@
 <script lang="ts">
   import { coverageLabels, watchlistRegistrationCoverage, type CoverageState } from '#lib/analysis/watchlist-registration-coverage.ts';
+  import { checkpointCoverage, checkpointFamilies, checkpointLabels, type CheckpointFamily, type CaseCoverageSource } from '#lib/analysis/watchlist-evidence-coverage.ts';
   import type { Watchlists } from '#lib/watchlists.ts';
   import Pagination from './Pagination.svelte';
 
-  let { watchlists, refreshing, formatDate, inspect, rescan }: {
+  let { watchlists, refreshing, formatDate, inspect, rescan, caseCoverage }: {
     watchlists: Watchlists;
     refreshing: boolean;
     formatDate: (value: string | null) => string;
     inspect: (name: string, domain: string) => void;
     rescan: (name: string, domains: string[]) => void;
+    caseCoverage: CaseCoverageSource;
   } = $props();
 
   const pageSize = 20;
@@ -18,8 +20,25 @@
   let filter = $state<'gaps' | 'all' | CoverageState>('gaps');
   let search = $state('');
   let page = $state(1);
+  let includeCases = $state(false);
+  type Family = 'registration' | CheckpointFamily;
+  let family = $state<Family>('registration');
+  const labels = { registration: 'Registration', ...checkpointLabels };
   const report = $derived(asOf === null || refreshing ? null : watchlistRegistrationCoverage(watchlists, days, asOf));
-  const scoped = $derived((report?.rows ?? []).filter(row => !list || row.name === list));
+  const members = $derived((report?.rows ?? []).filter(row => !list || row.name === list));
+  const checkpoint = $derived(report && includeCases && caseCoverage.state === 'ready'
+    ? checkpointCoverage(caseCoverage.records, report.start, report.end) : null);
+  const selected = $derived(checkpoint ? family : 'registration');
+  const scoped = $derived.by(() => {
+    const read = checkpoint, field = selected;
+    return field === 'registration' || !read ? members : members.map(row => ({ ...row, ...read(row.domain, field) }));
+  });
+  const totals = $derived.by(() => {
+    const read = checkpoint;
+    return read ? checkpointFamilies.map(field => ({ field, count: members.reduce((sum, row) =>
+      sum + Number(read(row.domain, field).state === 'recent'), 0) })) : [];
+  });
+  const registered = $derived(members.filter(row => row.state === 'recent').length);
   const recent = $derived(scoped.filter(row => row.state === 'recent').length);
   const needle = $derived(search.trim().toLowerCase());
   const matches = $derived(scoped.filter(row => row.domain.includes(needle) &&
@@ -34,24 +53,56 @@
     page = 1;
     asOf = Date.now();
   }
+  function choose(value: Family) {
+    family = value;
+    filter = 'gaps';
+    page = 1;
+  }
 </script>
 
-<section aria-label="Registration coverage by member" class="coverage">
+<section aria-label="Evidence coverage by member" class="coverage">
   <button type="button" class="btn" aria-expanded={asOf !== null} onclick={() => { if (asOf === null) refresh(); else asOf = null; }}>
-    {asOf === null ? 'Review registration coverage' : 'Close coverage review'}
+    {asOf === null ? 'Review evidence coverage' : 'Close coverage review'}
   </button>
   {#if asOf !== null}
     {#if report}
       <div class="report card">
         <div class="top">
-          <h2>Registration coverage</h2>
+          <h2>Evidence coverage</h2>
           <button type="button" class="btn small" onclick={refresh}>Use current time</button>
         </div>
         <div>
-          <p><strong>Conclusive registration results:</strong> {recent.toLocaleString()} of {scoped.length.toLocaleString()} active {scoped.length === 1 ? 'membership' : 'memberships'}.</p>
+          <p><strong>{selected === 'registration' ? 'Conclusive registration results' : labels[selected] + ' within the window'}:</strong> {recent.toLocaleString()} of {scoped.length.toLocaleString()} active {scoped.length === 1 ? 'membership' : 'memberships'}.</p>
           <small>{formatDate(report.start)} to {formatDate(report.end)}. Each list counts separately.</small>
         </div>
         {#if report.paused.length}<p class="limit">Paused for recovery and excluded: {report.paused.join(', ')}.</p>{/if}
+        <div class="top">
+          <p>Watchlists date registration. For DNS, certificates, mail and websites, use the source times saved in Cases.</p>
+          <button type="button" class="btn small" aria-pressed={includeCases} onclick={() => {
+            includeCases = !includeCases;
+            if (includeCases) void caseCoverage.load();
+            else choose('registration');
+          }}>Include saved Case checkpoints</button>
+        </div>
+        {#if checkpoint}
+          <div>
+            <p>Within the window, by evidence type</p>
+            <div role="group" aria-label="Choose evidence type" class="types">
+              <button class="btn" aria-pressed={selected === 'registration'} onclick={() => choose('registration')}>Registration <strong>{registered}</strong></button>
+              {#each totals as { field, count }}
+                <button class="btn" aria-pressed={selected === field} onclick={() => choose(field)}>{labels[field]} <strong>{count}</strong></button>
+              {/each}
+            </div>
+            <small>Registration comes from each Watchlist. The other counts use saved Lookup checkpoints for the exact hostname, shared across lists. Counts overlap.</small>
+            <details>
+              <summary>What qualifies?</summary>
+              <p>The latest checkpoint needs a complete, dated observation from its own source. DNS needs A and AAAA together. A TLS leaf fingerprint does not verify trust. MX hosts do not show delivery. A page title covers only the observed page, excluding selected URLs.</p>
+              <p>Older formats without qualified times, cut or incomplete results and ambiguous dates leave gaps. A gap does not mean a service is absent.</p>
+            </details>
+          </div>
+        {:else if includeCases}
+          <p role="status">{caseCoverage.state === 'loading' ? 'Reading saved Case checkpoints…' : 'Case checkpoints unavailable. Only registration coverage can be shown.'}</p>
+        {/if}
         <div class="filters">
           <label>Window
             <select bind:value={days} onchange={() => page = 1}>
@@ -70,7 +121,11 @@
             <select bind:value={filter} onchange={() => page = 1}>
               <option value="gaps">Coverage gaps</option>
               <option value="all">All results</option>
-              {#each Object.entries(coverageLabels) as [id, label]}<option value={id}>{label}</option>{/each}
+              {#each Object.entries(coverageLabels) as [id, label]}
+                {#if !(selected === 'registration' ? ['unrecorded', 'incomplete', 'ambiguous'] : ['missing', 'limited', 'receipt']).includes(id)}
+                  <option value={id}>{label}</option>
+                {/if}
+              {/each}
             </select>
           </label>
           <label>Find a domain<input type="search" maxlength="253" bind:value={search} oninput={() => page = 1}></label>
@@ -84,7 +139,8 @@
           {/if}
         </div>
         {#if shown.length}
-          <ul aria-label="Registration results by membership">
+          {#if selected !== 'registration'}<small>Bulk only opens the selected domains for review. A Bulk check does not create Case checkpoints.</small>{/if}
+          <ul aria-label="{labels[selected]} results by membership">
             {#each shown as row (JSON.stringify([row.name, row.domain]))}
               <li>
                 <div>
@@ -94,6 +150,7 @@
                 </div>
                 <div>{coverageLabels[row.state]}
                   {#if row.observedAt}<small>{formatDate(row.observedAt)}</small>{/if}
+                  {#if 'reason' in row && row.reason}<small>{row.reason}</small>{/if}
                 </div>
               </li>
             {/each}
@@ -111,6 +168,12 @@
   h2, p, ul { margin: 0; }
   .top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; }
+  .types { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 8px; margin-block: 8px; }
+  .types button { justify-content: space-between; white-space: normal; text-align: start; font-size: var(--text-sm); min-width: 0; }
+  button[aria-pressed=true] { border-color: currentColor; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+  details { margin-top: 8px; font-size: var(--text-sm); }
+  summary { cursor: pointer; }
+  details p { margin-top: 6px; }
   label { display: grid; gap: 4px; font-size: var(--text-xs); font-weight: 600; min-width: 0; }
   input, select { min-width: 0; width: 100%; font-size: var(--text-base, 1rem); }
   ul { list-style: none; padding: 0; }

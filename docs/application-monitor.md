@@ -145,9 +145,9 @@ saved before then can be the time when a Bulk result arrived, not when the
 domain was observed. The saved record does not say which ones, so the panel says
 that they are uncertain instead of guessing.
 
-### Find registration coverage gaps
+### Find evidence coverage gaps
 
-Open **Review registration coverage** to compare the active members of your
+Open **Review evidence coverage** to compare the active members of your
 saved lists. Choose 24 hours, 7, 30 or 90 days. The window ends when you open
 the review; choose **Use current time** to advance it. A result exactly at
 either end counts. The same domain can be current in one list and missing
@@ -156,12 +156,33 @@ a dated registration answer in another.
 Filter by the reason, a list or a domain. Only a conclusive registration
 result with its own observation time counts towards coverage. Earlier
 baselines and the time a Bulk result arrived do not qualify. Paused lists
-are named separately. This says nothing about website or mail checks.
+are named separately.
+
+**Include saved Case checkpoints** reads the Lookup facts pinned to Cases
+in this workspace. The four extra counts use the exact observed hostname,
+so a matching checkpoint can cover the same domain in more than one list.
+They do not use the registration time, a list's check time or the date you
+saved the Case. Select a count to see its gaps:
+
+- **DNS** needs A and AAAA results in the same checkpoint at the same time.
+  An explicit, complete negative answer counts as a check.
+- **Certificate** needs the TLS leaf certificate fingerprint. That does not
+  verify trust, validity or renewal.
+- **Mail** covers recorded MX hosts, not mail delivery or policy. A checkpoint
+  without an MX host cannot fill that gap.
+- **Website** covers a page title at the host that supplied the inspected
+  page. A check of a selected URL does not qualify.
+
+Each type uses the latest matching checkpoint and its own source time.
+Ambiguous or missing times, incomplete results and older formats without
+qualified source times leave a gap. No matching checkpoint does not mean
+that a service is absent. Reading the counts starts no checks and saves
+nothing.
 
 Open a domain to see its history. When a page shows just one list, **Review
 page in Bulk** transfers those displayed members only, up to 20, to the
 usual Bulk input review. It does not start a check, change the saved
-membership or create a schedule.
+membership or create a schedule. A Bulk check does not create Case checkpoints.
 
 ### Move lists without their history
 
@@ -268,9 +289,36 @@ monitoring.
 
 Watchlist History includes a monitoring workload plan. Set a default purpose and
 cadence, then override individual domains without changing the saved watchlist.
+**Combine active Watchlists** includes other lists in this plan. A domain in
+several lists gets one check, with the highest saved priority unless overridden.
+Review the selection before downloading: the file includes those lists, their
+history and private context. Local runs accept up to 100 distinct registrable
+domains and need at least one daily attempt per domain.
+
 The capacity preview compares the selected cadence with the local UTC-day quota,
-including a scenario where all weekly checks fall on one day. It does not forecast
-due times or catch-up work.
+including a scenario where all weekly checks fall on one day. For a worked
+example, open **Simulate local checks**. Choose 7, 30 or 90 days, how often a
+local cycle runs, and an optional interruption starting at midnight UTC.
+
+- The simulation starts with a fresh plan, all groups due at midnight. A cycle
+  has up to two attempts. The quota resets each UTC day. Each attempt is assumed
+  to finish within the time limit. Actual requests, delays, source failures,
+  storage limits and cost are not predicted.
+- Domains with the same mode and interval run together. The oldest due group
+  goes first, with priority breaking ties and ordering members within a group.
+  The next check is due one interval after that group finishes. An unfinished
+  group resumes first. After 48 hours without progress it expires; a new run
+  can begin an hour after expiry is detected.
+- Each target has one slot per interval from the start. A slot counts as
+  missed on the day it closes if no attempt in that slot belongs to a group
+  finished by the end of the simulation. Attempts in expired or unfinished
+  groups still use quota. A weekly slot still open at the end is not missed.
+- Catch-up measures how long it takes to finish every group due on return once.
+  Missed checks are not replayed. Open **Daily limits and missed checks** for a
+  breakdown by day or by domain.
+
+The simulation never starts a check, reads a local scheduler state file or
+installs a schedule. Its window, cycle frequency and downtime are not exported.
 Download the plan for the CLI's `monitor-tick`, which previews it offline and, only
 with explicit network approval, runs one collection cycle with private resumable
 state. No background schedule is installed, and the resulting Watchlist export
