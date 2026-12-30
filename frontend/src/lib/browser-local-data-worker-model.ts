@@ -1,5 +1,6 @@
 import { BROWSER_LOCAL_COLLECTIONS } from './browser-local-data-definitions.ts';
 import type { BackupComparison, BackupPair } from './analysis/workspace-backup-comparison.ts';
+import type { BackupCandidates, RecoverySelection } from './analysis/workspace-backup-selection.ts';
 import {
   BrowserLocalDataError,
   MAX_LOCAL_DATA_COLLECTIONS,
@@ -47,6 +48,7 @@ export type LocalDataEditOutcome =
   | Readonly<{ kind: 'prepared'; content: PreparedLocalDataContent }>;
 export type LocalDataWorkerRequest =
   | Readonly<{ kind: 'compare-backups'; files: BackupPair }>
+  | Readonly<{ kind: 'select-backup-records'; selection: RecoverySelection }>
   | Readonly<{ kind: 'decode'; input: LocalDataDecodeRequest }>
   | Readonly<{ kind: 'read'; collections: readonly OpenedLocalDataCollection[] }>
   | Readonly<{ kind: 'pack' | 'prepare'; collection: string; input: unknown; update?: boolean }>
@@ -55,6 +57,7 @@ export type LocalDataWorkerRequest =
   | Readonly<{ kind: 'import-profiles'; current: readonly BrandProfile[]; file: Blob; nowIso: string }>;
 export type LocalDataWorkerResponse = LocalDataDecodeResponse
   | Readonly<{ kind: 'backups-compared'; result: BackupComparison }>
+  | Readonly<{ kind: 'backup-records-selected'; result: BackupCandidates }>
   | Readonly<{ kind: 'read'; collections: readonly ReadLocalDataCollection[] }>
   | Readonly<{ kind: 'packed'; collection: string; content: PackedLocalDataCollection }>
   | Readonly<{ kind: 'prepared'; collection: string; content: PreparedLocalDataContent }>
@@ -138,6 +141,10 @@ export async function runLocalDataWorkerRequest(request: LocalDataWorkerRequest)
       case 'compare-backups': {
         const { compareBackupFiles } = await import('./analysis/workspace-backup-comparison.ts');
         return { kind: 'backups-compared', result: await compareBackupFiles(request.files) };
+      }
+      case 'select-backup-records': {
+        const { selectBackupCandidates } = await import('./analysis/workspace-backup-comparison.ts');
+        return { kind: 'backup-records-selected', result: await selectBackupCandidates(request.selection) };
       }
       case 'decode': return await decodeLocalDataWorkerRequest(request.input);
       case 'read': return { kind: 'read', collections: await readOpenedCollections(request.collections) };

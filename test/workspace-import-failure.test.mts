@@ -10,8 +10,10 @@ import { BrowserLocalDataError, BrowserLocalDataProvider } from '../frontend/src
 import { ACTIVE_PROFILE_KEY } from '../frontend/src/lib/brand-profiles.ts';
 import { THEME_STORAGE_KEY } from '../frontend/src/lib/theme.ts';
 import { prepareLocalWorkspaceArchive } from '../frontend/src/lib/workspace-archive.ts';
+import { compareBackupFiles, selectBackupCandidates } from '../frontend/src/lib/analysis/workspace-backup-comparison.ts';
 import { sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity.ts';
 import { analystReviewMaterialFingerprint, analystReviewSubjectKey } from '../packages/monitoring/analyst-review-state.mts';
+import { emptyAnalystReviewStateStore } from '../packages/monitoring/analyst-review-state-store.mts';
 import { rethrowUnknownWorkspaceCommit } from '../frontend/src/lib/analysis/workspace-import-outcome.ts';
 
 test('preserves an unknown workspace-import commit outcome exactly', () => {
@@ -73,6 +75,107 @@ function localWorkspace(t: TestContext, stored: Readonly<Record<string, unknown>
   });
   return state;
 }
+
+test('selected decision checks guard a mixed import on each write, without blocking other review subjects', async t => {
+  const item = { ...createCase({ domain: 'selected.example' }, NOW), id: 'chosen' };
+  const subjectKey = analystReviewSubjectKey('case', [item.id, item.domain]);
+  const decision = { subjectKey, evidenceFamily: 'case' as const, reviewedFingerprint: analystReviewMaterialFingerprint([item.id]),
+    disposition: 'resolved' as const, reviewedAt: NOW, reviewDueAt: null, expiresAt: null, rationale: 'Private decision',
+    caseIds: [item.id], campaignIds: [], history: [], historyOmitted: 0 };
+  const empty = emptyAnalystReviewStateStore();
+  const source = { passphrase: '', file: new Blob([JSON.stringify(await buildWorkspaceArchive({
+    cases: [item], analystReviewState: { ...empty, records: [decision] },
+    watchlists: { Selected: { updatedAt: NOW, results: [{ domain: item.domain, availability: 'registered' }], history: [], baseline: [] } },
+  }, { generatedAt: NOW }))]) };
+  const baseline = { passphrase: '', file: new Blob([JSON.stringify(await buildWorkspaceArchive({}, { generatedAt: NOW }))]) };
+  const { first } = await compareBackupFiles([source, baseline]);
+  const selected = await selectBackupCandidates({ source, identity: first, choices: [
+    { section: 'cases', key: item.id }, { section: 'watchlists', key: 'Selected' }, { section: 'analystReviewState', key: subjectKey },
+  ] });
+  const ids = [...selected.sections];
+  const state = localWorkspace(t, {});
+  const review = await prepareLocalWorkspaceArchive(selected.subset, selected);
+  const { cases } = await review.reviewCases(ids);
+  const { records, preview } = await review.reviewRecords(ids);
+  assert.equal(preview.sections.find(section => section.id === 'analystReviewState')?.added, 1);
+  assert.deepEqual(preview.decisionChanges, [{ key: subjectKey, before: 'Not saved', after: 'Resolved', state: 'New' }]);
+  const concurrent = { ...decision, disposition: 'open' as const, reviewedAt: '2026-08-30T00:00:00.000Z' };
+  state.beforeWrite = () => state.documents.set('analyst_review_state', { ...empty, records: [concurrent] });
+  await assert.rejects(review.merge(ids, cases, records), /decision.*changed/iu);
+  assert.equal(state.writes, 0);
+  assert.equal(state.documents.has('cases'), false);
+  assert.equal(state.documents.has('watchlists'), false);
+  state.beforeWrite = () => {};
+  await assert.rejects(review.merge(ids, cases, records), /decision.*changed/iu);
+  const refreshed = await review.preview(ids);
+  assert.equal(refreshed.sections.find(section => section.id === 'analystReviewState')?.updated, 1);
+  assert.deepEqual(refreshed.decisionChanges, [{ key: subjectKey, before: 'Open', after: 'Resolved', state: 'Updated' }]);
+  assert.doesNotMatch(JSON.stringify(refreshed), /Private decision/u);
+
+  // A same-time change matters even when the counts and disposition do not change.
+  const revised = { ...concurrent, rationale: 'Different decision' };
+  state.documents.set('analyst_review_state', { ...empty, records: [revised] });
+  await assert.rejects(review.merge(ids, cases, records), /decision.*changed/iu);
+  assert.deepEqual((await review.preview(['cases', 'watchlists'])).decisionChanges, []);
+  await assert.rejects(review.merge(ids, cases, records), /decision.*changed/iu);
+  assert.equal(state.writes, 0);
+  await review.preview(ids);
+  const other = { ...structuredClone(concurrent), subjectKey: analystReviewSubjectKey('case', ['other']), caseIds: ['other'] };
+  state.beforeWrite = () => state.documents.set('analyst_review_state', { ...empty, records: [other, revised] });
+  await review.merge(ids, cases, records);
+  assert.equal(state.writes, 1);
+  assert.deepEqual(Object.keys(state.documents.get('watchlists') as object), ['Selected']);
+  assert.deepEqual((state.documents.get('cases') as CaseRecord[]).map(row => row.id), ['chosen']);
+  const saved = (state.documents.get('analyst_review_state') as typeof empty).records;
+  assert.equal(saved.length, 2);
+  assert.deepEqual(saved.find(row => row.subjectKey === other.subjectKey), other);
+  const recovered = saved.find(row => row.subjectKey === subjectKey)!;
+  assert.equal(recovered.disposition, 'resolved');
+  assert.equal(recovered.history[0]?.rationale, revised.rationale);
+
+  state.beforeWrite = () => {};
+  const unchanged = await review.preview(ids);
+  assert.deepEqual(unchanged.decisionChanges, [{ key: subjectKey, before: 'Resolved', after: 'Resolved', state: 'Unchanged' }]);
+  state.documents.set('analyst_review_state', empty);
+  await assert.rejects(review.merge(ids), /decision.*changed/iu);
+  assert.equal(state.writes, 1);
+  await review.preview(['cases']);
+  await review.merge(['cases']);
+  assert.equal(state.writes, 2);
+  assert.deepEqual(state.documents.get('analyst_review_state'), empty);
+});
+
+test('selecting one Case keeps omitted Brand identity guards through preview, concurrent rename and subsequent import', async t => {
+  const brand = (name: string) => normalizeBrandProfile({ id: 'profile-one', name, officialDomains: ['private.invalid'] }, { nowIso: NOW })!;
+  const pending = { ...createCase({ domain: 'pending.example' }, NOW), brandProfileIds: ['profile-one'] };
+  const file = async (cases: readonly CaseRecord[]) => ({
+    file: new Blob([JSON.stringify(await buildWorkspaceArchive({ cases, brandProfiles: [brand('Original')], settings: { theme: 'light' } }, { generatedAt: NOW }))]),
+    passphrase: '',
+  });
+  const source = await file([pending, createCase({ domain: 'omitted.example' }, NOW)]);
+  const comparison = await compareBackupFiles([source, await file([])]);
+  const candidates = await selectBackupCandidates({ source, identity: comparison.first, choices: [{ section: 'cases', key: pending.id }] });
+  assert.doesNotMatch(JSON.stringify(candidates), /omitted\.example|private\.invalid/u);
+  const state = localWorkspace(t, { brand_profiles: [brand('Renamed')] });
+  const review = await prepareLocalWorkspaceArchive(candidates.subset, candidates);
+  assert.deepEqual((await review.preview()).sections.map(item => [item.id, item.status]), [['cases', 'blocked']]);
+  await assert.rejects(review.merge(['cases']), /no longer ready/u);
+  state.documents.set('brand_profiles', [brand('Original')]);
+  assert.deepEqual((await review.preview()).sections.map(item => [item.id, item.status, item.recordCount]), [['cases', 'ready', 1]]);
+  await assert.rejects(review.merge(['cases', 'settings']), /no longer ready/u);
+  await assert.rejects(review.preview(['brandProfiles']), /no longer ready/u);
+  const checked = await review.reviewCases(['cases']);
+  assert.equal(checked.preview.sections.length, 1);
+  state.beforeWrite = () => { state.documents.set('brand_profiles', [brand('Renamed')]); };
+  await assert.rejects(review.merge(['cases'], checked.cases), /Brand Profile identifier collision/u);
+  assert.equal(state.writes, 0);
+  state.beforeWrite = () => {};
+  state.documents.set('brand_profiles', [brand('Original')]);
+  await review.merge(['cases'], (await review.reviewCases(['cases'])).cases);
+  assert.equal(state.writes, 1);
+  assert.deepEqual((state.documents.get('cases') as CaseRecord[]).map(record => record.id), [pending.id]);
+  assert.equal(state.settings.get(THEME_STORAGE_KEY), 'dark');
+});
 
 test('a Brand renamed during an import never receives another Brand\'s Cases or active preference', async t => {
   const brand = (name: string): BrandProfile => normalizeBrandProfile({ id: 'profile-one', name, officialDomains: ['official.invalid'] }, { nowIso: NOW })!;

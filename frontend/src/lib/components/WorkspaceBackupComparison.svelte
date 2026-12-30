@@ -2,10 +2,13 @@
   import { onDestroy } from 'svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import type { BackupComparison } from '#lib/analysis/workspace-backup-comparison.ts';
-  import { compareInWorker } from '#lib/workspace-backup-comparison-worker.ts';
+  import type { BackupCandidates, RecoveryChoice } from '#lib/analysis/workspace-backup-selection.ts';
+  import { compareInWorker, selectInWorker } from '#lib/workspace-backup-comparison-worker.ts';
   import { MAX_WORKSPACE_ARCHIVE_PASSPHRASE_BYTES } from '#lib/workspace-archive.ts';
   import Pagination from './Pagination.svelte';
+  import WorkspaceBackupDifferences from './WorkspaceBackupDifferences.svelte';
 
+  let { onpreview }: { onpreview: (candidates: BackupCandidates, side: 'A' | 'B', choices: readonly RecoveryChoice[]) => Promise<void> } = $props();
   const sides = ['A', 'B'] as const;
   const pageSize = 15;
   let form: HTMLFormElement;
@@ -16,8 +19,6 @@
   let error = $state('');
   let page = $state(1);
   let differencesOnly = $state(true);
-  const changes = $derived(result?.sections.flatMap(({ id, changes }) =>
-    (changes ?? []).map(change => ({ ...change, type: id === 'cases' ? 'Case ID' : 'Watchlist' }))) ?? []);
   const different = $derived(result?.sections.filter(section => section.state !== 'Same') ?? []);
 
   function clear() {
@@ -31,6 +32,24 @@
     page = 1;
   }
   onDestroy(clear);
+
+  async function preview(side: 'A' | 'B', choices: readonly RecoveryChoice[], passphrase: string) {
+    const file = files[side];
+    if (pending || !file || !result) return;
+    const operation = new AbortController();
+    pending = operation;
+    error = '';
+    phrases = { A: '', B: '' };
+    try {
+      const identity = side === 'A' ? result.first : result.second;
+      const selected = await selectInWorker({ source: { file, passphrase }, identity, choices }, operation.signal);
+      if (!operation.signal.aborted) await onpreview(selected, side, choices);
+    } catch (cause) {
+      if (!operation.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not reopen this selection.';
+    } finally {
+      if (pending === operation) pending = null;
+    }
+  }
 
   async function compare() {
     if (pending || !files.A || !files.B) return;
@@ -84,7 +103,7 @@
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
   <p role="status">
-    {#if pending}Checking both files locally…
+    {#if pending}{result ? 'Checking the selected records locally…' : 'Checking both files locally…'}
     {:else if result}Same contents: {result.sections.length - different.length} of {result.sections.length} sections, ignoring export times.{/if}
   </p>
   {#if result}
@@ -98,6 +117,18 @@
       <p>Neither backup requires original files.</p>
     {:else if result.originals}
       <p><strong>Original files required:</strong> {result.originals.onlyA} only by A · {result.originals.both} by both · {result.originals.onlyB} only by B. File contents were not checked.</p>
+      {#if result.originalCases?.length}
+        <details>
+          <summary>Cases that require originals not listed in the other backup ({result.originalCases.length})</summary>
+          <p>These are reference differences, not missing files on disk. One original can belong to several Cases. Use the separate file check in a backup review to match the bytes.</p>
+          <ul aria-label="Different original requirements">
+            {#each result.originalCases.slice((page - 1) * pageSize, page * pageSize) as item}
+              <li><code>{item.caseId}</code><span>Only A: {item.onlyA}</span><span>Only B: {item.onlyB}</span></li>
+            {/each}
+          </ul>
+          <Pagination currentPage={page} pageCount={Math.ceil(result.originalCases.length / pageSize)} setPage={value => page = value} ariaLabel="Original requirement pages" />
+        </details>
+      {/if}
     {:else}<p>Could not compare original file requirements. Check each backup separately.</p>{/if}
     <label class="toggle"><input type="checkbox" bind:checked={differencesOnly}> Hide identical sections</label>
     <ul aria-label="Backup sections compared">
@@ -106,23 +137,16 @@
           <strong>{section.label}</strong>
           <span>A: {section.a ?? 'Unknown'} · B: {section.b ?? 'Unknown'}</span>
           <span>{section.state}</span>
-          {#if section.state === 'Different' && ['cases', 'watchlists'].includes(section.id) && !section.changes}
+          {#if section.state === 'Not comparable' && section.recordSection}
             <small>Could not pair individual records.</small>
+          {:else if section.changes?.length === 0}
+            <small>The section differs but no individual record changed. Check record order and section metadata.</small>
           {/if}
         </li>
       {/each}
     </ul>
-    {#if changes.length}
-      <h4>Case and Watchlist differences ({changes.length})</h4>
-      <p>Matched by exact Case ID or list name. A renamed list appears under each of its names.</p>
-      <ul aria-label="Changed records">
-        {#each changes.slice((page - 1) * pageSize, page * pageSize) as change}
-          <li><strong>{change.type}</strong><code>{change.key}</code><span>{change.state}</span></li>
-        {/each}
-      </ul>
-      <Pagination currentPage={page} pageCount={Math.ceil(changes.length / pageSize)} setPage={value => page = value} ariaLabel="Changed record pages" />
-    {/if}
-    <p>Different formats and sections missing from older files are not compared. Use <strong>Review backup file</strong> to preview a merge with this workspace.</p>
+    {#key result}<WorkspaceBackupDifferences {result} disabled={!!pending} onpreview={preview} />{/key}
+    <p>Different formats and sections missing from older files are not compared. Use <strong>Review backup file</strong> for a whole backup, including other sections or a recovery rehearsal.</p>
   {/if}
 </section>
 
@@ -130,7 +154,9 @@
   .comparison { display: grid; gap: 14px; padding: var(--card-pad); margin-block: 16px; overflow-wrap: anywhere; }
   .inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 12px; }
   .toolbar { margin-top: 12px; }
-  h3, h4, p, ul, fieldset { margin: 0; }
+  h3, p, ul, fieldset { margin: 0; }
+  summary { cursor: pointer; font-size: var(--text-sm); font-weight: 700; }
+  .comparison > * { min-width: 0; }
   p, li, label { font-size: var(--text-sm); }
   p:empty, ul:empty { display: none; }
   fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); min-width: 0; padding: 10px 14px 14px; }

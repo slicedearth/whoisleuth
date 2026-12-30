@@ -80,7 +80,7 @@ import {
   WORKSPACE_SETTINGS_VERSION,
 } from '../contracts/case-portability.mts';
 import { ANALYST_REVIEW_STATE_COMPATIBILITY } from '../contracts/analyst-review-state.mts';
-import { WORKSPACE_PORTABILITY_ARCHIVE_SECTION_REFERENCES } from '../contracts/workspace-portability.mts';
+import { MAX_PROFILES, WORKSPACE_PORTABILITY_ARCHIVE_SECTION_REFERENCES } from '../contracts/workspace-portability.mts';
 import { CASE_VIEWS_COMPATIBILITY } from '../contracts/case-views.mts';
 import { emptyCaseViewsStore, mergeCaseViews, normalizeCaseViewsStore } from './case-views.mts';
 
@@ -170,7 +170,7 @@ export interface WorkspaceArchiveDocument<Sections = WorkspaceArchiveSectionMap>
 }
 
 /** A section exactly as an earlier version saved it. Its own version names the format, so that version can read it again. */
-export type SavedWorkspaceArchiveSection = Readonly<{ schema: string; version: number } & Record<string, unknown>>;
+export type SavedWorkspaceArchiveSection = Readonly<{ schema?: string; version: number } & Record<string, unknown>>;
 export type SavedWorkspaceArchiveSections = Readonly<Partial<Record<WorkspaceArchiveSectionId, SavedWorkspaceArchiveSection>>>;
 
 export interface WorkspaceArchiveSection extends WorkspaceArchiveManifestEntry {
@@ -381,11 +381,18 @@ function compatibilitySchema(descriptor: Readonly<{ id: string; schema: string |
   return descriptor.schema;
 }
 
-/** The Brands of a backup, for checking identities: undefined when it has no such section, null when that section cannot be read. */
-export function archivedBrandProfiles(sections: readonly Pick<WorkspaceArchivePreviewSection, 'id' | 'data' | 'status'>[]): unknown {
+export type OmittedBrandIdentities = readonly Readonly<Pick<BrandProfile, 'id' | 'name'>>[];
+
+/** Identity checks include Brands left out of a record selection. They are never part of the mergeable profile data. */
+export function archivedBrandProfiles(sections: readonly Pick<WorkspaceArchivePreviewSection, 'id' | 'data' | 'status'>[],
+  omitted: OmittedBrandIdentities = []): unknown {
   const section = sections.find(item => item.id === 'brandProfiles');
   if (!section) return undefined;
-  return section.status !== 'unsupported' && Array.isArray(record(section.data)?.profiles) ? section.data : null;
+  const profiles = record(section.data)?.profiles;
+  if (section.status === 'unsupported' || !Array.isArray(profiles)) return null;
+  if (!omitted.length) return section.data;
+  if (profiles.length + omitted.length > MAX_PROFILES) throw new Error('Too many Brand identities for this selection.');
+  return { profiles: [...profiles, ...omitted] };
 }
 
 /** These records refer to a Brand by ID alone, so an ID they share with a saved Brand must be shown to name the same one. */
@@ -615,7 +622,9 @@ export async function buildSavedWorkspaceArchive(input: unknown, saved: SavedWor
   for (const definition of SECTION_DEFINITIONS) {
     const section = saved[definition.id];
     if (!section) continue;
-    if (section.schema !== definition.schema || !(definition.supportedVersions ?? [definition.version]).includes(section.version)) {
+    // Ordinary Case exports have no schema field; their manifest declares null.
+    if ((Object.hasOwn(section, 'schema') ? section.schema : null) !== definition.schema
+      || !(definition.supportedVersions ?? [definition.version]).includes(section.version)) {
       throw new Error(`${definition.label} are saved in a format that this backup cannot keep.`);
     }
     versions[definition.id] = section.version;
@@ -866,9 +875,9 @@ export async function prepareWorkspaceArchive(raw: unknown, options: WorkspaceAr
     read: () => clone(archive),
     preview: (localInput: unknown, selection: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'> = {}) =>
       previewVerifiedWorkspaceArchive(clone(archive), localInput, selection),
-    preparePreview(localInput: unknown) {
+    preparePreview(localInput: unknown, omittedBrands: OmittedBrandIdentities = []) {
       const local = normalizedInput(localInput);
-      local.archivedBrandProfiles = archivedBrandProfiles(archive.sections);
+      local.archivedBrandProfiles = archivedBrandProfiles(archive.sections, omittedBrands);
       const estimates = new Map<string, WorkspaceSectionEstimate>();
       for (const section of archive.sections) {
         if (section.status !== 'ready' || section.id === 'settings') continue;

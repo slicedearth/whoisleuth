@@ -1426,10 +1426,13 @@ encrypted one. Leaving the workspace unchanged keeps its saved data as it is. Th
 local application offers no download here. Its folder copy is as readable as the
 original folder.
 
-Comparing two workspace backups reads only the two files you choose. A local
-worker checks each file and returns section counts, record differences by
-Case ID or Watchlist name and counts of required originals. Nothing is
-imported, saved or sent. Close the comparison to clear it.
+Comparing two backups checks the selected files in local workers. The page
+receives counts, record identifiers and Watchlist names, changed field labels,
+decision categories and counts of required originals, not the original bytes.
+Previewing a selection reopens one backup and brings the selected records
+and Brand identity checks into the import review in page memory. Only
+**Add selected data** writes to the workspace. Nothing is sent. Close the
+comparison to clear it.
 
 The backup file check reads only selected originals or evidence packages and
 keeps matches by digest and byte length in the open preview. It does not write

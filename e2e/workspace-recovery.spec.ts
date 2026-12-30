@@ -6,7 +6,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { openDashboardSecondaryWorkspaces, currentBrowserLocalDocument, migrateLegacyBrowserData, readBrowserLocalCollection, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { directoryRows, namedDatabase, openManager, SELECTION } from './browser-workspace-fixtures';
-import { downloadWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
+import { downloadWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveRegion, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
+import { openConsoleView } from './console-navigation';
 import { openImageReview } from './case-image-fixtures';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -14,12 +15,21 @@ import { openRetainedFiles, storedFiles } from './case-attachment-fixtures';
 import { buildWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 import { encryptWorkspaceArchive } from '../packages/workspace/workspace-archive-crypto.mts';
 import { createCase } from '../packages/cases/case-record-operations.mts';
+import { emptyAnalystReviewStateStore } from '../packages/monitoring/analyst-review-state-store.mts';
 import type { CaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import { decryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 
 const NOW = '2026-09-01T00:00:00.000Z', PASSWORD = '<synthetic recovery fixture>';
 const panel = (page: Page) => page.locator('details.recovery');
+
+async function expectReadyPreview(page: Page) {
+  const title = workspaceArchivePreview(page).getByRole('heading', { name: 'Choose saved data to add' });
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport({ ratio: 1 });
+  const header = await page.locator('.shell > header').boundingBox();
+  expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(header!.height);
+}
 
 async function review(page: Page, content: string) {
   await reviewWorkspaceBackup(page, { name: 'workspace.json', mimeType: 'application/json', buffer: Buffer.from(content) });
@@ -92,6 +102,158 @@ test('compare two backups without importing, including a failed replacement and 
   expect(JSON.parse(content).sections.cases.cases.map(({ id }: { id: string }) => id)).toEqual([saved.id]);
 });
 
+test('compare two backups and preview only chosen records from the encrypted source before adding data', async ({ page }) => {
+  const saved = { ...createCase({ domain: 'saved.example' }, NOW), id: 'saved' };
+  const shared = { ...createCase({ domain: 'review.example' }, NOW), id: 'case-review' };
+  const original = Buffer.from('retained original');
+  const a = await buildWorkspaceArchive({ cases: [{ ...shared, status: 'reviewing' }] }, { generatedAt: NOW });
+  const b = await buildWorkspaceArchive({
+    cases: [{ ...shared, status: 'monitoring',
+      notes: [{ id: 'note', body: 'Private saved note', createdAt: NOW }],
+      attachments: [{ id: 'attachment', fileName: 'private-original.txt', mediaType: 'application/octet-stream',
+        observedAt: NOW, retainedAt: NOW, source: null, digestSha256: 'sha256:' + createHash('sha256').update(original).digest('hex'), byteLength: original.length }],
+    }, { ...createCase({ domain: 'unselected.example' }, NOW), id: 'unselected',
+      decisions: [{ id: 'review-only', summary: 'Private summary', rationale: 'Private reason', confidence: 'low',
+        confidenceBasis: '', evidencePinIds: [], createdAt: NOW }] }],
+    watchlists: { Pending: { updatedAt: NOW, results: [{ domain: 'waiting.example', availability: 'registered' }], history: [], baseline: [] } },
+  }, { generatedAt: NOW });
+  await page.goto('/dashboard');
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [saved] }),
+  }, { clearStorage: true, destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  const before = await readBrowserLocalCollection(page, 'cases');
+  const archive = workspaceArchiveRegion(page);
+  await archive.getByRole('button', { name: 'Compare two backups' }).press('Enter');
+  const region = archive.getByRole('region', { name: 'Compare two backups' });
+  for (const [side, value] of [['A', a], ['B', await encryptWorkspaceArchive(b, PASSWORD)]] as const) {
+    await region.getByLabel('File ' + side, { exact: true }).setInputFiles({
+      name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)),
+    });
+  }
+  await region.getByLabel('Passphrase B').fill(PASSWORD);
+  await region.getByRole('button', { name: 'Compare files' }).press('Enter');
+  await region.getByText(/Cases that require originals/u).press('Enter');
+  const requirements = region.getByRole('list', { name: 'Different original requirements' });
+  await expect(requirements).toContainText('case-review');
+  await expect(requirements).toContainText('Only B: 1');
+  const changed = region.getByRole('list', { name: 'Changed records' }).getByRole('listitem');
+  await expect(changed).toHaveCount(3);
+  const candidate = changed.filter({ hasText: 'case-review' });
+  await candidate.locator('summary').press('Enter');
+  await expect(candidate.getByText(/A: Reviewing · B: Monitoring/u)).toBeVisible();
+  await expect(region).not.toContainText(/private-original|Private saved note|review\.example/u);
+  const filter = region.getByLabel('Show records');
+  await filter.selectOption('decisions');
+  await expect(changed).toHaveCount(2);
+  const unique = changed.filter({ hasText: 'unselected' });
+  await unique.getByText(/Saved decisions \(1\)/u).press('Enter');
+  await expect(unique).toContainText('Decision review-only · Only B');
+  await expect(unique).not.toContainText(/Private summary|Private reason|unselected\.example/u);
+  const pick = candidate.getByRole('checkbox');
+  await pick.press('Space');
+  await expect(pick).toBeChecked();
+  await region.getByLabel('Recovery source').selectOption('B');
+  await expect(pick).not.toBeChecked();
+  await pick.press('Space');
+  await filter.selectOption('');
+  await changed.filter({ hasText: 'Pending' }).getByRole('checkbox').check();
+  await expect(region).toContainText('2 selected from B');
+  const show = region.getByRole('button', { name: 'Preview selected records from B' });
+  await expect(show).toBeDisabled();
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({ page }).include('[aria-label="Compare two backups"]').analyze()).violations).toEqual([]);
+  }
+  const unlock = region.getByLabel('Re-enter passphrase for backup B');
+  await unlock.fill('wrong passphrase for this file');
+  await show.press('Enter');
+  await expect(region.getByRole('alert')).toContainText('Could not reopen');
+  await expect(unlock).toHaveValue('');
+  await expect(workspaceArchivePreview(page)).toHaveCount(0);
+  await unlock.fill(PASSWORD);
+  await show.press('Enter');
+  const preview = workspaceArchivePreview(page);
+  await expect(preview).toContainText('Reviewing 2 selected records from backup B');
+  await expectReadyPreview(page);
+  await expect(workspaceArchiveSections(page)).toHaveCount(2);
+  await expect(preview).not.toContainText('unselected');
+  await expect(panel(page)).toHaveCount(0);
+  await preview.getByText('Check backup files without restoring').click();
+  await preview.getByLabel('Choose originals to check').setInputFiles({ name: 'renamed.txt', mimeType: 'text/plain', buffer: original });
+  await expect(preview).toContainText('1 of 1 required originals matched');
+  await preview.getByRole('checkbox', { name: /Watchlists/u }).uncheck();
+  const add = preview.getByRole('button', { name: 'Add selected data' });
+  await expect(add).toBeEnabled();
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  await add.press('Enter');
+  await expect(workspaceArchiveStatus(page)).toContainText('Added backup data from 1 section');
+  await page.reload();
+  const restored = JSON.parse((await downloadWorkspaceArchive(page)).content).sections;
+  expect(restored.cases.cases.map((item: { id: string }) => item.id).sort()).toEqual(['case-review', 'saved']);
+  expect(restored.cases.cases.find((item: { id: string }) => item.id === 'case-review')).toMatchObject({
+    status: 'monitoring', notes: [{ body: 'Private saved note' }],
+  });
+  expect(restored.watchlists.watchlists).toEqual({});
+  expect(await storedFiles(page)).toHaveLength(0);
+});
+
+test('a concurrent decision stops the whole selected import until its preview is refreshed', async ({ page }) => {
+  const saved = { ...createCase({ domain: 'saved.example' }, NOW), id: 'keep' };
+  const pending = { ...createCase({ domain: 'pending.example' }, NOW), id: 'pending' };
+  const decision = { subjectKey: 'review:case:' + 'a'.repeat(64), evidenceFamily: 'case', reviewedFingerprint: 'material:' + 'b'.repeat(64),
+    disposition: 'resolved', reviewedAt: NOW, reviewDueAt: null, expiresAt: null, rationale: 'Private decision',
+    caseIds: [pending.id], campaignIds: [], history: [], historyOmitted: 0 };
+  const backup = async (data: unknown) => ({
+    name: 'backup.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(await buildWorkspaceArchive(data, { generatedAt: NOW }))),
+  });
+  await page.goto('/dashboard');
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [saved] }),
+  }, { clearStorage: true, destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  const archive = workspaceArchiveRegion(page);
+  await archive.getByRole('button', { name: 'Compare two backups' }).click();
+  const region = archive.getByRole('region', { name: 'Compare two backups' });
+  await region.getByLabel('File A', { exact: true }).setInputFiles(await backup({
+    cases: [pending], analystReviewState: { ...emptyAnalystReviewStateStore(), records: [decision] },
+  }));
+  await region.getByLabel('File B', { exact: true }).setInputFiles(await backup({}));
+  await region.getByRole('button', { name: 'Compare files' }).click();
+  const rows = region.getByRole('list', { name: 'Changed records' });
+  await rows.getByRole('checkbox', { name: /Case ID pending/u }).check();
+  await rows.getByRole('checkbox', { name: /Review subject/u }).check();
+  await region.getByRole('button', { name: 'Preview selected records from A' }).click();
+  const preview = workspaceArchivePreview(page);
+  await expect(preview).toContainText('New · Saved disposition: Not saved → Resolved');
+  await expect(preview).not.toContainText('Private decision');
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto('/dashboard');
+    const prior = { ...decision, disposition: 'open', reviewedAt: '2026-08-31T12:00:00.000Z', rationale: 'Earlier review' };
+    await reviewWorkspaceBackup(peer, await backup({ analystReviewState: { ...emptyAnalystReviewStateStore(), records: [prior] } }));
+    await workspaceArchivePreview(peer).getByRole('button', { name: 'Add selected data' }).click();
+    await expect(workspaceArchiveStatus(peer)).toContainText('Added backup data');
+  } finally { await peer.close(); }
+  const add = preview.getByRole('button', { name: 'Add selected data' });
+  await add.click();
+  await expect(workspaceArchiveStatus(page)).toContainText('selected decisions changed');
+  await expect(add).toBeDisabled();
+  expect((await readBrowserLocalCollection(page, 'cases')).records.map(record => record.value.id)).toEqual(['keep']);
+  await preview.getByRole('button', { name: 'Refresh decision preview' }).press('Enter');
+  await expect(preview).toContainText('Updated · Saved disposition: Open → Resolved');
+  await expect(preview).not.toContainText('Earlier review');
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect(workspaceArchiveStatus(page)).toContainText('Added backup data from 2 sections');
+  await page.reload();
+  const restored = JSON.parse((await downloadWorkspaceArchive(page)).content).sections;
+  expect(restored.cases.cases.map((item: { id: string }) => item.id).sort()).toEqual(['keep', 'pending']);
+  expect(restored.analystReviewState.records).toMatchObject([{ disposition: 'resolved', history: [{ disposition: 'open' }] }]);
+});
+
 async function start(page: Page, name = 'Recovery fixture', encrypted = false) {
   const recovery = panel(page);
   await recovery.getByLabel('Rehearsal workspace name', { exact: true }).fill(name);
@@ -141,7 +303,9 @@ test('encrypted recovery reopens both case-distinct originals byte for byte', { 
   await reviewWorkspaceBackup(page, { name: 'protected.json', mimeType: 'application/json', buffer: Buffer.from(backup) });
   const archive = workspaceArchiveRegion(page);
   await archive.getByLabel('Backup passphrase', { exact: true }).fill(passphrase);
-  await archive.getByRole('button', { name: 'Unlock and review', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await archive.getByRole('button', { name: 'Unlock and review', exact: true }).press('Enter');
+  await expectReadyPreview(page);
   await panel(page).locator(':scope > summary').click();
   const name = 'Reopened recovery';
   const recovery = await start(page, name, true);
@@ -165,7 +329,7 @@ test('encrypted recovery reopens both case-distinct originals byte for byte', { 
   await expect(page.getByRole('heading', { name: `Unlock ${name}`, exact: true })).toBeVisible();
   await page.getByLabel('Workspace passphrase', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Unlock workspace', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Cases', exact: true }).click();
+  await openConsoleView(page, 'cases');
   await page.getByRole('link', { name: /Café review handoff\.example/u }).click();
   const files = await openRetainedFiles(page);
   for (const [prefix, expected] of [['Café', '000d0a80ff00'], ['café', '000d0a80ff01']] as const) {
