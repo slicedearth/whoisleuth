@@ -59,6 +59,24 @@
   let page = $state(1), drawn = $state(FIRST_ROWS), busy = $state(false), saving = $state(''), message = $state(''), error = $state('');
   let dates = $state<Record<string, string>>({});
   let section = $state<HTMLElement>(), heading = $state<HTMLHeadingElement>();
+  // A reader can reach the history before the last rows above it are drawn.
+  // Preserve the focused control's position, accounting for native scroll anchoring.
+  function drawAfterPaint(draw: () => void) {
+    return afterPaint(() => {
+      const target = document.activeElement;
+      const top = target instanceof HTMLElement && section && !section.contains(target)
+        && (section.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)
+        ? target.getBoundingClientRect().top : null;
+      draw();
+      if (!target || top === null || top < 0 || top >= window.innerHeight) return;
+      void tick().then(() => {
+        if (document.activeElement !== target) return;
+        const shift = target.getBoundingClientRect().top - top;
+        if (shift) window.scrollBy({ top: shift, behavior: 'instant' });
+      });
+    });
+  }
+
   // Changes that several of these domains share are found after the first rows are drawn.
   const NO_GROUPS: SharedChangeReview = { groups: [], omittedGroups: 0 };
   let grouped = $state.raw<Readonly<{ name: string; rows: readonly WaitingWatchlistRow[]; review: SharedChangeReview }> | null>(null);
@@ -66,7 +84,7 @@
   $effect(() => {
     const list = name, waiting = rows, saved = entry;
     if (!saved || !waiting.length || short || grouped?.name === list && grouped.rows === waiting) return;
-    return afterPaint(() => { grouped = { name: list, rows: waiting, review: reviewSharedChanges(list, saved, waiting) }; });
+    return drawAfterPaint(() => { grouped = { name: list, rows: waiting, review: reviewSharedChanges(list, saved, waiting) }; });
   });
   const groups = $derived(grouped?.name === name && rows.length ? grouped.review : NO_GROUPS);
   $effect(() => {
@@ -128,7 +146,7 @@
   $effect(() => {
     if (complete) { drawn = PAGE_SIZE; return; }
     drawn;
-    return afterPaint(() => { drawn += MORE_ROWS; });
+    return drawAfterPaint(() => { drawn += MORE_ROWS; });
   });
 
   const rowId = (row: WaitingWatchlistRow, index: number) =>

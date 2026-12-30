@@ -126,6 +126,26 @@ for (const theme of ['light', 'dark'] as const) test(`any domain of a long list 
   await expect(search(page), 'a short list needs no search').toHaveCount(0);
 });
 
+test('keyboard focus stays with history search while waiting changes finish drawing', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await openLists(page);
+  // Reach the search as soon as it is available, before the next page of changes is drawn above it.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const field = document.getElementById('watchlist-history-search');
+      if (!field) return;
+      observer.disconnect();
+      if (document.querySelector('.waiting-rows[aria-busy="true"]')) field.focus();
+    });
+    observer.observe(document.getElementById('main-content')!, { childList: true, subtree: true });
+  });
+  await openList(page, 'Long');
+  await expect(waiting(page).locator('.waiting-rows[aria-busy="false"] .waiting-row')).toHaveCount(25);
+  await expect(search(page)).toBeFocused();
+  await expect(search(page)).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#watchlist-history-matches')).toBeInViewport({ ratio: 1 });
+});
+
 test('a link into a long list has everything above its target in place when the target takes the focus', { tag: '@cross-browser-critical' }, async ({ page }) => {
   await page.addInitScript(() => {
     addEventListener('focusin', event => {
