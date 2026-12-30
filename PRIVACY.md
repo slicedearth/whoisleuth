@@ -1201,6 +1201,15 @@ The handoff performs no action and does not resolve open requests. Registration
 history boundaries are separately declared references to retained Case evidence,
 not verified ownership events, and leave historical decisions unchanged.
 
+The Case quality review uses retained records. File checks are a separate
+choice. Optional claim links are an unencrypted download containing numbered
+pin and original references and a checksum tying those choices to the exact
+encrypted handoff. They reveal which entries were linked, not filenames,
+domains, notes or values. Share both files privately. Rechecking reads the
+selected originals locally. The links, recheck results and any historical
+rule export opened for replay are not imported, saved to the workspace or
+sent.
+
 Comparing two controls, reviewing follow-up cohorts and replaying frozen Case
 exports use local evidence only. The comparison does not apply a policy.
 Replay choices stay in the open review unless you explicitly download a

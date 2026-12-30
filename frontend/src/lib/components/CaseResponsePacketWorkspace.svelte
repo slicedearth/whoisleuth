@@ -1,5 +1,6 @@
 <script lang="ts">
   import CaseRouteGuidance from './CaseRouteGuidance.svelte';
+  import CaseQualityReview from './CaseQualityReview.svelte';
   import { recoverDialogFocus } from '#lib/dialog-focus.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { assertCasePacketCurrent } from '#lib/case-review-package.ts';
@@ -650,6 +651,7 @@
         <section id={`packet-wizard-step-${record.id}-5`} class="wizard-panel" tabindex="-1" aria-labelledby={`packet-wizard-title-${record.id}-5`}>
           <header><div><p class="eyebrow">Review</p><h4 id={`packet-wizard-title-${record.id}-5`}>Readiness and limitations</h4></div><span>Decision boundary</span></header>
           <p class="packet-guidance">{CASE_RESPONSE_PREFLIGHT_EVIDENCE_SCOPE.limitation}</p>
+          <CaseQualityReview {record} context="packet review" />
           <section class="preflight" aria-labelledby={`preflight-title-${record.id}`}><div><strong id={`preflight-title-${record.id}`}>Response preflight</strong><span class={`preflight-state state-${packetPreflight.status}`}>{packetPreflight.status.replaceAll('_', ' ')}</span></div><p>{packetPreflight.counts.pass} pass · {packetPreflight.counts.caution} caution · {packetPreflight.counts.block} block</p><ul>{#each packetPreflight.checks as check}<li data-state={check.state}><strong>{check.label}</strong><span>{check.detail}</span></li>{/each}</ul></section>
           <fieldset class="readiness-inputs">
             <legend>Explicit review inputs</legend>

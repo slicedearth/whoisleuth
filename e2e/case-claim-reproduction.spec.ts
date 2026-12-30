@@ -114,8 +114,10 @@ test('the recipient review reports a comparable contradiction from the packaged 
       observationHostname: fixture.record.domain, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness, truncated: false }, CLAIM_CASE_AT);
   }
   const other = await claimCaseFixture({ original: Buffer.from('{"unrelated":true}') });
+  const omitted = await claimCaseFixture({ original: new Uint8Array(6 * 1024 * 1024) });
   const record = { ...fixture.record, evidencePins,
-    attachments: [fixture.attachment, { ...other.attachment, id: 'same-file-name' }] };
+    attachments: [fixture.attachment, { ...other.attachment, id: 'same-file-name' },
+      { ...omitted.attachment, id: 'missing-large-file' }] };
   const built = await buildInvestigationPackage({ workflow: 'Case review', configurationDigestSha256: null, artifacts: [
     { content: caseReviewDocument(record, CLAIM_CASE_AT) }, { content: fixture.original, mediaType: 'application/octet-stream' },
     { content: other.original, mediaType: 'application/octet-stream' },
@@ -131,7 +133,7 @@ test('the recipient review reports a comparable contradiction from the packaged 
   const claim = temporary.getByRole('region', { name: 'Check claims against one original', exact: true });
   const original = claim.getByLabel('Original to check against', { exact: true });
   const choices = original.locator('option');
-  await expect(choices).toHaveCount(3);
+  await expect(choices).toHaveCount(4);
   for (const [index, item] of [fixture, other].entries()) {
     await expect(choices.nth(index + 1)).toContainText(item.attachment.fileName);
     await expect(choices.nth(index + 1)).toContainText(item.attachment.digestSha256.slice(7, 19));
@@ -148,6 +150,9 @@ test('the recipient review reports a comparable contradiction from the packaged 
   await claim.getByRole('button', { name: 'Check claim', exact: true }).click();
   await expect(claim.locator('.claim-result')).toContainText(other.attachment.digestSha256.slice(7, 19));
   await expect(result).toHaveText(/Cannot reproduce/u);
+  await original.selectOption('missing-large-file');
+  await claim.getByRole('button', { name: 'Check claim', exact: true }).press('Enter');
+  await expect(claim.locator('.claim-result')).toContainText('Omission or redaction is not a contradiction.');
   await original.selectOption({ index: 1 });
 
   // A group from the same Case: the limit is stated and enforced, and every claim keeps its own outcome.

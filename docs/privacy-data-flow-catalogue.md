@@ -12,7 +12,7 @@ The catalogue is fixed metadata. Reading this document or its JSON counterpart d
 
 - Capability input: `whoisleuth.capability-manifest` version 1.
 - CLI input: `whoisleuth.cli.command-catalogue` version 1.
-- Schema lifecycle input: 23 registered families and metadata version 4.
+- Schema lifecycle input: 24 registered families and metadata version 4.
 - Outside-registry inventory: **not applicable**. Schema-like inventory entries outside the canonical lifecycle registry are not assigned fabricated privacy semantics by this catalogue.
 
 ## Processing classes
@@ -177,6 +177,7 @@ The machine-readable catalogue contains every exact compatibility, privacy-profi
 | `analyst-interchange` | analyst authored sensitive | 14 | 1 | 14 |
 | `analyst-review-state` | analyst authored sensitive | 1 | 1 | 1 |
 | `candidate-watch-review` | analyst authored sensitive | 1 | 1 | 1 |
+| `case-claim-links` | analyst authored sensitive | 1 | 1 | 1 |
 | `case-drafts` | analyst authored sensitive | 1 | 1 | 1 |
 | `case-portability` | analyst authored sensitive | 9 | 3 | 18 |
 | `case-views` | analyst authored sensitive | 1 | 1 | 1 |

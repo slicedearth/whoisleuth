@@ -30,6 +30,19 @@ metadata**, in the separate original-file preparation, checks up to eight
 selected, verified JSON files of up to 1 MiB each. A byte check does not check
 sharing metadata, and a metadata check does not clear a file for sharing.
 
+### Follow a fact through a Case
+
+In Observations, open **Collection context for selected checkpoints** and
+choose one reference. Follow its exact pin and checkpoint, original collection
+choices when available, shortened values and recorded links to claims, decisions,
+branches and later reviews. A checkpoint-only branch does not cite the pin.
+Withdrawn relationships are labelled; matching text is not a link.
+
+The same trail is available from packet review for selected references. The
+ordinary full report includes the saved value; the packet’s selected evidence
+lists references, not pin values. Check an earlier copy against its delivery
+receipt to establish inclusion or omission. The receipt alone is not an inventory.
+
 ### Record delivery and recheck the evidence
 
 Receipts record an event time, reference, optional evidence pin and limitations.

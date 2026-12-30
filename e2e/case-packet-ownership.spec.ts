@@ -70,6 +70,9 @@ test('selected packet references navigate to exact local collection context with
   await expect(context.locator(`time[datetime="${pin.observedAt}"]`)).toHaveCount(1);
   await expect(context.locator(`time[datetime="${pin.createdAt}"]`)).toHaveCount(1);
   await expect(context).toContainText('trace-checkpoint');
+  await expect(context.getByRole('heading', { name: 'What the copies retain' })).toBeVisible();
+  await expect(context).toContainText('lists references, not the pin value');
+  await expect(context).not.toContainText('Other observation');
   await expect(context).toContainText('Original collection choices');
   await expect(trace).toContainText('not added to the recipient copy');
   expect(await packet.locator('.packet-disclosure pre').textContent()).toBe(material);

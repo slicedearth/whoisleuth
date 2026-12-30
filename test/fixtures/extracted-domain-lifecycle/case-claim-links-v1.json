@@ -1,0 +1,15 @@
+{
+  "schema": "whoisleuth.case-claim-links",
+  "version": 1,
+  "bindingSha256": "sha256:79bcaeded2eb1c67383c81a8b56587f9ae2ce28949b940a570f1132f8b3aacac",
+  "links": [
+    {
+      "pin": 1,
+      "original": 2
+    },
+    {
+      "pin": 6,
+      "original": 1
+    }
+  ]
+}

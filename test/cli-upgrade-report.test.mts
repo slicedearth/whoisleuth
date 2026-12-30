@@ -65,6 +65,7 @@ const OUTSIDE_THE_CLI: Readonly<Record<string, string>> = {
   'browser.watchlists': 'the store that the browser keeps its Watchlists in',
   'hosted.scheduled-monitor': 'the store that hosted monitoring keeps its state in',
   'export.monitor-choice-note': 'a note that only the browser saves, in builds that have it',
+  'browser.case-claim-links': 'numbered selections for an exact encrypted browser handoff, not CLI selectors',
   'browser.watchlists-with-capabilities': 'an opt-in Watchlist file that only the browser reads and writes',
 };
 const declaredSchemas = new Set(CLI_COMMAND_REGISTRY.flatMap(({ command }) => commandDefinition(command).documentation.supportedSchemaIdentifiers));

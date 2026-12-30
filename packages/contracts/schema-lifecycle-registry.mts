@@ -1,4 +1,5 @@
 import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from './case-portability-lifecycle.mts';
+import { CASE_CLAIM_LINKS_LIFECYCLE_FAMILY } from './case-claim-links-lifecycle.mts';
 import { EXTERNAL_OBSERVATION_INTERCHANGE_LIFECYCLE_FAMILY } from './external-observation-interchange-lifecycle.mts';
 import { INVESTIGATION_PORTABILITY_LIFECYCLE_FAMILY } from './investigation-portability-lifecycle.mts';
 import { OFFLINE_COMPARISON_LIFECYCLE_FAMILY } from './offline-comparison-lifecycle.mts';
@@ -30,6 +31,7 @@ export const SCHEMA_LIFECYCLE_REGISTRY = defineSchemaLifecycleRegistry([
   EVIDENCE_CASE_LIFECYCLE_FAMILY,
   REVIEW_SESSION_LIFECYCLE_FAMILY,
   CASE_PORTABILITY_LIFECYCLE_FAMILY,
+  CASE_CLAIM_LINKS_LIFECYCLE_FAMILY,
   INVESTIGATION_PORTABILITY_LIFECYCLE_FAMILY,
   EXTERNAL_OBSERVATION_INTERCHANGE_LIFECYCLE_FAMILY,
   OFFLINE_COMPARISON_LIFECYCLE_FAMILY,

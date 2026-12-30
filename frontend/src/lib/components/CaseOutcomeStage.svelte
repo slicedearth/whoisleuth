@@ -8,6 +8,7 @@
   import { caseObjectReturnAnchor, type CaseResponsePresentation, type PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { createCaseDraft, trackStageDrafts } from '#lib/controllers/case-draft.svelte.ts';
   import CaseDraftRecovery from './CaseDraftRecovery.svelte';
+  import CaseQualityReview from './CaseQualityReview.svelte';
   import CaseRecheckReview from './CaseRecheckReview.svelte';
   import CaseRecheckQuestions from './CaseRecheckQuestions.svelte';
   import CaseResponseObjectSelect from './CaseResponseObjectSelect.svelte';
@@ -134,6 +135,7 @@
       {/if}
       {#if record.observedEffects.omitted}<p class="history-warning">Independent reviews not retained: {record.observedEffects.omitted}.</p>{/if}
 
+      <CaseQualityReview {record} context="closing" />
       <form class="stack closure-form" data-recovery-form={closureDraft.form} aria-labelledby={`closure-title-${record.id}`} oninput={closureDraft.changed} onsubmit={(event) => { event.preventDefault(); void closeCaseDeliberately(); }}>
         <strong id={`closure-title-${record.id}`}>Deliberate analyst closure</strong>
         <CaseResponseObjectSelect {record} label="Closure scope" emptyLabel="Whole Case analyst decision" bind:value={closureDraft.value.responseObject} />

@@ -14,10 +14,10 @@
       "version": 1
     },
     "schemaLifecycleRegistry": {
-      "familyCount": 23,
-      "compatibilityCount": 93,
-      "privacyProfileCount": 50,
-      "consumerFlowCount": 154,
+      "familyCount": 24,
+      "compatibilityCount": 94,
+      "privacyProfileCount": 51,
+      "consumerFlowCount": 155,
       "metadataVersions": [
         4
       ]
@@ -9094,6 +9094,19 @@
       ]
     },
     {
+      "id": "case-claim-links",
+      "privacyClass": "analyst_authored_sensitive",
+      "compatibilityIds": [
+        "browser.case-claim-links"
+      ],
+      "privacyProfileIds": [
+        "case-claim-links.privacy"
+      ],
+      "consumerFlowIds": [
+        "case-claim-links.browser-case-claim-links.consumer"
+      ]
+    },
+    {
       "id": "case-drafts",
       "privacyClass": "analyst_authored_sensitive",
       "compatibilityIds": [
@@ -9657,6 +9670,24 @@
       "byteBudget": 524288,
       "storageClass": "browser_profile_storage",
       "retentionControl": "browser_profile_and_user_controlled"
+    },
+    {
+      "id": "browser.case-claim-links",
+      "familyId": "case-claim-links",
+      "kind": "export",
+      "schema": "whoisleuth.case-claim-links",
+      "lifecycleSchema": "whoisleuth.case-claim-links",
+      "coverageClass": "registered_schema",
+      "currentVersion": 1,
+      "supportedVersions": [
+        1
+      ],
+      "futureVersionBehavior": "reject",
+      "migration": "exact_current_only",
+      "writeSemantics": "read_only",
+      "byteBudget": 8192,
+      "storageClass": "deliberate_local_file",
+      "retentionControl": "operator_controlled_after_export"
     },
     {
       "id": "browser.case-drafts",
@@ -11460,6 +11491,30 @@
       "sharingReview": "not_applicable",
       "consumerFlowIds": [
         "candidate-watch-review.cli-candidate-watch-input.consumer"
+      ]
+    },
+    {
+      "id": "case-claim-links.privacy",
+      "familyId": "case-claim-links",
+      "classification": "analyst_authored_sensitive",
+      "projection": "browser_export",
+      "includedCategories": [
+        "numbered-pin-and-original-selections",
+        "encrypted-handoff-binding"
+      ],
+      "excludedCategories": [
+        "identifiers",
+        "evidence-values",
+        "filenames",
+        "source-bytes",
+        "review-results"
+      ],
+      "notePolicy": "discarded",
+      "retention": "operator_controlled_output",
+      "network": "none",
+      "sharingReview": "required",
+      "consumerFlowIds": [
+        "case-claim-links.browser-case-claim-links.consumer"
       ]
     },
     {
@@ -13301,6 +13356,36 @@
       "retentionEffect": "transient_report",
       "processingClasses": [
         "transient_processing",
+        "offline_processing_no_request"
+      ],
+      "policyState": "current"
+    },
+    {
+      "id": "case-claim-links.browser-case-claim-links.consumer",
+      "familyId": "case-claim-links",
+      "plane": "shared",
+      "operation": "validate-and-produce",
+      "acceptedContracts": [
+        {
+          "schema": "whoisleuth.case-claim-links",
+          "versions": [
+            1
+          ],
+          "mode": "direct",
+          "discriminator": null
+        }
+      ],
+      "emittedContract": {
+        "schema": "whoisleuth.case-claim-links",
+        "version": 1,
+        "discriminator": null
+      },
+      "privacyProfileId": "case-claim-links.privacy",
+      "requestMode": "none",
+      "retentionEffect": "operator_controlled_output",
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
         "offline_processing_no_request"
       ],
       "policyState": "current"

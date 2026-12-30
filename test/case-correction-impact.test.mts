@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { caseCorrectionImpact } from '../packages/cases/case-correction-impact.mts';
 import { caseDeliveryCopyKey, caseHandoffCopyFromPacket, caseRecordedDeliveries, verifiedDeliveryPinInventory } from '../packages/cases/case-delivery-comparison.mts';
+import { caseEvidenceTrail } from '../frontend/src/lib/analysis/case-evidence-trail.ts';
 import { correctionFixture } from './case-delivery-correction-fixture.mts';
 
 const inventoriesOf = async (record: ReturnType<typeof correctionFixture>['record'], packets: readonly Parameters<typeof caseHandoffCopyFromPacket>[0][]) => {
@@ -35,6 +36,29 @@ test('one claim joins its pins, the decisions that share them and only verified 
   assert.ok(of(omitted.event).unavailable, 'a verified packet without the pins gives no reason to correct it');
   assert.equal(JSON.stringify(fixture.record), before);
   assert.equal(caseCorrectionImpact(fixture.record, 'missing'), null);
+});
+
+test('a Case trail follows recorded references, not matching text, timestamps or packet receipts', async () => {
+  const fixture = correctionFixture();
+  const first = fixture.record.evidencePins[0]!;
+  fixture.change({ evidencePin: {
+    label: first.label, source: first.source, value: first.value, observedAt: first.observedAt,
+  } });
+  const second = fixture.record.evidencePins.at(-1)!;
+  assert.notEqual(second.id, first.id);
+  fixture.change({ assertion: { kind: 'fact', statement: 'Counterexample',
+    evidenceRelations: [{ evidencePinId: first.id, stance: 'contradicts' }] } });
+  fixture.change({ decision: { summary: 'Revisit', rationale: 'Reviewed', confidence: 'low',
+    confidenceBasis: 'One capture', evidencePinIds: [second.id] } });
+  await fixture.deliver(fixture.originalId, { selectedEvidencePinIds: [first.id] });
+  const record = fixture.record;
+  const links = caseEvidenceTrail(record, first.id)!;
+  assert.ok(links.entries.some(row => row.kind === 'Claim' && row.detail === 'contradicts · Counterexample'));
+  assert.ok(!links.entries.some(row => row.kind === 'Decision' && row.detail === 'Revisit'));
+  const other = caseEvidenceTrail(record, second.id)!;
+  assert.deepEqual(other.entries.map(row => row.detail), ['Revisit']);
+  assert.equal(caseEvidenceTrail({ ...record, evidencePins: [first, first] }, first.id), null);
+  assert.equal(caseEvidenceTrail(record, 'unknown'), null);
 });
 
 test('corrections are listed by exact delivery, and an unfinished one is not offered again', async () => {

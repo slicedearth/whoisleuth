@@ -112,6 +112,21 @@ matching original** (or **Restore matching derivative**) in **Retained files**.
 Select the separately kept copy. Its size and SHA-256 must match; the saved name,
 source and dates stay unchanged. An unreadable stored copy is not replaced.
 
+In Response, open **Case quality before closing** beside the closure form, or
+**Case quality before sharing** beside the encrypted handoff. The same private
+review is available before report export and at the packet's **Readiness and
+limitations** step. It checks the whole saved Case, not just what a recipient
+will see. It does not add prompts to the export, authorise sharing or close
+the Case.
+
+Review missing or unsupported citations, contrary or unresolved evidence,
+open questions, next steps and requests without recorded delivery. Check the
+source and time of incomplete or stale pins, publisher validity windows,
+newer evidence and comparable changes. A newer observation is not necessarily a
+contradiction. For originals, check local files explicitly or use **Check
+handoff contents** to see which references have matching bytes in the selected
+copy. Unchecked, missing, unreadable and omitted files mean different things.
+
 **Evidence relationships and shared sources** records that one saved pin derives
 from another or shares its source, with your reason. A relationship can be
 withdrawn with a reason, and its original record is kept. **Trace sources for**
@@ -211,7 +226,35 @@ shortened to the 1,000-character saved value limit, or an original larger than
 5 MiB, cannot be reproduced rather than counting as different. The Case does not
 record which file a pin came from, so only your selection links them. A file left
 out of the handoff is not a contradiction, and a reproduced value does not
-establish accuracy, currentness or delivery. Nothing is saved. To make
+establish accuracy, currentness or delivery. The check saves nothing to your
+workspace.
+
+#### Repeat the checks for a whole Case
+
+1. Open **Check the investigation**. Tick up to five observations and choose
+   one original above it, then choose **Add selected links**. Repeat for
+   other groups, including further groups for the same original. Each of the
+   Case's 40 possible pins can have one link. Review what is unsupported or
+   unlinked. Remove a link before choosing a different original for that pin.
+2. Choose **Check all linked claims**. The checks run in groups of up to five
+   and read each needed file body at most once. Review individual results
+   and expand their values. Changing the list clears the results.
+3. To pass on just those choices, download the encrypted handoff, then choose
+   **Download claim links**. This optional separate **unencrypted** JSON file
+   contains numbered pin and original references and a checksum binding them
+   to the exact encrypted file. It can reveal which entries you linked. It
+   contains no Case identifiers, filenames, values, original bytes or results.
+   Share it privately. Every new encrypted download requires a new links file.
+4. In the temporary review of that exact encrypted handoff, choose **Open
+   claim links**. This previews the choices; it does not run them. Review the
+   pairs before choosing **Check all linked claims**. A matching checksum
+   detects mix-ups but cannot authenticate who chose the links. A wrong
+   handoff, changed links, duplicate selection, unsupported version or file
+   over 8 KiB is refused in full. The handoff still opens without links.
+
+The version 1 links file uses one-based positions in the complete Case pin and
+attachment arrays, not the filtered observation numbers shown on screen.
+These choices do not become part of the Case or the package. To make
 changes, the reviewer imports the Case JSON into a separate workspace, then returns
 a Case export or encrypted package. Back in the original Case, select the return
 and review each addition before saving. New pins must be selected together with
