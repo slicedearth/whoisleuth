@@ -164,15 +164,13 @@
   cursor: progress;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .shell [data-deferred-state='ready'] {
-    animation: reader-arrive 0.1s ease-out;
+  /* Fade the backdrop, never the text or controls in a newly loaded panel. */
+  :root:not([data-effects='minimal']) .shell [data-deferred-state='ready'] dialog[open]::backdrop {
+    animation: reader-backdrop 0.1s ease-out;
   }
-  @keyframes reader-arrive {
+  @keyframes reader-backdrop {
     from {
-      opacity: 0.86;
-    }
-    to {
-      opacity: 1;
+      opacity: 0;
     }
   }
 }

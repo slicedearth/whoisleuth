@@ -229,6 +229,8 @@ test('packaged Lookup review is temporary, source-qualified and independent of s
   const artifact = { content: (await readFile('test/fixtures/lookup-evidence-v27.json', 'utf8')).trimEnd(), mediaType: 'application/json' as const, source: { identity: 'Selected export', observedAt: null } };
   const built = await makePackage([artifact]);
   await panel.getByLabel('Review evidence package', { exact: true }).setInputFiles(asFile(built.bytes));
+  // Check contrast from the first frame, even when the accessibility scan starts later.
+  await page.addStyleTag({ content: '.shell [data-deferred-state="ready"] { animation-play-state: paused !important; }' });
   const trigger = panel.getByRole('button', { name: 'Review Lookup artifact-1', exact: true });
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'Temporary Lookup review', exact: true });
