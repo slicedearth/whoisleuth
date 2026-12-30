@@ -3,6 +3,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import assertNoFixtureEgress from './browser-server-egress-report.mts';
+import { assertInstalledCliCheckLabel } from './package-resource-bounds.mts';
 
 const execFile = promisify(execFileCallback);
 export const CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS = 15_000;
@@ -81,6 +82,7 @@ export function createInstalledCliRunner(executable: string, cwd: string, enviro
   const completed: string[] = [];
   const invocation = offlineInstalledCliProcess(executable, cwd, environment);
   const run: RunInstalledCli = async (args, label, expectedExitCode = 0, expectedDiagnostics) => {
+    assertInstalledCliCheckLabel(label);
     let output: { stdout: string; stderr: string };
     let exitCode = 0;
     const started = performance.now();

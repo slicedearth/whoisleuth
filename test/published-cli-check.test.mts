@@ -226,6 +226,15 @@ describe('published CLI verification', () => {
     assert.match(formatPublishedCliReport(report), /not installed or executed/u);
   });
 
+  test('admits installed check labels up to 80 characters without trimming or dropping repeated checks', () => {
+    const longest = 'x'.repeat(80);
+    const report = (installedChecks: unknown[]) => validateCandidateReport(candidateReport({ installedChecks }), VERSION);
+    assert.deepEqual(report([longest, longest]).installedChecks, [longest, longest]);
+    for (const label of ['', 'x' + longest, null, 1]) {
+      assert.throws(() => report(['help', label]), /installed check label/iu);
+    }
+  });
+
   test('rejects candidate report drift and selected archive mismatch before registry access', async () => {
     assert.ok(MAX_CLI_PACKAGE_PROCESSING_ITEMS >= candidateReport().installedChecks.length);
     assert.doesNotThrow(() => validateCandidateReport(candidateReport({
