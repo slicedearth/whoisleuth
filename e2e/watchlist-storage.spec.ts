@@ -32,6 +32,46 @@ async function seed(page: import('@playwright/test').Page, value: unknown) {
   await openConsoleView(page, 'watchlists');
 }
 
+test('registration gaps preserve list identity and open only the reviewed page in Bulk', async ({page}, testInfo) => {
+  const recent = new Date(Date.now() - 60_000).toISOString();
+  const dated = (domain: string, observedAt: string) => ({ ...entry(domain).results[0]!, observedAt });
+  const rows = Array.from({ length: 21 }, (_, i) => dated('member-' + i + '.invalid', '2019-01-01T00:00:00.000Z'));
+  await seed(page, {
+    First: { ...entry('shared.invalid'), results: [dated('shared.invalid', recent), ...rows] },
+    Second: { ...entry('shared.invalid'), results: [{ ...dated('shared.invalid', recent), observedAtBasis: 'receipt' }] },
+  });
+  const coverage = page.getByRole('region', { name: 'Registration coverage by member' });
+  await coverage.getByRole('button', { name: 'Review registration coverage' }).press('Enter');
+  await expect(coverage.getByText(/1 of 23 active memberships/)).toBeVisible();
+  await expect(coverage.getByRole('status').filter({ hasText: '22 matching' })).toBeVisible();
+  const evidence = coverage.getByRole('combobox', { name: 'Evidence', exact: true });
+  await evidence.selectOption('receipt');
+  await expect(coverage.getByRole('listitem')).toHaveCount(1);
+  await expect(coverage.getByRole('status')).toHaveText('1 matching membership');
+  await expect(coverage.getByRole('listitem')).toContainText('Second');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({width, height: 814});
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({page}).include('[aria-label="Registration coverage by member"]').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) {
+      await evidence.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: testInfo.outputPath(`coverage-${width}.png`) });
+    }
+  }
+  await coverage.getByRole('button', {name: 'Open history for shared.invalid in Second'}).press('Enter');
+  await expect(page.locator('#domain-history-heading')).toBeFocused();
+  await coverage.getByRole('combobox', { name: 'Watchlist', exact: true }).selectOption('First');
+  await expect(coverage.getByText('No memberships match these filters.')).toBeVisible();
+  await evidence.selectOption('older');
+  await coverage.getByRole('button', {name: 'Next', exact: true}).click();
+  const result = coverage.getByRole('listitem');
+  await expect(result).toHaveCount(1);
+  const expected = await result.getByRole('button').innerText();
+  await coverage.getByRole('button', {name: 'Review page in Bulk (1)'}).press('Enter');
+  await expect(page.getByLabel('Domains')).toHaveValue(expected.trim());
+});
+
 test('an export without check history can add a list but cannot replace the saved history', async ({ page }, testInfo) => {
   await seed(page, { Priority: { ...entry('priority.invalid'), history: [
     { checkedAt: NOW, mode: 'fast', resultCount: 1, conclusiveCount: 1, changeCount: 0, omittedChanges: 0, changes: [] },
@@ -178,8 +218,14 @@ test('watchlist workload preview separates purpose and cadence without collectin
 });
 
 test('a list of 2,000 changing domains opens with its monitoring plan, and a smaller one downloads', async ({ page }) => {
-  let lists: WatchlistCollection = {};
-  for (let hour = 0; hour < 13; hour++) lists = saveWatchlistRows(saveWatchlistRows(lists, 'Large', mailWatchlistRows('l', 2_000, hour), hour), 'Small', mailWatchlistRows('s', 100, hour), hour);
+  // Each scan covers every member. Build the histories independently so preparing the small list never repacks the large one.
+  const lists: WatchlistCollection = {};
+  for (let hour = 0; hour < 13; hour++) {
+    for (const [name, prefix, size] of [['Large', 'l', 2_000], ['Small', 's', 100]] as const) {
+      const rows = mailWatchlistRows(prefix, size, hour);
+      lists[name] = appendWatchlistScan(lists[name], rows, { mode: 'deep', checkedAt: rows[0]!.observedAt }).entry;
+    }
+  }
   await seed(page, packWatchlistStore(lists));
   const open = async (name: string) => {
     await openWatchlist(page, name);

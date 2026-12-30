@@ -145,6 +145,24 @@ saved before then can be the time when a Bulk result arrived, not when the
 domain was observed. The saved record does not say which ones, so the panel says
 that they are uncertain instead of guessing.
 
+### Find registration coverage gaps
+
+Open **Review registration coverage** to compare the active members of your
+saved lists. Choose 24 hours, 7, 30 or 90 days. The window ends when you open
+the review; choose **Use current time** to advance it. A result exactly at
+either end counts. The same domain can be current in one list and missing
+a dated registration answer in another.
+
+Filter by the reason, a list or a domain. Only a conclusive registration
+result with its own observation time counts towards coverage. Earlier
+baselines and the time a Bulk result arrived do not qualify. Paused lists
+are named separately. This says nothing about website or mail checks.
+
+Open a domain to see its history. When a page shows just one list, **Review
+page in Bulk** transfers those displayed members only, up to 20, to the
+usual Bulk input review. It does not start a check, change the saved
+membership or create a schedule.
+
 ### Move lists without their history
 
 Use **Export JSON** for a full transfer, including check history, or for the CLI.

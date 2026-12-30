@@ -164,7 +164,24 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     await reconcileCommittedWatchlists({}, 'Cleared all watchlists.');
   }
   async function downloadWatchlists(withoutHistory=false){try{await exportWatchlists(withoutHistory);}catch(cause){message=cause instanceof Error?cause.message:'Could not export watchlists.';}}
-  async function rescan(name:string){const current=watchlists[name];if(!current||current.membershipRecovery)return;const candidates=watchlistActiveDomains(current).map(domain=>({domain,source:name,mutationTypes:current.results.find(record=>record.domain===domain)?.mutationTypes??[]}));const handoffResult=saveCandidateHandoff('watchlist',candidates);if(!handoffResult.saved){message='This browser could not retain the watchlist candidates for Bulk. Check site-storage access and try again.';return;}await goto(`/bulk?source=watchlist&handoff=${handoffResult.token}`);}
+  async function rescan(name: string, pageDomains?: string[]) {
+    const current = watchlists[name];
+    if (!current || current.membershipRecovery) return;
+    const active = new Set(watchlistActiveDomains(current));
+    const domains = pageDomains ?? [...active];
+    if (!domains.length || domains.some(domain => !active.has(domain))) {
+      message = 'Membership changed. Review the current list before opening Bulk.';
+      return;
+    }
+    const latest = new Map(current.results.map(row => [row.domain, row]));
+    const candidates = domains.map(domain => ({ domain, source: name, mutationTypes: latest.get(domain)?.mutationTypes ?? [] }));
+    const handoff = saveCandidateHandoff('watchlist', candidates);
+    if (!handoff.saved) {
+      message = 'This browser could not retain the watchlist candidates for Bulk. Check site-storage access and try again.';
+      return;
+    }
+    await goto(`/bulk?source=watchlist&handoff=${handoff.token}`);
+  }
   async function importFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement, file = input.files?.[0];
     if (!file) return;

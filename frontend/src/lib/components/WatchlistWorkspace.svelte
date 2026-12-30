@@ -10,6 +10,7 @@
   import WatchlistDomainMetadata from '#lib/components/WatchlistDomainMetadata.svelte';
   import WatchlistCheck from '#lib/components/WatchlistCheck.svelte';
   import WatchlistDomainChooser from '#lib/components/WatchlistDomainChooser.svelte';
+  import WatchlistRegistrationCoverage from './WatchlistRegistrationCoverage.svelte';
   import WatchlistManagement from '#lib/components/WatchlistManagement.svelte';
   import WatchlistSummary from '#lib/components/WatchlistSummary.svelte';
   import MonitoringPlan from '#lib/components/MonitoringPlan.svelte';
@@ -72,7 +73,7 @@
     downloadWatchlists: (withoutHistory?: boolean) => void | Promise<void>;
     importFile: (event: Event) => void | Promise<void>;
     clearAll: () => void | Promise<void>;
-    rescan: (name: string) => void | Promise<void>;
+    rescan: (name: string, domains?: string[]) => void | Promise<void>;
     remove: (name: string) => void | Promise<void>;
     openCase: (domain: string) => void;
     formatDate: (value: string | null) => string;
@@ -183,6 +184,16 @@
 </script>
 
 <div class="monitor-desk">
+{#if names.length}
+  {#key watchlists}
+    <WatchlistRegistrationCoverage {watchlists} {refreshing} {formatDate} {rescan} inspect={(name, domain) => {
+      setSelected(name);
+      setChangedOnly(false);
+      asked = { name, part: 'history' };
+      void showHistory(domain);
+    }} />
+  {/key}
+{/if}
 <div class={{inspecting:!!entry}}>
 <div class="list-column">
 {#if names.length}
