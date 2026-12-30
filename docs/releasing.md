@@ -100,6 +100,22 @@ An exception does not switch off the contract check, and there is no list of acc
 breaks. If a correction cannot keep the recorded commands, options, defaults, formats
 and exit codes, it needs a major release.
 
+### Rehearse two successive minor upgrades
+
+From a 3.x checkout with the current changes already covered by a release
+record, run `npm run cli:upgrade:rehearse`. A disposable checkout replays the
+current behavioural examples, adds an accepted upgrade source in each of
+the next two simulated minors and exercises the real parser and record
+writer. Both additions must fail before recording and pass afterwards.
+Dropping the intermediate release must then fail. No simulated version,
+record, tag or package is retained.
+
+For release review, use `npm run cli:upgrade:rehearse -- --install` to run the
+private package and installed checks at all three steps. This mode needs
+access to the public package registry for clean installations. It neither
+publishes a package nor verifies the actual historical tags; the ordinary
+version and release checks still apply.
+
 ### Record what a release adds
 
 Every release has to match a record of the CLI contract, so that later releases keep

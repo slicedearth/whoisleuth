@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  constants,
   copyFileSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -213,7 +215,10 @@ function copyRegularFile(source: string, destination: string, label: string, exp
   return copied.byteLength;
 }
 
-function linkInstalledDependencies(repositoryRoot: string, temporaryRoot: string, files: readonly string[]): void {
+function materialiseDependencies(
+  repositoryRoot: string, temporaryRoot: string, files: readonly string[],
+  include: (source: string, destination: string) => void,
+): void {
   const lockfile = requireJsonRecord(JSON.parse(readBoundedStableRegularFileSync(
     path.join(repositoryRoot, 'package-lock.json'), MAX_CHECKOUT_FILE_BYTES, 'Browser workspace lockfile',
   ).toString('utf8')), 'Browser workspace lockfile');
@@ -240,7 +245,55 @@ function linkInstalledDependencies(repositoryRoot: string, temporaryRoot: string
     }
     const destination = path.join(temporaryRoot, relative);
     mkdirSync(path.dirname(destination), { recursive: true });
-    symlinkSync(source, destination, 'dir');
+    include(source, destination);
+  }
+}
+
+function copyCheckout(repositoryRoot: string, temporaryRoot: string, files: readonly string[]) {
+  let totalBytes = 0;
+  for (const relative of files) {
+    totalBytes += copyRegularFile(
+      path.join(repositoryRoot, relative),
+      path.join(temporaryRoot, relative),
+      `Hosted browser checkout file ${relative}`,
+    );
+    if (totalBytes > MAX_CHECKOUT_TOTAL_BYTES) {
+      throw new TypeError('Hosted browser checkout exceeds its aggregate byte limit.');
+    }
+  }
+  return totalBytes;
+}
+
+/** No served files or build identity. Keep simulated releases outside the working checkout. */
+export async function withRehearsalCheckout<T>(repositoryRoot: string, run: (root: string) => T | Promise<T>): Promise<T> {
+  const files = checkoutFiles(repositoryRoot);
+  const root = mkdtempSync(path.join(tmpdir(), 'whoisleuth-rehearsal-'));
+  try {
+    copyCheckout(repositoryRoot, root, files);
+    // The package inventory resolves real paths. Links back to the contributor checkout
+    // would put bundled modules outside the rehearsal. No linked bins or caches are needed.
+    let remaining = MAX_CHECKOUT_TOTAL_BYTES;
+    let entries = 0;
+    materialiseDependencies(repositoryRoot, root, files, (source, destination) => {
+      cpSync(source, destination, {
+        recursive: true, mode: constants.COPYFILE_FICLONE, force: false, errorOnExist: true,
+        filter(file) {
+          if (++entries > 65_536) throw new RangeError('Installed dependencies exceed the entry limit.');
+          if (path.basename(file).startsWith('.')) return false;
+          const stat = lstatSync(file);
+          if (stat.isSymbolicLink()) return false;
+          if (stat.isDirectory()) return true;
+          if (!stat.isFile() || stat.size > MAX_CHECKOUT_FILE_BYTES || stat.size > remaining) {
+            throw new RangeError('Invalid or oversized dependency file.');
+          }
+          remaining -= stat.size;
+          return true;
+        },
+      });
+    });
+    return await run(realpathSync(root));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -253,17 +306,7 @@ export function createHostedBrowserWorkspace(
   const temporaryRoot = mkdtempSync(path.join(tmpdir(), 'whoisleuth-hosted-browser-'));
   let complete = false;
   try {
-    let totalBytes = 0;
-    for (const relative of files) {
-      totalBytes += copyRegularFile(
-        path.join(repositoryRoot, relative),
-        path.join(temporaryRoot, relative),
-        `Hosted browser checkout file ${relative}`,
-      );
-      if (totalBytes > MAX_CHECKOUT_TOTAL_BYTES) {
-        throw new TypeError('Hosted browser checkout exceeds its aggregate byte limit.');
-      }
-    }
+    let totalBytes = copyCheckout(repositoryRoot, temporaryRoot, files);
     for (const file of snapshot.served.files) {
       totalBytes += copyRegularFile(
         path.join(repositoryRoot, 'frontend/build', file.path),
@@ -283,7 +326,9 @@ export function createHostedBrowserWorkspace(
     if (totalBytes > MAX_CHECKOUT_TOTAL_BYTES) {
       throw new TypeError('Hosted browser workspace exceeds its aggregate byte limit.');
     }
-    linkInstalledDependencies(repositoryRoot, temporaryRoot, files);
+    materialiseDependencies(repositoryRoot, temporaryRoot, files, (source, destination) => {
+      symlinkSync(source, destination, 'dir');
+    });
     if (existsSync(path.join(temporaryRoot, 'frontend/.svelte-kit'))) {
       throw new TypeError('Hosted browser workspace contains undeclared SvelteKit builder output.');
     }

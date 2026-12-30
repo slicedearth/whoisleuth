@@ -34,6 +34,7 @@ import {
   createHostedBrowserWorkspace,
   HOSTED_BROWSER_DIAGNOSTIC_LIMITS,
   runHostedBrowserWorkspace,
+  withRehearsalCheckout,
 } from '../tools/hosted-browser-workspace.mts';
 import { playwrightRunArtifacts } from '../tools/playwright-run-artifacts.mts';
 import { RELEASE_IDENTITY_PATHS } from '../tools/release-version-check.mts';
@@ -187,6 +188,25 @@ describe('hosted browser workspace diagnostics', () => {
     assert.equal(existsSync(path.join(workspace.root, 'frontend/.svelte-kit')), false);
     workspace.dispose();
     assert.equal(existsSync(path.join(repository, 'frontend/node_modules/@fixture/plugin/index.js')), true);
+  });
+
+  test('upgrade rehearsals resolve packages inside the copy and remove it even after a late refusal', async context => {
+    const repository = fixtureRepository(context);
+    initialiseFixtureCheckout(repository);
+    const location = 'node_modules/fixture/index.js';
+    write(repository, location, 'original');
+    let temporary = '';
+    await assert.rejects(withRehearsalCheckout(repository, async root => {
+      temporary = root;
+      const resolved = createRequire(path.join(root, 'package.json')).resolve('fixture');
+      await Promise.resolve();
+      assert.equal(resolved, path.join(root, location));
+      writeFileSync(resolved, 'changed');
+      throw new Error('fixture refusal');
+    }), /fixture refusal/u);
+    assert.ok(temporary);
+    assert.equal(existsSync(temporary), false);
+    assert.equal(readFileSync(path.join(repository, location), 'utf8'), 'original');
   });
 
   test('rejects dependency directories reached through links or undeclared checkout owners', (context) => {
