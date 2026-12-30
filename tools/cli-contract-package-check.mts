@@ -2,7 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { admitBehaviourRecords, labelOf, outputBreaks, readBehaviourFiles, wordsOf } from './cli-behaviour-contract.mts';
+import { admitBehaviourRecords, outputBreaks, readBehaviourFiles, wordsOf } from './cli-behaviour-contract.mts';
 import { writeBehaviourInputs } from './cli-behaviour-inputs.mts';
 import { isOfflineRun, runBreaks, runContractExamples } from './cli-contract-runs.mts';
 import { admitContractRecords, readContractFiles } from './cli-public-contract.mts';
@@ -67,9 +67,12 @@ export async function checkInstalledCliContract(repositoryRoot: string, temporar
   assertContract(JSON.parse(stateBefore).version === 1 && (await json('monitor-state.json')).version === 2, 'an acknowledged review did not save the monitoring state as version 2.');
 
   for (const record of admitBehaviourRecords(packageVersion, readBehaviourFiles(packageVersion))) {
-    for (const example of record.runs.filter(item => item.installed)) {
-      const label = `behaviour ${record.release} ${labelOf(example)}`;
-      const failures = outputBreaks(example, await run(wordsOf(example.line, directory), label));
+    // The position in the frozen record identifies the example without copying its arguments into the report.
+    for (const [index, example] of record.runs.entries()) {
+      if (!example.installed) continue;
+      const args = wordsOf(example.line, directory);
+      const label = `behaviour ${record.release} #${index + 1} ${args[0]}`;
+      const failures = outputBreaks(example, await run(args, label));
       assertContract(!failures.length, `${label}: ${failures.join('; ')}`);
     }
   }

@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 
 import { normalizeBoundedSemanticVersion } from '../packages/analysis/semantic-version.mts';
 import { readBoundedRegularFile } from '../lib/bounded-file.mts';
+import { assertInstalledCliCheckLabel } from './package-resource-bounds.mts';
 import { candidateDependencyAuditInput } from './installed-dependency-evidence.mts';
 import {
   WHOISLEUTH_SITE_ORIGIN,
@@ -274,10 +275,10 @@ export function validateCandidateReport(value: unknown, expectedVersionValue: un
   runtimeDependencies(report.runtimeDependencies, 'Reviewed runtime dependencies');
   if (!Array.isArray(report.installedChecks)
     || report.installedChecks.length === 0
-    || report.installedChecks.length > MAX_CLI_PACKAGE_PROCESSING_ITEMS
-    || report.installedChecks.some((item) => typeof item !== 'string' || !item || item.length > 80)) {
+    || report.installedChecks.length > MAX_CLI_PACKAGE_PROCESSING_ITEMS) {
     throw new TypeError('Reviewed installed checks must be a bounded non-empty string array.');
   }
+  for (const label of report.installedChecks) assertInstalledCliCheckLabel(label);
   return Object.freeze(report as unknown as ReviewedCliCandidate);
 }
 

@@ -38,6 +38,13 @@ test('installed check evidence records actual completed invocations, not declare
     assert.deepEqual(runner.completed(), ['ordinary output', 'deliberate refusal']);
     assert.deepEqual(snapshot, ['ordinary output']);
     assert.ok(Object.isFrozen(snapshot));
+
+    const longest = 'x'.repeat(80);
+    assert.equal(await runner.run(['value', '', '0'], longest), 'value');
+    for (const label of ['', longest + 'x']) {
+      await assert.rejects(runner.run(['value', '', '0'], label), /installed check label/iu);
+    }
+    assert.deepEqual(runner.completed(), ['ordinary output', 'deliberate refusal', longest]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -68,6 +75,22 @@ test('package paths are admitted independently of the host operating system', ()
   for (const value of ['', ' value', 'value ', 'larger', null]) assert.throws(() => boundedUnpaddedText(value, 'Name', 5));
 });
 
+async function checkContract(directory: string, run: RunInstalledCli) {
+  const labels = new Set<string>(), commands = new Set<string>();
+  await checkInstalledCliContract(root, directory, version, (args, label, ...options) => {
+    if (label.startsWith('behaviour ')) {
+      assert.ok(!labels.has(label), 'Each installed example needs a distinct report label.');
+      assert.ok(label.length <= 80, `Installed check label exceeds 80 characters for ${args[0]}`);
+      labels.add(label);
+      commands.add(args[0]!);
+    }
+    return run(args, label, ...options);
+  });
+  // These two examples have command lines that did not fit in the release report.
+  assert.ok(commands.has('registry-scaffold'));
+  assert.ok(commands.has('sharing-review'));
+}
+
 const packets = [
   { name: 'discovery', run: (directory: string, run: RunInstalledCli) => checkInstalledCliDiscovery(directory, version, run),
     label: 'doctor', corrupt: (value: any) => { value.networkRequested = true; }, expected: /Installed offline doctor/u },
@@ -81,7 +104,7 @@ const packets = [
     ['a lossy exchange', 'contract Watchlist read again', value => { delete Object.values<any>(value.watchlists)[0].current; }, /differs from the one that was read/u],
     ['a changed default', 'contract default', value => { value.scope.concurrency = 8; }, /no longer set the Bulk concurrency/u],
   ] as [string, string, (value: any) => void, RegExp][]).map(([name, label, corrupt, expected], index) => ({ repeats: index > 0,
-    name: `contract with ${name}`, run: (directory: string, run: RunInstalledCli) => checkInstalledCliContract(root, directory, version, run), label, corrupt, expected,
+    name: `contract with ${name}`, run: checkContract, label, corrupt, expected,
   })),
   { name: 'evidence', run: (directory: string, run: RunInstalledCli) => checkInstalledCliEvidence(root, directory, run),
     label: 'evidence package verification', corrupt: (value: any) => { value.package.entries[1].byteLength = 9; }, expected: /Installed package round trip/u },

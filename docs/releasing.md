@@ -277,8 +277,11 @@ nothing and makes no network requests. Times depend on what else the computer
 is doing, so compare installations in one run and repeat it before you act on
 a small difference.
 
-An explicitly approved release candidate can be assembled outside the working
-tree without performing a registry action:
+Before creating the release tag, assemble the approved candidate in a fresh
+directory outside the working tree. The private package check runs the installed
+commands, but only release assembly verifies the publication manifest and the
+complete candidate report. Here `--tag` checks the intended version; it does not
+create a tag or publish the package:
 
 ```bash
 VERSION="$(node -p "require('./package.json').version")"
