@@ -17,6 +17,8 @@ import { compareCaseEvidence } from '../packages/cases/case-model.mts';
 import type { CaseRecheckAnswerContext } from '../packages/cases/case-recheck-model.mts';
 import type { WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import {
+  ADDRESS,
+  ADDRESS_V6,
   at,
   bulkRow,
   collect,
@@ -24,6 +26,7 @@ import {
   FULL_DNS,
   monitorBulk,
   monitorLookup,
+  monitorReadings,
   monitorScheduled,
   reading,
   recheckFacts,
@@ -38,6 +41,7 @@ import {
   CONSUMERS,
   CUT,
   expectedReadings,
+  MIXED_SOURCES,
   SCENARIOS,
   type Scenario,
 } from './support/evidence-scenarios.mts';
@@ -46,8 +50,12 @@ import {
 function differences(scenario: Scenario, actual: Readonly<Record<Consumer, Readings>>): string[] {
   return (Object.keys(CONSUMERS) as Consumer[])
     .filter((consumer) => scenario.only?.includes(consumer) ?? true)
-    .flatMap((consumer) =>
-      (Object.entries(expectedReadings(consumer, scenario)) as [Field, string][]).flatMap(
+    .flatMap((consumer) => {
+      const keeps = CONSUMERS[consumer];
+      const unexpected = Object.keys(actual[consumer]).filter(key =>
+        key === 'check' ? !keeps.check : !keeps.fields.some(field => field === key),
+      );
+      const mismatches = (Object.entries(expectedReadings(consumer, scenario)) as [Field, string][]).flatMap(
         ([field, expected]) => {
           const read =
             actual[consumer][field] ??
@@ -58,8 +66,12 @@ function differences(scenario: Scenario, actual: Readonly<Record<Consumer, Readi
             ? []
             : [`${scenario.label} | ${consumer} | ${field}: expected ${expected}, read ${read}`];
         },
-      ),
-    );
+      );
+      return mismatches.concat(unexpected.map((key) => {
+        const family = key === 'a' || key === 'aaaa' ? ' ' + key.toUpperCase() : '';
+        return `${scenario.label} | ${consumer}: undeclared${family} projection`;
+      }));
+    });
 }
 
 describe('one collection, in every consumer', () => {
@@ -71,8 +83,61 @@ describe('one collection, in every consumer', () => {
       );
     });
 
+  test('no handoff or exception silently drops a covered field', () => {
+    const witnessed = new Set<string>();
+    for (const scenario of SCENARIOS) {
+      for (const name of scenario.only ?? Object.keys(CONSUMERS) as Consumer[]) {
+        const exception = scenario.differs?.[name];
+        if (exception) assert.ok(exception.because.trim(), name);
+        for (const field of Object.keys(expectedReadings(name, scenario))) witnessed.add(name + ':' + field);
+      }
+    }
+    for (const [name, contract] of Object.entries(CONSUMERS)) {
+      assert.ok(contract.because.trim(), name);
+      assert.equal(new Set(contract.fields).size, contract.fields.length);
+      for (const field of contract.fields) assert.ok(witnessed.has(name + ':' + field), name + ': ' + field);
+    }
+  });
+
   test('scenario labels are unique, so that a failure names one scenario', () => {
     assert.equal(new Set(SCENARIOS.map(({ label }) => label)).size, SCENARIOS.length);
+  });
+
+  test('a resolver answer saved outside the Monitor summary still breaks the handoff', async (t) => {
+    const collected = await collect(t, MIXED_SOURCES.published);
+    const normal = await consumerReadings(collected);
+    assert.deepEqual(differences(MIXED_SOURCES, normal), []);
+    const row = bulkRow(collected);
+    const original = monitorBulk(row);
+    const scheduled = monitorScheduled(collected);
+    for (const [field, address] of [['a', ADDRESS], ['aaaa', ADDRESS_V6]] as const) {
+      assert.ok(row.dns?.records[field].includes(address), field);
+      assert.ok(!original.text.includes(address), field);
+      // Simulate a misplaced resolver value in a real saved column that compactReadings never selects.
+      const leaked = monitorBulk({ ...row, saved: { ...row.saved, pageTitle: address } });
+      assert.ok(leaked.text.includes(address), 'The packed store must exercise the fault.');
+      assert.ok(leaked.lists.Review!.results[0]!.pageTitle === address, 'The fault must survive reopening.');
+      // A clean local conversion must not hide an address in the scheduled check.
+      const { compact } = collected;
+      const { hosted } = monitorScheduled({
+        ...collected,
+        compact: { ...compact, availability: { ...compact.availability, pageTitle: address } },
+      });
+      assert.ok(hosted.results[0]!.pageTitle === address, 'The hosted record must exercise the fault.');
+      for (const [name, copy] of [
+        ['Monitor from Bulk', leaked],
+        ['Monitor from Bulk', { ...original, text: leaked.text }],
+        ['Monitor from Bulk', { ...original, lists: leaked.lists }],
+        ['Monitor from Lookup', monitorLookup(collected, {}, { pageTitle: address })],
+        ['scheduled Monitor check', { ...scheduled, hosted }],
+      ] as const) {
+        const readings = monitorReadings(copy);
+        assert.equal(readings[field], 'found', field);
+        assert.deepEqual(differences(MIXED_SOURCES, { ...normal, [name]: readings }), [
+          MIXED_SOURCES.label + ' | ' + name + ': undeclared ' + field.toUpperCase() + ' projection',
+        ]);
+      }
+    }
   });
 
   test('a consumer that borrows, loses or invents a detail is named, without the evidence', async (t) => {

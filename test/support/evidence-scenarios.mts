@@ -1,5 +1,7 @@
+import { REGISTRATION, MAIL, PRESERVATION, type Keeps } from '../../tools/evidence-preservation.mts';
 import {
   ADDRESS,
+  ADDRESS_V6,
   FULL_DNS,
   at,
   type Consumer,
@@ -36,109 +38,7 @@ export type Scenario = Readonly<{
   only?: readonly Consumer[];
 }>;
 
-type Keeps = Readonly<{
-  fields: readonly Field[];
-  /** Whether it records the source's own time. */
-  clock: boolean;
-  /** Whether it refuses a value without an accepted time. */
-  needsClock?: boolean;
-  /** Whether it withholds a mail record without an accepted time, because it keeps neither that time nor a limit beside the record. */
-  datesMail?: boolean;
-  /** Whether it uses the value that a conclusion may rest on, instead of the leading publication as it stands. */
-  concludes: boolean;
-  /** The one time that a compact row keeps for its whole check. */
-  check?: string;
-  /** What becomes of a limited value: shown with its limit, kept only if a record was found, or withheld. */
-  limited: 'marked' | 'found records only' | 'withheld';
-}>;
-
-const REGISTRATION = ['registrar', 'created', 'expires', 'nameservers'] as const,
-  ADDRESSES = ['a', 'aaaa'] as const,
-  MAIL = ['mx', 'spf', 'dmarc'] as const;
-
-/** What each consumer is meant to keep. This is a statement of the design, so change it only when the design changes. */
-export const CONSUMERS: Readonly<Record<Consumer, Keeps>> = {
-  'Lookup page': { fields: REGISTRATION, clock: true, concludes: false, limited: 'marked' },
-  'Case snapshot': {
-    fields: [...REGISTRATION, ...MAIL],
-    check: 'observed@9',
-    clock: false,
-    datesMail: true,
-    concludes: true,
-    limited: 'found records only',
-  },
-  'Case checkpoints': {
-    fields: [...REGISTRATION, ...ADDRESSES, ...MAIL],
-    clock: true,
-    needsClock: true,
-    concludes: false,
-    limited: 'marked',
-  },
-  'Case recheck from a saved Lookup': {
-    fields: [...REGISTRATION, ...ADDRESSES, ...MAIL],
-    clock: true,
-    needsClock: true,
-    concludes: false,
-    limited: 'marked',
-  },
-  // An export carries mail records only for a claim check, and its reader says which fields it cannot recheck.
-  'Case recheck from an export': {
-    fields: [...REGISTRATION, ...ADDRESSES],
-    clock: true,
-    needsClock: true,
-    concludes: false,
-    limited: 'marked',
-  },
-  'export replay': {
-    fields: [...REGISTRATION, ...ADDRESSES],
-    clock: true,
-    concludes: false,
-    limited: 'marked',
-  },
-  'command-line brief': {
-    fields: [...REGISTRATION, ...MAIL],
-    clock: true,
-    concludes: true,
-    limited: 'marked',
-  },
-  // A compact response has no source times for its values, and a receipt time is not one.
-  'Bulk row': {
-    fields: [...REGISTRATION, ...ADDRESSES, ...MAIL],
-    clock: false,
-    datesMail: true,
-    concludes: true,
-    limited: 'marked',
-  },
-  'saved Bulk session': {
-    fields: [...REGISTRATION, ...ADDRESSES, ...MAIL],
-    clock: false,
-    datesMail: true,
-    concludes: true,
-    limited: 'marked',
-  },
-  // Monitor stores no limits, so it stores no limited value. It does not store addresses.
-  'Monitor from Lookup': {
-    fields: [...REGISTRATION, ...MAIL],
-    check: 'observed@9',
-    clock: false,
-    concludes: true,
-    limited: 'withheld',
-  },
-  'Monitor from Bulk': {
-    fields: [...REGISTRATION, ...MAIL],
-    check: 'receipt@9',
-    clock: false,
-    concludes: true,
-    limited: 'withheld',
-  },
-  'scheduled Monitor check': {
-    fields: [...REGISTRATION, ...MAIL],
-    check: 'observed@9',
-    clock: false,
-    concludes: true,
-    limited: 'withheld',
-  },
-};
+export const CONSUMERS: Readonly<Record<Consumer, Keeps>> = PRESERVATION;
 
 const isRegistration = (field: Field) => (REGISTRATION as readonly Field[]).includes(field);
 
@@ -149,7 +49,7 @@ export function expectedReadings(
 ): Readings {
   const keeps = CONSUMERS[consumer];
   const fields = (Object.keys(reads) as Field[])
-    .filter((field) => keeps.fields.includes(field))
+    .filter((field) => field !== 'check' && keeps.fields.includes(field))
     .map((field) => {
       const settled = (keeps.concludes ? concludes[field] : undefined) ?? reads[field]!,
         nothing = isRegistration(field) ? 'none' : 'unknown';
@@ -166,7 +66,7 @@ export function expectedReadings(
       return [field, keeps.clock ? kept : kept.replace(/@\w+/u, '')];
     });
   return {
-    ...(keeps.check ? { check: keeps.check } : {}),
+    ...(keeps.check ? { check: keeps.check + '@9' } : {}),
     ...Object.fromEntries(fields),
     ...differs[consumer]?.reads,
   };
@@ -235,6 +135,34 @@ const CHECKPOINT_RECORD = {
   reads: { spf: 'found@5, limited' },
 } as const;
 
+/** A wrong-subject publication cannot displace WHOIS. The failed mail query limits the whole
+ * collection for some readers, but does not turn the other queries into failures. */
+export const MIXED_SOURCES: Scenario = {
+  label: 'the registry names another domain, both address queries settle and one mail query times out',
+  published: {
+    registry: { domain: 'other.example' },
+    dnsAt: at(6),
+    dns: { ...FULL_DNS, aaaa: [ADDRESS_V6], spf: 'ENODATA', dmarc: 'ETIMEOUT' },
+  },
+  reads: {
+    ...registration('whois@4'),
+    a: 'found@6',
+    aaaa: 'found@6',
+    mx: 'found@6',
+    spf: 'absent@6',
+    dmarc: 'unknown',
+  },
+  differs: {
+    'Case checkpoints': { ...WHOLE_DNS, reads: { mx: 'found@6, limited', spf: 'absent@6, limited' } },
+    'Case recheck from a saved Lookup': { ...WHOLE_DNS, reads: { mx: 'found@6, limited', spf: 'absent@6, limited' } },
+    'command-line brief': { ...WHOLE_DNS, reads: { mx: 'found@6, limited', spf: 'absent@6, limited' } },
+    'saved Bulk session': {
+      ...WHOLE_DNS,
+      reads: { a: 'found, limited', aaaa: 'found, limited', mx: 'found, limited', spf: 'absent, limited' },
+    },
+  },
+};
+
 export const SCENARIOS: readonly Scenario[] = [
   {
     label: 'every source answers completely and names the domain',
@@ -242,12 +170,15 @@ export const SCENARIOS: readonly Scenario[] = [
     reads: {
       ...registration('registry@1'),
       a: 'found@5',
+      aaaa: 'absent@5',
       mx: 'found@5',
       spf: 'found@5',
       dmarc: 'found@5',
     },
+    differs: { 'saved Bulk session': { ...SESSION_ABSENCE, reads: { aaaa: 'unknown' } } },
   },
   // Which publication speaks for the domain.
+  MIXED_SOURCES,
   {
     label: 'the registry answers for another domain, beside a valid WHOIS answer',
     published: { registry: { domain: 'other.example' } },

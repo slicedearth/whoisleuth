@@ -120,6 +120,7 @@ const STATED = {
   },
 } as const;
 export const ADDRESS = '192.0.2.10';
+export const ADDRESS_V6 = '2001:db8::25';
 /** The registry's own contact. Its answer also repeats a contact of the registrar. */
 const REGISTRY_OFFICE = 'office@registry.example';
 const RESOLVER_NAMESERVER = 'ns1.resolver.example',
@@ -504,7 +505,8 @@ function meaning(field: Field, value: unknown, state?: unknown) {
       ? 'resolver'
       : 'another value';
   }
-  if (value === true || value === ADDRESS || value === 'Observed' || value === 'mx.subject.example')
+  if ((field === 'a' && value === ADDRESS) || (field === 'aaaa' && value === ADDRESS_V6)) return 'found';
+  if (value === true || value === 'Observed' || value === 'mx.subject.example')
     return 'found';
   if (
     value === false ||
@@ -601,12 +603,22 @@ function bulkReadings(row: ScanResult, keepsQueryStates: boolean): Readings {
 }
 
 /** Read a list back from its stored form. Its one time is that of the check, or of the receipt when nothing dated the check. */
-const storedLists = (lists: WatchlistCollection) =>
-  normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(lists))).watchlists;
-function monitorReadings(lists: WatchlistCollection): Readings {
+function storedLists(source: WatchlistCollection) {
+  const text = serializeWatchlistStore(source);
+  return { text, lists: normalizeWatchlistStore(JSON.parse(text)).watchlists };
+}
+/** These two fixture values occur only in resolver answers. Check the entire stored document, not
+ * just the summary columns. A reader can discard a leaked value, and the hosted form precedes local packing. */
+export function monitorReadings({
+  lists, text, hosted,
+}: ReturnType<typeof storedLists> & { hosted?: ReturnType<typeof projectHostedWatchlistEntry> }): Readings {
   const row = lists.Review!.results[0]!;
+  const records = JSON.stringify([lists, hosted]);
+  const retained = (address: string) => text.includes(address) || records.includes(address);
   return {
     ...compactReadings(row, (key) => ({ source: compactSource(row, key) })),
+    ...(retained(ADDRESS) ? { a: 'found' } : {}),
+    ...(retained(ADDRESS_V6) ? { aaaa: 'found' } : {}),
     check: checkReading(row.observedAt, row.observedAtBasis),
   };
 }
@@ -636,7 +648,7 @@ export function monitorLookup(
     [{ ...record, ...alter, observedAt: lookupObservedAt }],
     { mode: 'deep', checkedAt: lookupObservedAt },
   );
-  return { lists: storedLists({ ...lists, Review: entry }), changes };
+  return { ...storedLists({ ...lists, Review: entry }), changes };
 }
 
 export function monitorBulk(row: ScanResult, lists: WatchlistCollection = {}) {
@@ -644,7 +656,7 @@ export function monitorBulk(row: ScanResult, lists: WatchlistCollection = {}) {
     lists,
     planWatchlistUpdate(lists, 'Review', [bulkMonitorRecord(row)], 'deep', 'merge'),
   );
-  return { lists: storedLists(watchlists), changes };
+  return { ...storedLists(watchlists), changes };
 }
 
 /** The compact answer that a scheduled Deep check stores in its hosted list. The worker dates it from its own Lookup. */
@@ -660,7 +672,7 @@ export function monitorScheduled(
   });
   const hosted = projectHostedWatchlistEntry(entry);
   assert.ok(hosted, 'The hosted list refused the check.');
-  return { lists: storedLists({ Review: normalizeWatchlistEntry(hosted) }), changes };
+  return { ...storedLists({ Review: normalizeWatchlistEntry(hosted) }), hosted, changes };
 }
 
 /** Save a Bulk row in a session, and read it back from the stored form. */
@@ -753,9 +765,9 @@ export async function consumerReadings(collected: Collected) {
     'Case recheck from an export': checkpointReadings((await recheckFacts(portable)).facts),
     'Bulk row': bulkReadings(bulk, true),
     'saved Bulk session': bulkReadings(await savedBulkRow(bulk, finishedAt), false),
-    'Monitor from Lookup': monitorReadings(monitorLookup(collected).lists),
-    'Monitor from Bulk': monitorReadings(monitorBulk(bulk).lists),
-    'scheduled Monitor check': monitorReadings(monitorScheduled(collected).lists),
+    'Monitor from Lookup': monitorReadings(monitorLookup(collected)),
+    'Monitor from Bulk': monitorReadings(monitorBulk(bulk)),
+    'scheduled Monitor check': monitorReadings(monitorScheduled(collected)),
     'command-line brief': readings(
       brief.facts.map(({ id, value, source }) => [
         id,

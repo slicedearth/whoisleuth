@@ -3,6 +3,9 @@ import {
   type CapabilityManifest,
 } from '../packages/contracts/capability-manifest.mts';
 
+import { checkWorkflowBoundaries, WORKFLOW_BOUNDARIES } from './workflow-boundaries.mts';
+import { PRESERVATION, type Keeps } from './evidence-preservation.mts';
+
 function tokenLabel(value: string): string {
   return value.replaceAll('_', ' ');
 }
@@ -14,6 +17,7 @@ function tokenList(values: readonly string[]): string {
 function renderCapabilityManifestMarkdown(
   manifest: CapabilityManifest = CAPABILITY_MANIFEST,
 ): string {
+  checkWorkflowBoundaries(manifest);
   const lines = [
     '# Capability and data-flow contract',
     '',
@@ -136,6 +140,26 @@ function renderCapabilityManifestMarkdown(
   );
   for (const item of manifest.cliOperations) {
     lines.push(`| \`${item.recordId}\` | ${tokenLabel(item.requestBudget)} | ${tokenLabel(item.responseBudget)} | ${tokenLabel(item.concurrency)} | ${tokenLabel(item.cancellation)} | ${tokenLabel(item.partialResults)} | ${tokenList(item.outcomes)} | ${tokenList(item.documentStates ?? [])} |`);
+  }
+  lines.push(
+    '', '## Browser and command-line workflows', '',
+    'Each command has one primary task. A related entry point does not guarantee identical inputs, options, requests or output. Use the operation records above for the exact execution boundary.',
+    '', '| Task | Browser entry | CLI commands | Difference |', '| --- | --- | --- | --- |',
+  );
+  for (const row of WORKFLOW_BOUNDARIES) {
+    const code = (values: readonly string[]) => values.map(value => "`" + value + "`").join(', ') || 'No direct entry';
+    lines.push(`| ${row.task} | ${code(row.browser)} | ${code(row.commands)} | ${row.difference} |`);
+  }
+  lines.push(
+    '', '## Lookup evidence handoffs', '',
+    'Scope: registration, address and mail projections in the cross-consumer checks. A field outside a row is not promised in that projection. An observation time belongs to its source; a receipt time is never a substitute.',
+    '', '| Projection | Fields | Time retained | Limited evidence | Selection | Why |',
+    '| --- | --- | --- | --- | --- | --- |',
+  );
+  for (const [name, policy] of Object.entries<Keeps>(PRESERVATION)) {
+    const time = policy.check ? policy.check + ' check only' : policy.clock ? 'per source' : 'no field clock';
+    const requires = policy.needsClock ? '; dated only' : policy.datesMail ? '; dated mail only' : '';
+    lines.push(`| ${name} | ${policy.fields.join(', ')} | ${time}${requires} | ${policy.limited} | ${policy.concludes ? 'qualified' : 'publication'} | ${policy.because} |`);
   }
   lines.push('', '## Privacy limitations', '');
   for (const item of manifest.capabilities) {
