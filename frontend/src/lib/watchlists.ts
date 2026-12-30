@@ -3,27 +3,29 @@ import { singleWatchlistDestination } from './analysis/lookup-watchlist-handoff.
 import { downloadLocalFile } from './download-local-file.ts';
 import {
   appendWatchlistScan,
-  projectWatchlistDomainHistory as projectDomainHistory,
-  watchlistHistoryDomains as historyDomains,
+  openedHistoryDomains,
+  projectOpenedDomainHistory,
 } from './analysis/watchlist-history.ts';
-import { httpSecurityHeaderLabel } from './analysis/http-summary.ts';
 import {
   serializeWatchlistExport,
   mergeWatchlistStores,
   normalizeWatchlistName,
-  serializeWatchlistStore,
+  assertWatchlistStoreBudget,
   resolveWatchlistMutationTarget,
-  planWatchlistUpdate,
   assertWatchlistCheckOrder,
-  applyReviewedWatchlistUpdate,
-  type WatchlistUpdatePreview,
   planHostedWatchlistRestore,
   applyReviewedHostedWatchlistRestore,
   type HostedWatchlistRestorePreview,
+  fitProducedWatchlists,
+  type WatchlistShortening,
 } from './analysis/watchlist-store.ts';
 import { normalizeDomain } from '../../../packages/evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observation.mts';
-import { applyCandidateWatchHandoff, planCandidateWatchHandoff, setWatchDomainContexts, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
+import { applyWatchlistEdit, type WatchlistEdit } from './local-data-edits.ts';
+import { applyCandidateWatchHandoff, planCandidateWatchHandoff, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
+import { applyConfirmedWatchlistUpdate, reviewWatchlistUpdate, type ReviewedWatchlistUpdate, type WatchlistStorageReview } from '../../../packages/workspace/watchlist-storage-review.mts';
+import { buildWatchlistsWithoutHistory, isWatchlistCapabilityFile, mergeWatchlistCapabilityFile, serializeWatchlistCapabilityFile } from '../../../packages/workspace/watchlist-capability-file.mts';
+import type { OutstandingReviewRequest } from '../../../packages/workspace/watchlist-outstanding.mts';
 import type {
   WatchlistCollection,
   WatchlistEntry,
@@ -34,13 +36,13 @@ import type {
   WatchlistHistoryEvent,
   WatchlistHistoryGroup,
 } from './analysis/watchlist-history.ts';
-import { readBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
+import { editBrowserLocalData, measureBrowserLocalData, readBrowserLocalData, readMeasuredBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
 import { LEGACY_WATCHLIST_KEY } from './browser-local-data-contract.ts';
 export { MAX_WATCHLIST_PORTABLE_BYTES } from '../../../packages/contracts/workspace-portability.mts';
 export { parseWatchlistExport } from './analysis/watchlist-store.ts';
+export { unknownWatchlistParts } from '../../../packages/workspace/watchlist-capability-file.mts';
 
 export const WATCHLIST_KEY = LEGACY_WATCHLIST_KEY;
-export { watchlistActiveDomains } from './analysis/watchlist-history.ts';
 
 export type {
   WatchlistChange,
@@ -49,11 +51,25 @@ export type {
   WatchlistHistoryGroup,
 };
 export type Watchlists = WatchlistCollection;
-export type WatchlistDomainHistory = NonNullable<ReturnType<typeof projectDomainHistory>>;
+export type WatchlistDomainHistory = NonNullable<ReturnType<typeof projectOpenedDomainHistory>>;
 
 export async function loadWatchlists(): Promise<Watchlists> {
   return readBrowserLocalData('watchlists');
 }
+
+/** Lists as they were just read or saved, with their storage review when one was made then. Other lists still have to be measured. */
+export type MeasuredWatchlists = Readonly<{ watchlists: Watchlists; storage: WatchlistStorageReview | null }>;
+export const measuredWatchlists = (watchlists: Watchlists, measurement?: unknown): MeasuredWatchlists =>
+  ({ watchlists, storage: measurement as WatchlistStorageReview | undefined ?? null });
+
+export async function loadMeasuredWatchlists(): Promise<MeasuredWatchlists> {
+  const { document, measurement } = await readMeasuredBrowserLocalData('watchlists');
+  return measuredWatchlists(document, measurement);
+}
+
+/** The storage review of lists that this page received and that are still stored, made in a worker. Null when it has to be made here. */
+export const measureWatchlists = async (shown: Watchlists, signal: AbortSignal): Promise<WatchlistStorageReview | null> =>
+  await measureBrowserLocalData('watchlists', shown, { signal }) as WatchlistStorageReview | undefined ?? null;
 
 export async function addCandidateWatchlist(input: CandidateWatchInput, expectedPlan: CandidateWatchPlan) {
   const now = new Date().toISOString();
@@ -64,31 +80,38 @@ export async function addCandidateWatchlist(input: CandidateWatchInput, expected
   });
 }
 
-export async function updateWatchContexts(name: string, edits: readonly WatchDomainContextEdit[]) {
+/** `shown` is what the page has from its last read or save. A change to a few domains of exactly that version takes much less work. */
+const editWatchlists = (shown: Watchlists, change: WatchlistEdit): Promise<MeasuredWatchlists> => editBrowserLocalData('watchlists',
+  { change, shown, apply: current => applyWatchlistEdit(current, change), resultFrom: measuredWatchlists });
+
+export async function updateWatchContexts(shown: Watchlists, name: string, edits: readonly WatchDomainContextEdit[]) {
   const changedAt = new Date().toISOString();
-  const captured = structuredClone(edits);
-  return updateBrowserLocalData('watchlists', current => {
-    const document = setWatchDomainContexts(current, name, captured.map(edit => ({ ...edit, input: { ...edit.input, changedAt } })));
-    return { document, result: document };
-  });
+  return editWatchlists(shown, { kind: 'contexts', name, edits: structuredClone(edits).map(edit => ({ ...edit, input: { ...edit.input, changedAt } })) });
+}
+
+/** Mark exactly the changes that were shown as reviewed. A change saved after that refuses the whole request. */
+export async function saveWatchlistReviews(shown: Watchlists, name: string, reviewed: readonly Omit<OutstandingReviewRequest, 'reviewedAt'>[]): Promise<MeasuredWatchlists> {
+  const reviewedAt = new Date().toISOString();
+  return editWatchlists(shown, { kind: 'review', name, requests: reviewed.map(({ domain, brandProfileId, token }) => ({ domain, brandProfileId, token, reviewedAt })) });
 }
 
 function boundedWatchlists(all: Watchlists): Watchlists {
-  return JSON.parse(serializeWatchlistStore(all)).watchlists as Watchlists;
+  return assertWatchlistStoreBudget(all).watchlists;
 }
 
 export { resolveWatchlistMutationTarget };
 export { planHostedWatchlistRestore, type HostedWatchlistRestorePreview };
 
+/** What an update would change, and what it would do to saved detail by the rule that the save applies. */
 export async function previewWatchlistUpdate(name: string, results: readonly WatchlistComparableRecord[], mode: 'fast' | 'deep', operation: 'merge' | 'replace') {
   const captured = structuredClone(results);
-  return planWatchlistUpdate(await loadWatchlists(), name, captured, mode, operation);
+  return reviewWatchlistUpdate(await loadWatchlists(), name, captured, mode, operation);
 }
 
-export async function saveReviewedWatchlistUpdate(reviewed: WatchlistUpdatePreview) {
+export async function saveReviewedWatchlistUpdate(reviewed: ReviewedWatchlistUpdate) {
   return updateBrowserLocalData('watchlists', current => {
-    const result = applyReviewedWatchlistUpdate(current, reviewed);
-    return { document: result.watchlists, result: result.changes };
+    const result = applyConfirmedWatchlistUpdate(current, reviewed);
+    return { document: result.watchlists, result: { changes: result.changes, shortened: result.shortened } };
   });
 }
 
@@ -120,7 +143,7 @@ export async function saveSingleDomainWatchlist(
   result: WatchlistComparableRecord,
   mode: 'fast' | 'deep',
   observedAt?: string,
-): Promise<{ changes: WatchlistChange[]; created: boolean; name: string }> {
+): Promise<{ changes: WatchlistChange[]; created: boolean; name: string; shortened: WatchlistShortening }> {
   const normalizedName = normalizeWatchlistName(name);
   if (!normalizedName) throw new Error('Watchlist names must be 1–100 characters and use a safe name.');
   const domain = normalizeDomain(result.domain);
@@ -145,10 +168,8 @@ export async function saveSingleDomainWatchlist(
       enumerable: true,
       configurable: true,
     });
-    return {
-      document: boundedWatchlists(all),
-      result: { changes, created: !previous, name: effectiveName },
-    };
+    const { watchlists, shortened } = fitProducedWatchlists(all);
+    return { document: watchlists, result: { changes, created: !previous, name: effectiveName, shortened } };
   });
 }
 
@@ -163,11 +184,23 @@ export async function deleteWatchlist(name: string, expected: WatchlistEntry): P
   });
 }
 
-export async function importWatchlists(value:unknown){return updateBrowserLocalData('watchlists',(current)=>{const result=mergeWatchlistStores(current,value);const watchlists=boundedWatchlists(result.watchlists as Watchlists);return{document:watchlists,result:{added:result.added,updated:result.updated,skipped:result.skipped}};});}
+/** `leaveOut` names the optional parts of a file with capabilities that a person agreed to leave out. */
+export async function importWatchlists(value: unknown, leaveOut: readonly string[] = []) {
+  return updateBrowserLocalData('watchlists', current => {
+    const { added, updated, skipped, shortened, omitted, ...result } = isWatchlistCapabilityFile(value)
+      ? mergeWatchlistCapabilityFile(current, value, leaveOut) : { ...mergeWatchlistStores(current, value), omitted: null };
+    return { document: boundedWatchlists(result.watchlists as Watchlists), result: { added, updated, skipped, shortened, omitted } };
+  });
+}
 
-export async function exportWatchlists(){const blob=new Blob([serializeWatchlistExport(await loadWatchlists())],{type:'application/json'});downloadLocalFile(blob, `whoisleuth-watchlists-${new Date().toISOString().slice(0,10)}.json`);}
+/** The default export, or one without check history, which states in the file what it leaves out. */
+export async function exportWatchlists(withoutHistory = false) {
+  const watchlists = await loadWatchlists();
+  const text = withoutHistory ? serializeWatchlistCapabilityFile(buildWatchlistsWithoutHistory(watchlists)) : serializeWatchlistExport(watchlists);
+  downloadLocalFile(new Blob([text], { type: 'application/json' }), `whoisleuth-watchlists-${withoutHistory ? 'without-history-' : ''}${new Date().toISOString().slice(0, 10)}.json`);
+}
 
-export const fieldLabels:Record<string,string>={availability:'Availability',registrarName:'Registrar',nameservers:'Nameservers',createdDate:'Creation date',expiryDate:'Expiry date',privacyProtected:'WHOIS privacy',hasMx:'MX',hasSpf:'SPF',hasDmarc:'DMARC',activityStatus:'Website activity',pageTitle:'Page title',httpEvidenceStatus:'HTTP evidence status',httpFinalOrigin:'Final website origin',httpResponseStatus:'HTTP response status',httpTransportSecurity:'Website transport',httpRedirectCount:'HTTP redirect count',httpCrossOriginRedirect:'Cross-origin redirect',httpHttpsDowngrade:'HTTPS downgrade',httpContentType:'Website content type',httpSecurityHeaders:'Observed security headers',faviconHash:'Favicon',faviconMatch:'Official favicon match',faviconNearMatch:'Official favicon near-match',hasPasswordField:'Password form',phishingLanguageMatch:'Phishing language',reusesOfficialAssets:'Official asset reuse',riskScore:'Risk score'};
-export function formatValue(value:unknown,field=''){if(Array.isArray(value))return (field==='httpSecurityHeaders'?value.map(item=>httpSecurityHeaderLabel(String(item))):value).join(', ')||'None';if(typeof value==='boolean')return value?'Yes':'No';return value==null||value===''?'None':String(value);}
-export function watchlistHistoryDomains(entry:WatchlistEntry|null){return historyDomains(entry);}
-export function projectWatchlistDomainHistory(entry:WatchlistEntry|null,domain:string):WatchlistDomainHistory|null{return projectDomainHistory(entry,domain);}
+// Every entry here came from storage, whose reader and writer already normalised all of it.
+export const watchlistActiveDomains = ({ membershipRecovery, domainMetadata }: WatchlistEntry): string[] => membershipRecovery ? [] : domainMetadata.map(({ domain }) => domain);
+export const watchlistHistoryDomains = (entry: WatchlistEntry | null) => entry ? openedHistoryDomains(entry) : { domains: [], omittedDomains: 0 };
+export const projectWatchlistDomainHistory = (entry: WatchlistEntry | null, domain: string): WatchlistDomainHistory | null => entry ? projectOpenedDomainHistory(entry, domain) : null;

@@ -31,6 +31,8 @@ import { OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION } from '../contracts/case-po
 import { DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION } from '../contracts/case-portability.mts';
 import { CASE_DELIVERY_RECEIPT_LIMITATION } from './case-packet-correction.mts';
 import { CASE_RECHECK_CONDITIONS } from './case-recheck-model.mts';
+import { currentCaseReviews } from './case-follow-ups.mts';
+import { buildCaseObjectResults, caseFollowUpText, caseObjectName, caseQuestionStatus } from './case-object-results.mts';
 import { escapeCaseMarkdownInline as escapeMarkdownInline } from './case-markdown.mts';
 import {
   CASE_REPORT_SCHEMA,
@@ -758,15 +760,30 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean, obse
   lines.push('');
   const providerOutcome = report.responseLifecycle.latestProviderOutcome;
   const observedEffect = report.responseLifecycle.latestObservedEffect;
+  const latestReviewObject = response.observedEffects.reviews.find(review => review.id === observedEffect?.reviewId)?.responseObject;
   lines.push(providerOutcome
     ? `- Latest provider outcome time: ${escapeMarkdownInline(providerOutcome.occurredAt)} (${escapeMarkdownInline(providerOutcome.outcome.replaceAll('_', ' '))})`
     : `- Latest provider outcome time: Withheld because the typed event state is ${escapeMarkdownInline(report.responseLifecycle.providerOutcomeState)}.`);
   lines.push(report.responseLifecycle.latestObservedChangeAt
     ? `- Latest independently observed change time: ${escapeMarkdownInline(report.responseLifecycle.latestObservedChangeAt)}`
     : `- Latest independently observed change time: Withheld because the independent change state is ${escapeMarkdownInline(report.responseLifecycle.observedChangeState)}.`);
-  if (observedEffect) lines.push(`- Latest independent review: ${escapeMarkdownInline(observedEffect.state.replaceAll('_', ' '))} at ${escapeMarkdownInline(observedEffect.observedAt)} from ${escapeMarkdownInline(observedEffect.source)}.`);
+  if (observedEffect) lines.push(`- Latest independent review: ${escapeMarkdownInline(observedEffect.state.replaceAll('_', ' '))} at ${escapeMarkdownInline(observedEffect.observedAt)} from ${escapeMarkdownInline(observedEffect.source)}. It concerns ${latestReviewObject ? escapeMarkdownInline(caseObjectName(latestReviewObject)) : 'no recorded exact object'} only.`);
   else if (response.observedEffects.reviews.length) lines.push('- A single latest independent review cannot be selected from the retained observation times. Review the individual records below.');
   if (!response.observedEffects.reviews.length) lines.push('- No independent observed-effect review recorded.');
+  const { workflowMetadata, ...retained } = response;
+  const objectResults = buildCaseObjectResults({ ...retained, ...(workflowMetadata ? { workflowMetadata } : {}) }, report.generatedAt);
+  if (objectResults.objects.length) {
+    lines.push('', '#### Results by reported object', '', 'Each result concerns only that object. Provider statements and independent checks are separate, and a page that was not reproduced is not shown to be removed.', '');
+    for (const row of objectResults.objects) {
+      const provider = [...row.provider.latest, ...row.provider.undated].map(event => `${(event.outcome ?? event.state).replaceAll('_', ' ')} at ${event.occurredAt} (${event.sourceClass.replaceAll('_', ' ')} record)`);
+      lines.push(`- **${escapeMarkdownInline(caseObjectName(row.object))}**: ${row.label}${row.checks.observedAt ? ` at ${escapeMarkdownInline(row.checks.observedAt)}` : ''}.`,
+        `  Provider statement: ${provider.length ? escapeMarkdownInline(provider.join('; ')) : 'none recorded for this object'}.`);
+      for (const item of row.questions) lines.push(`  Question: ${escapeMarkdownInline(item.question.statement)} (${caseQuestionStatus(item).toLowerCase()})`);
+      for (const item of row.followUps) lines.push(`  ${escapeMarkdownInline(caseFollowUpText(item))}${item.question ? `, for the question ${escapeMarkdownInline(item.question)}` : ''}`);
+    }
+    lines.push('', '#### Individual reviews', '');
+  }
+  const standing = new Set(currentCaseReviews(retained).map(({ review }) => review.id));
   for (const review of response.observedEffects.reviews) {
     lines.push(`- **${escapeMarkdownInline(review.state.replaceAll('_', ' '))}** (${escapeMarkdownInline(review.observedAt)}): ${escapeMarkdownInline(review.source)}; class ${escapeMarkdownInline(review.sourceClass)}; completeness ${escapeMarkdownInline(review.completeness)}.`);
     if (review.responseObject) lines.push(`  Exact object: ${escapeMarkdownInline(review.responseObject.kind)} · ${escapeMarkdownInline(review.responseObject.identifier)}`);
@@ -779,7 +796,7 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean, obse
     }
     if (review.evidencePinId) lines.push(`  Evidence pin: ${escapeMarkdownInline(review.evidencePinId)}`);
     if (review.sightingId) lines.push(`  Sighting: ${escapeMarkdownInline(review.sightingId)}`);
-    if (review.followUpAt) lines.push(`  Scheduled local follow-up: ${escapeMarkdownInline(review.followUpAt)}`);
+    if (review.followUpAt) lines.push(`  Scheduled local follow-up: ${escapeMarkdownInline(review.followUpAt)}${standing.has(review.id) ? '' : '; replaced by a later check'}`);
     if (review.limitations.length) lines.push(`  Limitations: ${escapeMarkdownInline(review.limitations.join('; '))}`);
   }
   if (response.observedEffects.omitted) lines.push(`- Independent reviews not retained: ${response.observedEffects.omitted}`);

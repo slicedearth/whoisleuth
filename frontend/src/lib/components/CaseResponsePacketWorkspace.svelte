@@ -1,5 +1,7 @@
 <script lang="ts">
   import CaseRouteGuidance from './CaseRouteGuidance.svelte';
+  import CaseQualityReview from './CaseQualityReview.svelte';
+  import { recoverDialogFocus } from '#lib/dialog-focus.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { assertCasePacketCurrent } from '#lib/case-review-package.ts';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
@@ -24,6 +26,7 @@
   import { caseInvestigationContext } from '../../../../packages/cases/case-incident-context.mts';
   import { caseResponseIncidentUrlDefaults } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { caseTypeSummary } from '../../../../packages/cases/case-type-presentation.mts';
+  import { MAX_RESPONSE_SELECTED_EVIDENCE } from '../../../../packages/contracts/case-portability.mts';
   import type { CaseRecord } from '../cases.ts';
   import {
     buildCaseResponsePacket,
@@ -221,6 +224,8 @@
     };
   });
   const packetPreflight = $derived(packetReview.preflight);
+  const packetEvidenceCheck = $derived(packetPreflight.checks.find((check) => check.id === 'evidence_pins'));
+  const packetEvidenceCount = $derived(record.evidencePins.filter((pin) => packetSelectedEvidenceIds.includes(pin.id)).length);
   const packetProfilePreview = $derived(buildResponsePacketProfilePreview(record, packetInput()));
   const packetReadiness = $derived(packetReview.readiness);
   const packetReviewIsCurrent = $derived(Boolean(reviewState.digest) && reviewState.signature === packetMaterialSignature());
@@ -471,7 +476,7 @@
     printPreview = null;
     const generation = operationGeneration, caseId = record.id;
     await tick();
-    if (generation === operationGeneration && record.id === caseId && !printPreview && packetIsOpen() && packetWizardStep === 3 && printTrigger?.isConnected) printTrigger.focus();
+    if (generation === operationGeneration && record.id === caseId && !printPreview && packetIsOpen() && packetWizardStep === 3) recoverDialogFocus(printTrigger);
   }
 
   function printablePacketHandlers(prepared: PreparedPacket) {
@@ -618,6 +623,7 @@
             packetEvidenceEdited = true;
             packetSelectedEvidenceIds = event.currentTarget.checked ? [...packetSelectedEvidenceIds, pin.id] : packetSelectedEvidenceIds.filter((id) => id !== pin.id);
           }}><CaseEvidenceFact {pin} /></label>{/each}{:else}<p class="notice">No evidence pins are retained in this Case. The draft will keep this unavailable.</p>{/if}</fieldset>
+          {#if record.evidencePins.length}<p class={packetEvidenceCheck?.state === 'block' ? 'notice' : 'packet-guidance'} aria-live="polite">{packetEvidenceCheck?.state === 'block' ? packetEvidenceCheck.detail : `${packetEvidenceCount} of at most ${MAX_RESPONSE_SELECTED_EVIDENCE} selected.`}</p>{/if}
           <p class="packet-guidance">Selected references use response-packet v{CASE_RESPONSE_PACKET_VERSION}; no new evidence is collected.</p>
         </section>
       {/if}
@@ -634,7 +640,7 @@
       {#if packetWizardStep === 2}
         <section id={`packet-wizard-step-${record.id}-4`} class="wizard-panel" tabindex="-1" aria-labelledby={`packet-wizard-title-${record.id}-4`}>
           <header><div><p class="eyebrow">Review</p><h4 id={`packet-wizard-title-${record.id}-4`}>Privacy, redaction and optional capture</h4></div><span>Phase 2</span></header>
-          {#if packetReview.material}<CasePacketDisclosure material={packetReview.material} {record} />{:else}<p>Complete the blocked incident and recipient inputs to preview the selected copy.</p>{/if}
+          {#if packetReview.material}<CasePacketDisclosure material={packetReview.material} {record} />{:else}<p>Complete the blocked incident, evidence and recipient inputs to preview the selected copy.</p>{/if}
           {#if packetReview.material}<CaseEvidenceLineage {record} pinIds={packetReview.material.selectedEvidence.map(pin => pin.id)} packet />{/if}
           {#if packetOpen && packetReview.material}<CasePacketAttachmentReview {record} material={packetReview.material} identity={packetMaterialSignature()} />{/if}
           <div class="privacy-review"><section><strong>Profile redactions</strong><ul>{#each packetProfilePreview.redactions as item}<li>{item}</li>{/each}</ul></section><section><strong>Profile exclusions</strong><ul>{#each packetProfilePreview.excludedEvidence as item}<li>{item}</li>{/each}</ul></section></div>
@@ -645,6 +651,7 @@
         <section id={`packet-wizard-step-${record.id}-5`} class="wizard-panel" tabindex="-1" aria-labelledby={`packet-wizard-title-${record.id}-5`}>
           <header><div><p class="eyebrow">Review</p><h4 id={`packet-wizard-title-${record.id}-5`}>Readiness and limitations</h4></div><span>Decision boundary</span></header>
           <p class="packet-guidance">{CASE_RESPONSE_PREFLIGHT_EVIDENCE_SCOPE.limitation}</p>
+          <CaseQualityReview {record} context="packet review" />
           <section class="preflight" aria-labelledby={`preflight-title-${record.id}`}><div><strong id={`preflight-title-${record.id}`}>Response preflight</strong><span class={`preflight-state state-${packetPreflight.status}`}>{packetPreflight.status.replaceAll('_', ' ')}</span></div><p>{packetPreflight.counts.pass} pass · {packetPreflight.counts.caution} caution · {packetPreflight.counts.block} block</p><ul>{#each packetPreflight.checks as check}<li data-state={check.state}><strong>{check.label}</strong><span>{check.detail}</span></li>{/each}</ul></section>
           <fieldset class="readiness-inputs">
             <legend>Explicit review inputs</legend>
@@ -780,6 +787,7 @@
   .two-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
   textarea,input:not([type='checkbox']),select{width:100%;min-width:0;max-width:100%}
   .manual-complaint{min-width:0;max-width:100%;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:var(--text-xs);line-height:1.55}
+  .field input[type="datetime-local"]{min-width:0;max-width:100%}
   .field small{color:var(--muted)}
   .pin-references,.contacts,.readiness-inputs,.artefact-reference,.confirmations{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:14px;margin:0;padding:16px 0 0;border:0;border-top:1px solid var(--border)}
   legend{padding-inline:0 12px;font:650 var(--text-sm) var(--font-sans)}
@@ -831,7 +839,7 @@
   .packet-wizard-nav ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
   .packet-wizard-nav button{display:grid;width:100%;min-height:58px;gap:3px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--muted);text-align:left;font:650 var(--text-xs) var(--font-sans);cursor:pointer;overflow-wrap:anywhere}
   .packet-wizard-nav button span{color:var(--accent)}
-  .packet-wizard-nav button[aria-current='step']{border-color:var(--accent);background:rgb(var(--accent-rgb) / .08);color:var(--text)}
+  .packet-wizard-nav button[aria-current='step']{background:var(--selection-surface);box-shadow:inset 3px 0 var(--interface-accent);color:var(--text)}
   .wizard-panel{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:16px;padding-block:24px 8px;border-top:1px solid var(--border);scroll-margin-top:20px}
   .wizard-panel:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .wizard-panel header h4,.wizard-panel header p{margin:0}
@@ -849,6 +857,6 @@
   .choice{display:flex;align-items:flex-start;gap:8px;min-width:0;padding-block:4px}
   .choice input{flex-shrink:0;margin-top:3px}
   .choice span{min-width:0;overflow-wrap:anywhere}
-  @media(max-width:800px){.two-columns,.preflight li,.profile-columns,.readiness-editor,.privacy-review{grid-template-columns:1fr}.actions .btn{flex:1 1 150px}th,td{min-width:135px}.wizard-controls .btn{flex:1 1 120px}.wizard-controls span{order:-1;flex:1 0 100%;text-align:center}}
+  @media(max-width:800px){.two-columns,.preflight li,.profile-columns,.readiness-editor,.privacy-review{grid-template-columns:minmax(0,1fr)}.actions .btn{flex:1 1 150px}th,td{min-width:135px}.wizard-controls .btn{flex:1 1 120px}.wizard-controls span{order:-1;flex:1 0 100%;text-align:center}}
   @media print{.response-packet{padding-inline:0;background:transparent}}
 </style>

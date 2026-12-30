@@ -53,16 +53,24 @@ export function dnsAnswerLimited(value: unknown): boolean {
   return query.complete === false || query.truncated === true || typeof query.discarded === 'number' && query.discarded > 0;
 }
 
+/**
+ * Whether a query that claims an answer contradicts itself, or the records kept beside it. It then supports neither a
+ * record nor an absence. A failed query and a cut answer do not claim a whole answer, so they have their own limits.
+ * A diagnostic can be inspected alone. For a kept answer, null means that the set was omitted.
+ */
+export function dnsAnswerContradicted(value: unknown, records?: unknown): boolean {
+  const { status } = record(value), outcome = readDnsQueryOutcome(value);
+  if (status !== 'success' && status !== 'not_found') return false;
+  if (outcome === 'invalid_response') return true;
+  if (records === undefined) return false;
+  return Array.isArray(records) && records.length > 0 ? status === 'not_found'
+    : outcome === 'records' && !dnsAnswerLimited(value);
+}
+
 /** Whether the query itself settled, with all of its records or a negative answer. Only this can support an absence. */
 export function dnsQueryAnswered(value: unknown, records?: unknown): boolean {
   const state = dnsQueryState(value);
-  // A diagnostic can be inspected alone. When checking a retained answer
-  // pass null for an omitted set, not an invented negative answer.
-  if (records !== undefined) {
-    const present = Array.isArray(records) && records.length > 0;
-    if (present && state === 'not_found' || !present && readDnsQueryOutcome(value) === 'records') return false;
-  }
-  return (state === 'success' || state === 'not_found') && !dnsAnswerLimited(value);
+  return (state === 'success' || state === 'not_found') && !dnsAnswerLimited(value) && !dnsAnswerContradicted(value, records);
 }
 
 /** A legacy aggregate can lack diagnostics, but must not contradict an explicit query limit. */
@@ -79,20 +87,112 @@ export function compactDnsLimited(dns: unknown): boolean {
 }
 
 /**
+ * A full Lookup keeps the outcome of a DNS collection apart from its refused time. Readers that take only the DNS
+ * evidence need both, so a collection without an accepted time is not a complete one for them. The nameserver samples
+ * and the inherited CAA policy have their own times, and neither can refuse or date the other answers.
+ */
+export function clockQualifiedDns(dns: unknown, clockIssues: unknown): Record<string, unknown> {
+  const issues = record(clockIssues);
+  const withheld = { observedAt: null, complete: false };
+  let evidence = record(dns);
+  for (const [issue, layer] of [['delegation', 'delegation'], ['caa', 'caaPolicy']] as const) {
+    if (issues[issue] != null && evidence[layer] != null) evidence = { ...evidence, [layer]: { ...record(evidence[layer]), ...withheld } };
+  }
+  return issues.dns == null ? evidence : { ...evidence, ...withheld };
+}
+
+/** One state for the whole collection, for readers that take no separate completeness. */
+export function dnsCollectionState(dns: unknown): unknown {
+  const { status, complete, truncated } = record(dns);
+  return status === 'success' && (complete === false || truncated === true || compactDnsLimited(dns)) ? 'partial' : status;
+}
+
+/**
+ * An incomplete collection that states its time as null has no usable time, and its answers cannot be placed in order.
+ * An older record that only omits the field is not the same, as with the registration sources.
+ */
+export function dnsTimeWithheld(dns: unknown): boolean {
+  const { observedAt, complete } = record(dns);
+  return observedAt === null && complete === false;
+}
+
+/** Reverse DNS is a collection of one query, so an answer that contradicts itself leaves the collection incomplete. */
+export function qualifiedReverseDns(value: unknown): Record<string, unknown> {
+  const reverseDns = record(value);
+  return dnsAnswerContradicted(record(reverseDns.diagnostics).ptr, record(reverseDns.records).ptr)
+    ? { ...reverseDns, complete: false } : reverseDns;
+}
+
+type MailFamily = 'mx' | 'spf' | 'dmarc';
+export type MailFlag = 'hasMx' | 'hasNullMx' | 'hasSpf' | 'hasDmarc';
+
+/**
+ * What the kept MX records state, read once and bounded. One readable mail host settles both flags. Without one, a record
+ * that cannot be read could be either a host or a null MX, so neither flag has support and the result is null.
+ */
+function mxRecordFlags(values: readonly unknown[]): Readonly<Partial<Record<MailFlag, boolean>>> | null {
+  let unread = values.length > MAX_LOOKUP_DNS_RECORDS_PER_TYPE, preference: number | null = null;
+  for (const value of values.slice(0, MAX_LOOKUP_DNS_RECORDS_PER_TYPE)) {
+    const mx = normalizeResolverMxRecord(value);
+    if (!mx) unread = true;
+    else if (mx.exchange !== '.') return { hasMx: true, hasNullMx: false };
+    else preference = mx.priority;
+  }
+  return unread ? null : { hasMx: false, hasNullMx: values.length === 1 && preference === 0 };
+}
+
+/**
+ * The mail flags that their own query cannot support: it contradicts itself or its records, its records cannot be read,
+ * or it settled on a different value. A flag that was not recorded, and an older file without the query, are not judged.
+ */
+function contradictedMailFlags(dns: unknown, recorded: unknown): ReadonlySet<MailFlag> {
+  const { diagnostics, records } = record(dns), flags = record(recorded), contradicted = new Set<MailFlag>();
+  const read = (family: MailFamily, names: readonly MailFlag[], flagsOf: typeof mxRecordFlags) => {
+    const query = record(diagnostics)[family], values = record(records)[family] ?? undefined;
+    const stated = query != null && Array.isArray(values) ? flagsOf(values) : undefined;
+    for (const name of names) {
+      if (dnsAnswerContradicted(query, values) || typeof flags[name] === 'boolean'
+        && (stated === null || stated !== undefined && dnsQueryAnswered(query) && flags[name] !== stated[name])) contradicted.add(name);
+    }
+  };
+  read('mx', ['hasMx', 'hasNullMx'], mxRecordFlags);
+  read('spf', ['hasSpf'], values => ({ hasSpf: values.length > 0 }));
+  read('dmarc', ['hasDmarc'], values => ({ hasDmarc: values.length > 0 }));
+  if (contradicted.has('hasMx')) contradicted.add('hasNullMx');
+  return contradicted;
+}
+
+/**
+ * Whether a saved score would leave mail out without a later comparison being able to tell why: the DNS time was refused,
+ * or a mail answer contradicts itself or cannot be read. A query that only failed is not one of these.
+ */
+export function mailScoreWithheld(dns: unknown, recorded: unknown): boolean {
+  const contradicted = contradictedMailFlags(dns, recorded);
+  return dnsTimeWithheld(dns) || contradicted.has('hasMx') || contradicted.has('hasSpf') || contradicted.has('hasDmarc');
+}
+
+/**
  * The recorded mail flags, each qualified only by its own query. A limited query keeps an observed MX, SPF or DMARC
- * record, but cannot support its absence. A null MX must be the only record, so it needs the whole MX answer.
+ * record, but cannot support its absence. A query that contradicts its records or its flag supports neither, and nor do
+ * MX records that cannot be read. A null MX must be the only record, so it needs the whole MX answer.
  */
 export function dnsMailFlags(dns: unknown, recorded: unknown) {
-  const flags = record(recorded);
+  const flags = record(recorded), undated = dnsTimeWithheld(dns), contradicted = contradictedMailFlags(dns, recorded);
+  const limited = (family: MailFamily) => undated || dnsQueryLimited(dns, family);
   const flag = (value: unknown) => typeof value === 'boolean' ? value : null;
-  const observed = (family: 'mx' | 'spf' | 'dmarc', value: unknown) =>
-    value === false && dnsQueryLimited(dns, family) ? null : flag(value);
+  const observed = (family: MailFamily, name: MailFlag) =>
+    flags[name] === false && limited(family) || contradicted.has(name) ? null : flag(flags[name]);
   return {
-    hasMx: observed('mx', flags.hasMx),
-    hasNullMx: dnsQueryLimited(dns, 'mx') ? null : flag(flags.hasNullMx),
-    hasSpf: observed('spf', flags.hasSpf),
-    hasDmarc: observed('dmarc', flags.hasDmarc),
+    hasMx: observed('mx', 'hasMx'),
+    hasNullMx: limited('mx') ? null : observed('mx', 'hasNullMx'),
+    hasSpf: observed('spf', 'hasSpf'),
+    hasDmarc: observed('dmarc', 'hasDmarc'),
   };
+}
+
+/** The same flags for a score or a saved record, which keeps no limit beside them and so cannot use an undated answer. */
+export function datedDnsMailFlags(dns: unknown, recorded: unknown): ReturnType<typeof dnsMailFlags> {
+  return dnsTimeWithheld(dns) ? { hasMx: null, hasNullMx: null, hasSpf: null, hasDmarc: null } : dnsMailFlags(dns, recorded);
 }
 
 export function dnsQueryFailureOutcome(code: unknown): DnsQueryOutcome {
@@ -235,6 +335,23 @@ export function lookupMxObservation(availabilityValue: unknown, domain: string) 
 }
 
 export type LookupMxObservation = ReturnType<typeof lookupMxObservation>;
+
+/** The mail flags that their own queries settle for this domain, whatever else limits the same DNS collection. */
+export function settledMailFlags(availabilityValue: unknown, domain: string): MailFlag[] {
+  const availability = record(availabilityValue), dns = record(availability.dns);
+  const mx = lookupMxObservation(availability, domain);
+  if (mx.hostname !== domain || !eligibleDnsContainer(dns) || dnsTimeWithheld(dns)) return [];
+  const settled = (family: 'spf' | 'dmarc', flag: unknown) => {
+    const values = record(dns.records)[family];
+    return readDnsQueryOutcome(record(dns.diagnostics)[family]) !== null && !dnsQueryLimited(dns, family)
+      && Array.isArray(values) && values.length <= MAX_LOOKUP_DNS_RECORDS_PER_TYPE && flag === (values.length > 0);
+  };
+  return [
+    ...(mx.complete ? ['hasMx', 'hasNullMx'] as const : []),
+    ...(settled('spf', availability.hasSpf) ? ['hasSpf'] as const : []),
+    ...(settled('dmarc', availability.hasDmarc) ? ['hasDmarc'] as const : []),
+  ];
+}
 
 /**
  * The exact observed hostname's resolver answer for one address family, kept separate from the other family. Values

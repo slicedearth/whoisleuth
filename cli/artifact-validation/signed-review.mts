@@ -10,7 +10,7 @@ import {
   BULK_MAIL_EXPOSURE_EXPORT_VERSION,
   BULK_MAIL_EXPOSURE_SCHEMA,
   MAX_BULK_MAIL_EXPOSURE_ROWS,
-} from '../../packages/investigation/bulk-mail-exposure.mts';
+} from '../../packages/contracts/investigation-portability.mts';
 import {
   BULK_REVIEW_MANIFEST_SCHEMA,
   BULK_REVIEW_MANIFEST_VERSION,
@@ -27,12 +27,9 @@ import {
   LOOKUP_CLAIM_PASSPORT_VERSION,
   MAX_LOOKUP_CLAIM_PASSPORT_LIMITATIONS,
   MAX_LOOKUP_CLAIM_PASSPORT_REQUIREMENTS,
-} from '../../packages/investigation/lookup-claim-passport.mts';
-import {
-  LOOKUP_CLAIM_IDS,
-  LOOKUP_CLAIM_READINESS_VERSION,
-  LOOKUP_CLAIM_REQUIREMENT_IDS,
-} from '../../packages/investigation/lookup-claim-readiness.mts';
+} from '../../packages/contracts/investigation-portability.mts';
+import { LOOKUP_CLAIM_IDS, LOOKUP_CLAIM_REQUIREMENT_IDS } from '../../packages/investigation/lookup-claim-ids.mts';
+import { LOOKUP_CLAIM_READINESS_VERSION } from '../../packages/contracts/investigation-portability.mts';
 import { normalizeDomainControlManifestDocument } from '../../packages/evidence/domain-control-runtime.mts';
 import {
   DOMAIN_CHANGE_PACKET_SCHEMA,

@@ -5,13 +5,13 @@ export const FILE_GUIDE: ReadonlyArray<{
   name: string; from: string; actions: Partial<Record<FileUse, string>>; note: string;
 }> = [
   {
-    name: 'Private Lookup JSON', from: 'CLI lookup with --output',
+    name: 'Private Lookup JSON', from: 'CLI lookup with --json --output lookup.json',
     actions: {
       Read: 'CLI view; export a separate copy for replay',
       Check: 'CLI verify-artifact',
       Compare: 'CLI diff with another original; DNS change verification for an earlier domain Lookup',
     },
-    note: 'Keep this original private. Use export to make a browser replay copy.',
+    note: 'Without --json the saved file is terminal text, whatever its name. Keep this original private. Use export to make a browser replay copy.',
   },
   {
     name: 'Lookup evidence JSON', from: 'Lookup → Export evidence JSON, or CLI export',

@@ -13,6 +13,19 @@ export function provideDocumentCaseDraftStorage(storage: DraftStorage): void {
   setContext(documentDraftStorage, storage);
 }
 
+const stageDrafts = Symbol('case-stage-drafts');
+/** Lets a collapsible editor section know that one of its own forms holds unfinished entries. Call before creating its drafts. */
+export function trackStageDrafts(): { readonly unfinished: boolean } {
+  let forms = $state.raw<ReadonlySet<string>>(new Set());
+  setContext(stageDrafts, (form: string, unfinished: boolean) => {
+    if (forms.has(form) === unfinished) return;
+    const next = new Set(forms);
+    if (unfinished) next.add(form); else next.delete(form);
+    forms = next;
+  });
+  return { get unfinished() { return forms.size > 0; } };
+}
+
 /** File selections and pixel edits remain in memory until an explicit save. */
 export function trackTransientCaseDraft(dirty: () => boolean): void {
   const owner = {};
@@ -37,6 +50,7 @@ export function createCaseDraft<T extends CaseDraftFields>(
   let state = $state<CaseDraftRecoveryState>(INITIAL_CASE_DRAFT_RECOVERY_STATE);
   const transient = getContext<DraftStorage | undefined>(documentDraftStorage);
   const retention = transient ? 'document' as const : 'workspace' as const;
+  const reportUnfinished = getContext<((form: string, unfinished: boolean) => void) | undefined>(stageDrafts);
   const owner = {};
   const recoveryCaseId = caseId();
   const recovery = createCaseDraftRecovery({
@@ -57,6 +71,7 @@ export function createCaseDraft<T extends CaseDraftFields>(
     },
     notify: (next, unsafe) => {
       state = next;
+      reportUnfinished?.(form, next.edited || next.candidates.length > 0);
       setCaseDraftUnprotected(owner, unsafe && !transient,
         next.status === 'unknown' ? { caseId: recoveryCaseId, form } : undefined);
     },

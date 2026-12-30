@@ -12,6 +12,7 @@ import { validateDnssecEvidence } from '../lib/dnssec-evidence-validation.mts';
 import { reviewDomainChange } from '../lib/domain-change-review.mts';
 import { reviewDomainPortfolio } from '../lib/domain-portfolio-review.mts';
 import { reviewNameserverPreflight } from '../lib/nameserver-preflight-review.mts';
+import { nameserverAddressSummary, nameserverParentSummary, type NameserverDependencies } from '../packages/analysis/nameserver-dependencies.mts';
 import {
   buildLocalGeoIpDatabase,
   lookupLocalGeoIp,
@@ -414,6 +415,11 @@ function formatOfflineEvidenceReview(document: Awaited<ReturnType<typeof buildOf
     const rows = Array.isArray(result.rows) ? result.rows : [];
     lines.push(`Servers ${rows.length}`);
     lines.push(`Ready  ${rows.filter((item) => record(item).ready === true).length}`);
+    const dependencies = result.dependencies as NameserverDependencies;
+    lines.push('What the names share, from the supplied evidence (not part of readiness)');
+    lines.push(`  Parent names  ${safeTerminalValue(nameserverParentSummary(dependencies), '', 600)}`);
+    lines.push(`  Addresses     ${safeTerminalValue(nameserverAddressSummary(dependencies))}`);
+    for (const shared of dependencies.sharedAddresses) lines.push(`    ${safeTerminalValue(shared.address)}: ${shared.nameservers.map((name) => safeTerminalValue(name, '', 253)).join(', ')}`);
   } else if (document.kind === 'trust_store') {
     lines.push(`Stores ${count(counts.stores)}`);
     lines.push(`Matched ${count(counts.anchorObserved)}`);

@@ -5,6 +5,10 @@ import { buildEvidenceDebtReview } from '../frontend/src/lib/analysis/evidence-d
 import { buildRetainedEvidenceTimeline } from '../frontend/src/lib/analysis/retained-evidence-timeline.ts';
 import { runRetainedReviewOperation, type RetainedReviewRequest, type RetainedReviewResponse } from '../frontend/src/lib/retained-review-worker-model.ts';
 import { runRetainedReviewWorker } from '../frontend/src/lib/retained-review-worker.ts';
+import { MAX_EVIDENCE_DEBT_RECORDS_IN_PAGE, runEvidenceDebtReview } from '../frontend/src/lib/evidence-debt-preparation.ts';
+import { normalizeBulkSessionStore } from '../packages/workspace/bulk-session-model.mts';
+import { MAX_BULK_SESSION_SOURCES } from '../packages/contracts/workspace-portability.mts';
+import { richBulkSessionStore } from './bulk-session-fixture.mts';
 import { BROWSER_WORKER_OPERATION_TIMEOUT_MS } from '../frontend/src/lib/browser-worker-operation.ts';
 
 const NOW = '2026-08-14T00:00:00.000Z';
@@ -138,6 +142,35 @@ test('retained worker fails explicitly on its deadline and transport or response
     await pending;
     assert.equal(worker.terminated, 1);
   }
+});
+
+test('evidence gaps of a small workspace need no worker, and a larger one gives the same review through it', async () => {
+  const LIMIT = MAX_EVIDENCE_DEBT_RECORDS_IN_PAGE;
+  const session = (rows: number, sources: number) => {
+    const [stored] = normalizeBulkSessionStore(richBulkSessionStore(rows)).sessions;
+    return { ...stored!, results: stored!.results.map(row => ({ ...row, sourceCoverage: Array.from({ length: sources }, (_, index) => ({ source: `source-${index}`, state: 'partial' as const })) })) };
+  };
+  const withPins = (pins: number) => ({ ...input.cases[0]!, evidencePins: Array.from({ length: pins }, (_, pin) => ({ ...input.cases[0]!.evidencePins[0]!, id: `pin-${pin}` })) });
+  // Each Case, pin, session, row and source of a row counts once.
+  const workspaces = [
+    ['pins', { cases: [withPins(LIMIT - 1)], bulkSessions: [] }, { cases: [withPins(LIMIT)], bulkSessions: [] }],
+    ['rows', { cases: [], bulkSessions: [session(LIMIT - 1, 0)] }, { cases: [], bulkSessions: [session(LIMIT, 0)] }],
+    ['sources of rows', { cases: [], bulkSessions: [session(1, LIMIT - 2)] }, { cases: [], bulkSessions: [session(1, LIMIT - 1)] }],
+    ['a mixture', { cases: [withPins(20)], bulkSessions: [session(20, 7)] }, { cases: [withPins(20)], bulkSessions: [session(LIMIT - 1, MAX_BULK_SESSION_SOURCES)] }],
+  ] as const;
+  const noWorker = () => { throw new Error('A worker was started.'); };
+  for (const [name, small, large] of workspaces) {
+    const worker = new ControlledWorker();
+    assert.deepEqual(await runEvidenceDebtReview('debt', small, NOW, { createWorker: noWorker }), buildEvidenceDebtReview(small, NOW), name);
+    await assert.rejects(runEvidenceDebtReview('debt', large, NOW, { createWorker: noWorker }), /unavailable/u, name);
+    const review = runEvidenceDebtReview('debt', large, NOW, { createWorker: worker.factory });
+    assert.equal(worker.messages.length, 1, name);
+    worker.reply(runRetainedReviewOperation(worker.messages[0]!));
+    assert.deepEqual(await review, buildEvidenceDebtReview(large, NOW), name);
+    assert.equal(worker.terminated, 1, name);
+  }
+  const unreadable = { cases: [{ ...input.cases[0]!, get evidencePins(): never { throw new Error('private record detail'); } }], bulkSessions: [] };
+  await assert.rejects(runEvidenceDebtReview('debt', unreadable, NOW), (error: unknown) => error instanceof Error && !error.message.includes('private record detail'));
 });
 
 test('native retained worker accepts exactly one request', async () => {

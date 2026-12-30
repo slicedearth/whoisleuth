@@ -11,6 +11,7 @@ import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
 import { normalizeLookupSourceSettlement } from '../lib/lookup-source-progress.mts';
 import { recordValue, stringValue } from './value-assertions.mts';
+import { compareCaseEvidence, normalizeSnapshot } from '../packages/cases/case-evidence-model.mts';
 
 async function availability(domain: string, options: unknown): Promise<Record<string, unknown>> {
   return recordValue(await checkDomainAvailability(
@@ -123,6 +124,55 @@ test('Deep receipts qualify child failures, truncation and page coverage indepen
   assert.doesNotMatch(JSON.stringify(legacy), /no for-sale|Deep scan complete/u);
 });
 
+test('an incomplete page review cannot clear a previously observed external form in a Case', async () => {
+  const domain = 'example.test';
+  const form = '<form action="https://forms.example.test/"><input type=password></form>';
+  const capture = async (html: string, status = 200, range?: string) => {
+    const headers = new Headers({ 'content-type': 'text/html' });
+    if (range !== undefined) headers.set('content-range', range);
+    const entry = await availability(domain, {
+      rdapRecord: { upstreamStatus: 200, parsed: { domain, nameservers: [] } },
+      collectDnsIntelligence: async () => ({ status: 'success', records: { ns: [] } }),
+      collectTlsIntelligence: async () => ({ status: 'success' }),
+      fetchHomepage: () => fetchHomepage(domain, { fetcher: async () => new Response(html, { status, headers }) }),
+      fetchFaviconHash: () => fetchFaviconHash(domain, { fetcher: async () => new Response(new Uint8Array(EXACT_ONLY_SVG), { status, headers }) }),
+    });
+    const { hasPasswordField, hasExternalFormAction, hasExternalPasswordForm, webCollectionQuality } = entry;
+    const snapshot = normalizeSnapshot({ availability: 'registered', scanDepth: 'deep', capturedAt: '2026-08-02T00:00:00Z',
+      hasPasswordField, hasExternalFormAction, hasExternalPasswordForm, webCollectionQuality });
+    assert.ok(snapshot);
+    return { entry, snapshot };
+  };
+  const previous = { ...(await capture(form)).snapshot, capturedAt: '2026-08-01T00:00:00.000Z' };
+  assert.equal(previous.hasExternalFormAction, true);
+  for (const count of [509, 510, 511, 512, 513]) {
+    const { entry, snapshot } = await capture('<meta>'.repeat(count) + form);
+    assert.equal(entry.hasPasswordField, true);
+    assert.equal(entry.hasExternalPasswordForm, true);
+    assert.notEqual(entry.hasExternalFormAction, false);
+    assert.ok(!compareCaseEvidence(previous, snapshot).some(c => c.field === 'hasExternalFormAction'));
+    if (count >= 512) assert.equal(recordValue(entry.webCollectionQuality).page, 'partial');
+  }
+  for (const [status, range] of [[206], [206, 'bytes 0-20/200'], [206, 'bytes 20-40/200'], [200, 'bytes 0-20/200'], [200, 'malformed'], [404]] as const) {
+    const { entry, snapshot } = await capture('<title>Example</title>', status, range);
+    const response = recordValue(recordValue(entry.http).response);
+    assert.equal(response.status, status);
+    assert.equal(response.bodyHash, null);
+    assert.equal(entry.faviconHash, null);
+    assert.doesNotMatch(String(entry.detail), /no for-sale/u);
+    assert.deepEqual(compareCaseEvidence(previous, snapshot), []);
+  }
+  for (const count of [63, 64, 65]) {
+    const { entry } = await capture('<script></script>'.repeat(count) + '<script>const id = "GTM-REAL";</script>');
+    assert.equal(recordValue(entry.webCollectionQuality).page, count < 64 ? 'complete' : 'partial');
+    const identifiers = recordValue(entry.pageIdentity).trackingIdentifiers;
+    assert.deepEqual(identifiers, count < 64 ? [{ type: 'tag-container', value: 'GTM-REAL' }] : []);
+  }
+  const empty = await capture('<title>Example</title>');
+  assert.ok(empty.entry.faviconHash);
+  assert.ok(compareCaseEvidence(previous, empty.snapshot).some(c => c.field === 'hasExternalFormAction'));
+});
+
 test('only eligible HTML supplies document evidence or declared icons to a Deep receipt', async () => {
   const domain = 'example.test';
   const icon = 'https://icon.example.test/declared.svg';
@@ -155,7 +205,7 @@ test('only eligible HTML supplies document evidence or declared icons to a Deep 
     assert.equal(response.bodyInspected, true);
     assert.equal(recordValue(response.securityHeaders).strictTransportSecurity, 'observed');
     assert.equal(result.activityStatus, 'active');
-    assert.equal(result.hasPasswordField, eligible);
+    assert.equal(result.hasPasswordField, eligible ? true : null);
     assert.equal(result.pageTitle, eligible ? 'Example' : null);
     assert.equal(result.pageIdentity !== null, eligible);
     assert.equal(stringValue(result.detail).includes('no for-sale'), eligible);

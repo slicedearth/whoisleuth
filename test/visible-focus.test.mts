@@ -38,8 +38,9 @@ test('sticky focus protection respects pointer release, modal ownership and tear
     top = 10; bottom = 30; modal = false;
     children = new Set<ElementStub>();
     contains(value: ElementStub) { return value === this || this.children.has(value); }
-    closest() { return this.modal ? this : null; }
-    getBoundingClientRect() { return { top: this.top, bottom: this.bottom }; }
+    group: ElementStub | null = null;
+    closest(selector: string) { return selector === '[data-focus-group]' ? this.group : this.modal ? this : null; }
+    getBoundingClientRect() { return { top: this.top, bottom: this.bottom, height: this.bottom - this.top }; }
   }
   const container = new ElementStub(), target = new ElementStub(), boundary = new ElementStub();
   container.children.add(target); boundary.bottom = 54;
@@ -52,7 +53,10 @@ test('sticky focus protection respects pointer release, modal ownership and tear
     context.after(() => { if (before) Object.defineProperty(globalThis, key, before); else Reflect.deleteProperty(globalThis, key); });
   }
   let surface: ElementStub | null = boundary;
-  const guard = keepFocusBelow(container as unknown as HTMLElement, () => surface as unknown as HTMLElement | null);
+  const dock = new ElementStub();
+  dock.top = dock.bottom = 0;
+  const guard = keepFocusBelow(container as unknown as HTMLElement, () => surface as unknown as HTMLElement | null,
+    () => dock as unknown as HTMLElement);
   const focus = () => container.dispatchEvent(new Event('focusin'));
   focus(); assert.deepEqual(movements, [{ top: -56, behavior: 'instant' }]);
   for (const release of ['pointerup', 'pointercancel', 'blur']) {
@@ -69,6 +73,9 @@ test('sticky focus protection respects pointer release, modal ownership and tear
   target.top = 10; target.bottom = 30;
   boundary.children.add(target); focus(); boundary.children.clear();
   boundary.bottom = -1; focus(); boundary.bottom = 54;
+  // Mobile browsers can focus the page itself after a tap on ordinary text.
+  document.activeElement = container; focus();
+  assert.equal(movements.length, before, 'plain content must not scroll back to the container start');
   document.activeElement = new ElementStub(); focus();
   document.activeElement = null; focus(); document.activeElement = target;
   surface = null; focus(); surface = boundary;
@@ -90,5 +97,18 @@ test('sticky focus protection respects pointer release, modal ownership and tear
   container.dispatchEvent(new Event('pointerdown')); focus(); window.dispatchEvent(new Event('pointerup'));
   boundary.bottom = -1; focus(); boundary.bottom = 54;
   assert.equal(movements.length, afterReveal, 'lower-edge correction must preserve modal, pointer and boundary ownership');
-  guard.destroy(); focus(); assert.equal(movements.length, afterReveal);
+  dock.top = 640; dock.bottom = 700;
+  target.top = 560; target.bottom = 600;
+  const group = new ElementStub();
+  group.top = 530; group.bottom = 675;
+  target.group = group;
+  focus();
+  assert.deepEqual(movements.at(-1), { top: 47, behavior: 'instant' }, 'live feedback must clear the bottom navigation');
+  group.bottom = 1260;
+  focus();
+  assert.equal(movements.length, afterReveal + 1, 'a field must not move to reveal an oversized group');
+  target.bottom = 660;
+  focus();
+  assert.deepEqual(movements.at(-1), { top: 32, behavior: 'instant' }, 'the field itself still clears the dock');
+  guard.destroy(); focus(); assert.equal(movements.length, afterReveal + 2);
 });

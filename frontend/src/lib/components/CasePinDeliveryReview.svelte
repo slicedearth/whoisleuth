@@ -5,7 +5,7 @@
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { caseEvidenceChoiceName } from '#lib/analysis/case-evidence-presentation.ts';
 
-  let { record }: { record: CaseRecord } = $props();
+  let { record, selectedPin }: { record: CaseRecord; selectedPin?: string } = $props();
   const deliveries = $derived(caseRecordedDeliveries(record));
   const withoutReceipts = $derived(submissionsWithoutPacketReceipts(record));
   const labelCounts = $derived.by(() => {
@@ -13,7 +13,8 @@
     for (const pin of record.evidencePins) counts.set(pin.label, (counts.get(pin.label) ?? 0) + 1);
     return counts;
   });
-  let pinId = $state(''), page = $state(0), expanded = $state(false);
+  let chosen = $state(''), page = $state(0), expanded = $state(false);
+  const pinId = $derived(selectedPin ?? chosen);
   let verified = $state.raw<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
   const pageSize = 20;
 </script>
@@ -22,13 +23,15 @@
   <details class="pin-delivery" bind:open={expanded} ontoggle={event => { if (!event.currentTarget.open) verified = new Map(); }}>
     <summary>Check which recorded deliveries included a pin</summary>
     <section aria-label="Evidence pin delivery review">
-      <p>Choose a pin and the earlier packet copies you have. A verified match shows what a copy contained, not whether its recipient received it.</p>
-      <label>Evidence pin <select bind:value={pinId} onchange={() => { page = 0; }}>
+      <p>{selectedPin ? 'Choose earlier packet copies for this pin.' : 'Choose a pin and the earlier packet copies you have.'} A verified match shows what a copy contained, not whether its recipient received it.</p>
+      {#if !selectedPin}
+      <label>Evidence pin <select bind:value={chosen} onchange={() => { page = 0; }}>
         <option value="">Select a pin</option>
         {#each record.evidencePins as pin, index (pin.id)}
           <option value={pin.id}>{(labelCounts.get(pin.label) ?? 0) > 1 ? caseEvidenceChoiceName(pin, index) : pin.label}</option>
         {/each}
       </select></label>
+      {/if}
       {#if expanded && pinId && deliveries.length}
         <CasePacketCopySelection {deliveries} onverified={(inventories) => { verified = inventories; page = 0; }} />
         <ol start={page * pageSize + 1}>

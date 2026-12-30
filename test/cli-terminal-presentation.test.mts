@@ -1,5 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 import EXIT_CODES from '../cli/exit-codes.mts';
 import {
@@ -349,6 +350,78 @@ describe('CLI homepage metadata presentation', () => {
     assert.match(lines.join('\n'), /Publication\s+Partial/u);
     assert.match(lines.join('\n'), /Image alt\s+missing 1 · empty 0 · non-empty 1 · unclassified 0/u);
     assert.match(lines.join('\n'), /Blocking\s+scripts 1 · stylesheets 1 · static candidates only/u);
+  });
+
+  test('saved Lookup summaries separate a recorded zero from a count that was never recorded', async () => {
+    const fixture = JSON.parse(await readFile(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8')) as {
+      version: number; availability: Record<string, unknown>; collectionReceipt: unknown;
+    };
+    const view = async (evidence: Readonly<Record<string, unknown>>, version = fixture.version) => {
+      const stdout = captureTerminal({ isTTY: false }), stderr = captureTerminal({ isTTY: false });
+      const { http: _http, ...availability } = fixture.availability;
+      const code = await runCli(['view', 'saved.json'], {
+        stdout: stdout.stream, stderr: stderr.stream,
+        // Older saved versions predate the collection receipt and are refused if they carry one.
+        readDiffInput: async () => JSON.stringify({ ...fixture, version,
+          collectionReceipt: version === fixture.version ? fixture.collectionReceipt : undefined,
+          availability: { ...availability, ...evidence } }),
+        runUnifiedLookup: () => assert.fail('A saved Lookup view must not collect.'),
+      });
+      assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+      return (label: string) => stdout.value().split('\n').find(line => line.startsWith(label)) ?? '';
+    };
+    const page = (forms: unknown, resources: unknown, downloads: unknown, lists: Record<string, unknown> = {}) => ({
+      pageIdentity: { status: 'partial', complete: false, forms, resources, downloads, ...lists },
+    });
+    const missing = /not recorded/u;
+
+    for (const version of [1, fixture.version]) {
+      const partial = await view({
+        ...page({ count: 2 }, { truncated: true }, { count: 1, riskyCount: null }, { contactDomains: ['mail.example.test'] }),
+        credentialSurfaceProfile: { status: 'unavailable' },
+        structuredDataIdentity: { status: 'unavailable' },
+        clientBehaviorProfile: { status: 'partial', scriptSummary: { referencedScripts: 2 } },
+      }, version);
+      assert.match(partial('Page forms'), /2 total .*POST not recorded .*insecure actions not recorded/u);
+      assert.match(partial('Resources'), /not recorded .*truncated/u);
+      assert.match(partial('Downloads'), /1 retained .*review files not recorded/u);
+      assert.match(partial('Relationships'), /embedded origins not recorded .*1 contact domain retained .*tracking identifiers not recorded/u);
+      assert.match(partial('Credential UI'), /Unavailable .*not recorded/u);
+      assert.match(partial('Form surface'), /forms not recorded .*inputs not recorded .*external actions not recorded/u);
+      assert.match(partial('Structured ID'), /Unavailable .*not recorded/u);
+      assert.match(partial('Scripts'), /elements not recorded .*2 referenced .*inline not recorded .*modules not recorded/u);
+      for (const label of ['Page forms', 'Resources', 'Downloads', 'Relationships', 'Credential UI', 'Form surface', 'Structured ID', 'Scripts']) {
+        assert.doesNotMatch(partial(label), /\b0\b/u, `${label}, version ${version}`);
+      }
+    }
+
+    const rows = {
+      'Page forms': ['0 total · 0 POST · 0 insecure actions', '1 total · 1 POST · 1 insecure action', '3 total · 3 POST · 3 insecure actions'],
+      Resources: ['0 retained', '1 retained', '3 retained'],
+      Downloads: ['0 review files', '1 review file', '3 review files'],
+      Relationships: ['0 contact domains', '1 contact domain', '3 contact domains'],
+      'Credential UI': ['0 classified inputs', '1 classified input', '3 classified inputs'],
+      'Form surface': ['0 external actions', '1 external action', '3 external actions'],
+      'Structured ID': ['0 declared entities', '1 declared entity', '3 declared entities'],
+      Scripts: ['0 elements · 0 referenced · 0 inline · 0 modules', '1 element · 1 referenced · 1 inline · 1 module', '3 elements · 3 referenced · 3 inline · 3 modules'],
+    } as const;
+    for (const [index, count] of [0, 1, 3].entries()) {
+      const names = Array.from({ length: count }, (_, item) => `host-${item}.example.test`);
+      const measured = await view({
+        ...page({ count, postCount: count, insecureActionCount: count }, { count }, { count, riskyCount: count },
+          { embeddedOrigins: names, contactDomains: names, trackingIdentifiers: names }),
+        credentialSurfaceProfile: { status: 'success', forms: { count, actions: { external: count } }, inputs: { count, classifiedCount: count } },
+        structuredDataIdentity: { status: 'success', entities: names.map(name => ({ name, types: ['Organization'] })) },
+        clientBehaviorProfile: { status: 'success', scriptSummary: {
+          elementsObserved: count, referencedScripts: count, inlineScripts: count, moduleScripts: count,
+        } },
+      });
+      for (const [label, expected] of Object.entries(rows)) {
+        // The count and its noun must agree, so a singular never matches the start of a plural.
+        assert.match(measured(label), new RegExp(`(?<!\\d)${expected[index]!}(?![a-z])`, 'u'), label);
+        assert.doesNotMatch(measured(label), missing, label);
+      }
+    }
   });
 
   test('renders delivery declarations and distinguishes absent validators', () => {

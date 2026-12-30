@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BulkCaseActions, bulkCaseInput, type BulkCaseContext } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
 import { BulkMonitorActions } from '../frontend/src/lib/controllers/bulk-monitor-actions.ts';
-import { planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
+import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
+import { reviewWatchlistUpdate } from '../packages/workspace/watchlist-storage-review.mts';
 import { BrowserLocalDataError } from '../frontend/src/lib/browser-local-data-content.ts';
 import { createCase, openOrCreateCase, updateCase, type CaseRecord } from '../packages/cases/case-model.mts';
 import { MAX_CASE_ANALYST_CONTEXT } from '../packages/cases/case-analyst-context.mts';
@@ -33,10 +34,10 @@ function harness(overrides: Partial<BulkCaseContext['api']> = {}, record = creat
     loadCases: async () => [record], dispositionLabel: value => String(value), MAX_CASE_BATCH_MUTATIONS: 2,
     ...overrides,
   };
-  const context: BulkCaseContext = { api, selected: new Map([[record.domain, record]]) };
+  const context: BulkCaseContext = { api };
   const actions = new BulkCaseActions({ context: async () => context,
     publish: records => { published = records; }, changed: () => {}, confirm: () => true });
-  return { actions, context, record, published: () => published };
+  return { actions, context, record, shown: new Map([[record.domain, record]]), published: () => published };
 }
 
 test('Bulk Case projection retains unknown evidence and excludes contacts', () => {
@@ -83,12 +84,12 @@ test('committed pruning receipts survive aggregate summaries, later rejection an
     if (writes === 3) throw new Error('Rejected');
     return { cases: [h.record], record: h.record, created: true, pruned: writes };
   };
-  await h.actions.createSelected([row(), row('two.example'), row('three.example')]);
+  await h.actions.createSelected([row(), row('two.example'), row('three.example')], h.shown);
   assert.match(h.actions.state.status, /2 committed, 1 rejected/u);
   assert.match(h.actions.state.status, /Removed 3 older evidence snapshots/u);
   assert.match(h.actions.state.status, /change was saved, but cases could not be reread/u);
   h.context.api.openCase = async () => ({ cases: [h.record], record: h.record, created: true, pruned: 0 });
-  await h.actions.open(row());
+  await h.actions.open(row(), h.record);
   assert.doesNotMatch(h.actions.state.status, /Removed/u);
 });
 
@@ -106,7 +107,7 @@ test('Case actions preserve the selected incident and publish the committed snap
     assert.deepEqual(input, { source: 'bulk', evidence: bulkCaseInput(row()).evidence });
     return { cases: [h.record], record: h.record, pruned: 0 };
   };
-  await h.actions.open(row());
+  await h.actions.open(row(), h.record);
   assert.equal(writes, 1);
   assert.deepEqual(h.published(), [h.record]);
   assert.match(h.actions.state.status, /change was saved, but cases could not be reread/u);
@@ -136,13 +137,13 @@ test('Bulk commits evidence for a full Case and reports the omitted rank in indi
     loadCases: async () => stored,
   }, full);
   const ranked = { ...row(), popularity: { rank: 42, listSha256: 'f'.repeat(64) } };
-  await h.actions.open(ranked);
+  await h.actions.open(ranked, full);
   const saved = h.published().find(record => record.id === full.id);
   assert.equal(saved?.evidenceHistory.length, 1);
   assert.deepEqual(saved?.analystContext, full.analystContext);
   assert.match(h.actions.state.status, /refreshed.*rank was not saved/iu);
 
-  await h.actions.createSelected([ranked, row('another.example')]);
+  await h.actions.createSelected([ranked, row('another.example')], h.shown);
   assert.match(h.actions.state.status, /2 committed.*rank was not saved/iu);
   assert.equal(stored.length, 2);
   assert.deepEqual(stored.find(record => record.id === full.id)?.analystContext, full.analystContext);
@@ -156,10 +157,10 @@ test('single-row and batch Case actions cannot overlap', async () => {
     await new Promise<void>(resolve => { finish = resolve; });
     return { cases: [h.record], record: h.record, created: true, pruned: 0 };
   };
-  const first = h.actions.open(row());
+  const first = h.actions.open(row(), h.record);
   await Promise.resolve();
-  await h.actions.createSelected([row()]);
-  await h.actions.setDisposition(row(), 'suspicious');
+  await h.actions.createSelected([row()], h.shown);
+  await h.actions.setDisposition(row(), h.record, 'suspicious');
   assert.equal(writes, 1);
   assert.equal(h.actions.state.busy, true);
   finish(); await first;
@@ -172,7 +173,7 @@ test('a creation batch stops after uncertain commit state and never reports unat
     writes++;
     throw new BrowserLocalDataError('LOCAL_DATA_COMMIT_UNKNOWN', 'Commit acknowledgement unavailable');
   } });
-  await h.actions.createSelected([row(), row('second.example'), row('third.example')]);
+  await h.actions.createSelected([row(), row('second.example'), row('third.example')], h.shown);
   assert.equal(writes, 1);
   assert.match(h.actions.state.status, /0 committed, 0 rejected, 1 with unknown commit state/u);
   assert.match(h.actions.state.status, /2 not attempted/u);
@@ -182,41 +183,40 @@ test('Case disposition batches follow the service bound and preserve explicit in
   const rows = [row(), row('second.example'), row('third.example')];
   const h = harness();
   const records = rows.map(item => createCase({ domain: item.domain }, '2026-01-01T00:00:00.000Z'));
-  const selected = h.context.selected as Map<string, CaseRecord>;
-  for (const record of records) selected.set(record.domain, record);
-  let submitted: readonly string[] = [];
-  h.context.api.setCaseDispositions = async (ids, disposition) => {
-    submitted = ids; assert.equal(disposition, 'suspicious');
-    return { cases: records, changed: ids.length, pruned: 0 };
+  const selected = new Map(records.map(record => [record.domain, record]));
+  let submitted: readonly Pick<CaseRecord, 'id' | 'disposition'>[] = [];
+  h.context.api.setCaseDispositions = async (shown, disposition) => {
+    submitted = shown; assert.equal(disposition, 'suspicious');
+    return { cases: records, changed: shown.length, pruned: 0 };
   };
-  await h.actions.setSelectedDisposition(rows, 'suspicious');
-  assert.deepEqual(submitted, records.slice(0, 2).map(record => record.id));
+  await h.actions.setSelectedDisposition(rows, selected, 'suspicious');
+  assert.deepEqual(submitted.map(record => record.id), records.slice(0, 2).map(record => record.id));
   assert.match(h.actions.state.status, /1 target was not changed.*2-Case batch limit/u);
 });
 
 test('unavailable Case context and cancelled confirmation perform no mutation', async () => {
   const unavailable = new BulkCaseActions({ context: async () => null, publish: () => assert.fail(), changed: () => {}, confirm: () => assert.fail() });
-  await unavailable.open(row());
+  await unavailable.open(row(), undefined);
   assert.match(unavailable.state.status, /Cases are unavailable/u);
   const h = harness();
   const cancelled = new BulkCaseActions({ context: async () => h.context, publish: () => assert.fail(), changed: () => {}, confirm: () => false });
-  await cancelled.createSelected([row()]);
+  await cancelled.createSelected([row()], h.shown);
   assert.equal(cancelled.state.busy, false);
 });
 
 for (const scope of ['all', 'selected', 'row'] as const) test(`Monitor ${scope} saves apply the same admission and exclusion rules`, async () => {
   let writes = 0;
   const actions = new BulkMonitorActions({
-    previewSnapshot: async (name, rows, mode, operation) => planWatchlistUpdate({}, name, rows, mode, operation),
+    previewSnapshot: async (name, rows, mode, operation) => reviewWatchlistUpdate({}, name, rows, mode, operation),
     saveSnapshot: async reviewed => {
       assert.notEqual(scope, 'row');
-      writes++; assert.equal(reviewed.input.length, 1); assert.equal(reviewed.mode, 'fast'); return [];
+      writes++; assert.equal(reviewed.plan.input.length, 1); assert.equal(reviewed.plan.mode, 'fast'); return { changes: [], shortened: [1, 2, 3].map(values => ({ list: 'Review', domain: `d${values}.example`, values })) };
     },
     saveSingle: async (name, result, mode, observedAt) => {
       assert.equal(scope, 'row');
       assert.equal(observedAt, '2026-01-01T00:00:00.000Z');
       writes++; assert.equal(result.domain, 'candidate.example'); assert.equal(mode, 'fast');
-      return { changes: [], created: true, name };
+      return { changes: [], created: true, name, shortened: [{ list: 'Review', domain: 'candidate.example', values: 0 }] };
     },
   });
   const candidate = row();
@@ -232,18 +232,47 @@ for (const scope of ['all', 'selected', 'row'] as const) test(`Monitor ${scope} 
   let saved = await actions.submit(request);
   if (scope !== 'row') {
     assert.equal(writes, 0);
-    assert.equal(actions.state.review?.operation, scope === 'selected' ? 'merge' : 'replace');
+    assert.equal(actions.state.review?.plan.operation, scope === 'selected' ? 'merge' : 'replace');
     saved = await actions.confirm();
   }
   assert.equal(writes, 1);
   assert.match(saved!.status, /to Review/u);
+  assert.match(saved!.status, scope === 'row' ? /1 domain keeps only the changed fields/u : /3 domains keep the latest value/u);
   assert.equal(saved?.clearName, scope !== 'row');
+});
+
+for (const scope of ['all', 'selected', 'row'] as const) test(`Monitor ${scope} saves keep each mail answer that its own query settled`, async () => {
+  const answers = { a: 'complete', aaaa: 'complete', cname: 'complete', caa: 'complete', mx: 'complete', spf: 'not_found', dmarc: 'unavailable' } as const;
+  const candidate = row();
+  Object.assign(candidate.saved, { hasMx: true, hasSpf: false, hasDmarc: false });
+  candidate.sourceCoverage = [{ source: 'dns', state: 'partial', observedAt: null }];
+  for (const [dnsQueryStates, expected] of [
+    [answers, [true, false, null]],
+    // A reopened session keeps no state for a query, so one limit covers every answer.
+    [undefined, [null, null, null]],
+  ] as const) {
+    const saved: unknown[] = [];
+    const keep = (rows: readonly Readonly<Record<string, unknown>>[]) => {
+      for (const { hasMx, hasSpf, hasDmarc } of rows) saved.push([hasMx, hasSpf, hasDmarc]);
+    };
+    const actions = new BulkMonitorActions({
+      previewSnapshot: async (name, rows, mode, operation) => reviewWatchlistUpdate({}, name, rows, mode, operation),
+      saveSnapshot: async reviewed => { keep(reviewed.plan.input); return { changes: [], shortened: [] }; },
+      saveSingle: async (name, result, mode, checkedAt) => {
+        keep(appendWatchlistScan(null, [result], { mode, ...(checkedAt ? { checkedAt } : {}) }).entry.results);
+        return { changes: [], created: true, name, shortened: [] };
+      },
+    });
+    await actions.submit({ name: 'Review', mode: 'fast', profileReady: true, scope, rows: [{ ...candidate, ...(dnsQueryStates ? { dnsQueryStates } : {}) }] });
+    if (scope !== 'row') await actions.confirm();
+    assert.deepEqual(saved, [expected]);
+  }
 });
 
 test('Monitor writes reject overlap and retain the draft after a failed write', async () => {
   let finish!: () => void, writes = 0;
   const actions = new BulkMonitorActions({
-    previewSnapshot: async (name, rows, mode, operation) => planWatchlistUpdate({}, name, rows, mode, operation),
+    previewSnapshot: async (name, rows, mode, operation) => reviewWatchlistUpdate({}, name, rows, mode, operation),
     saveSnapshot: async () => {
       writes++; await new Promise<void>(resolve => { finish = resolve; }); throw new Error('Storage unavailable');
     },
@@ -260,18 +289,18 @@ test('Monitor writes reject overlap and retain the draft after a failed write', 
 
 test('cancelled or disposed Monitor reviews cannot publish after a held read', async () => {
   for (const outcome of ['cancel', 'dispose'] as const) {
-    let finish!: (value: ReturnType<typeof planWatchlistUpdate>) => void;
+    let finish!: (value: ReturnType<typeof reviewWatchlistUpdate>) => void;
     let publications = 0, writes = 0;
     const actions = new BulkMonitorActions({
       previewSnapshot: () => new Promise(resolve => { finish = resolve; }),
-      saveSnapshot: async () => { writes++; return []; },
+      saveSnapshot: async () => { writes++; return { changes: [], shortened: [] }; },
       saveSingle: async () => assert.fail('A review must not write'),
     }, () => { publications++; });
     const request = { rows: [row()], name: 'Review', mode: 'fast' as const, profileReady: true, scope: 'selected' as const };
     const pending = actions.submit(request);
     actions[outcome]();
     const before = publications;
-    finish(planWatchlistUpdate({}, request.name, request.rows.map(item => item.saved), request.mode, 'merge'));
+    finish(reviewWatchlistUpdate({}, request.name, request.rows.map(item => item.saved), request.mode, 'merge'));
     assert.equal(await pending, null);
     assert.equal(actions.state.review, null);
     assert.equal(await actions.confirm(), null);
@@ -283,8 +312,8 @@ test('cancelled or disposed Monitor reviews cannot publish after a held read', a
 test('a committed Monitor write cannot clear a newer draft after cancellation', async () => {
   let finish!: () => void;
   const actions = new BulkMonitorActions({
-    previewSnapshot: async (name, rows, mode, operation) => planWatchlistUpdate({}, name, rows, mode, operation),
-    saveSnapshot: async () => { await new Promise<void>(resolve => { finish = resolve; }); return []; },
+    previewSnapshot: async (name, rows, mode, operation) => reviewWatchlistUpdate({}, name, rows, mode, operation),
+    saveSnapshot: async () => { await new Promise<void>(resolve => { finish = resolve; }); return { changes: [], shortened: [] }; },
     saveSingle: async () => assert.fail('Unexpected single-domain write'),
   });
   await actions.submit({ rows: [row()], name: 'Review', mode: 'fast', profileReady: true, scope: 'all' });

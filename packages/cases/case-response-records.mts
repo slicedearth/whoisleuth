@@ -336,6 +336,7 @@ export type CaseClosureLinkContext = Readonly<{
     state: CaseObservedEffectState;
     observedAt: string;
     createdAt: string;
+    responseObject?: CaseResponseObject;
   }>>;
   providerResolutionEvents?: ReadonlyMap<string, readonly Readonly<{
     eventId: string;

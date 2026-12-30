@@ -6,7 +6,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
-import { openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
+import { openSeededTimelineCase, openCaseResponseWorkspace, openResponseEditor } from './case-test-fixtures';
 import { openCaseClassification, openCaseSection } from './console-navigation';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
 import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
@@ -33,7 +33,7 @@ test('the Review inbox opens the exact evidence window for a return without a du
   const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
   await inbox.getByRole('button', { name: `Inspect review: Possible return for ${returned.domain}` }).click();
   await expect(inbox).toContainText('1 intervening check');
-  const review = inbox.getByRole('link', { name: 'Review', exact: true });
+  const review = inbox.getByRole('link', { name: 'Open Case', exact: true });
   await review.press('Enter');
   const row = page.getByRole('list', { name: 'Exact objects previously not reproduced' }).locator(':scope > li')
     .filter({ hasText: responseObject.identifier });
@@ -106,7 +106,7 @@ test('exact affected subset survives failed writes and committed refresh failure
   const { record, objects } = fixture();
   await page.clock.setFixedTime(after);
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
-  await openCaseResponseWorkspace(page, '', 'quick'); await openCaseSection(page, 'Response');
+  await openCaseResponseWorkspace(page, '', 'quick'); await openResponseEditor(page, 'action');
   const form = page.getByRole('form', { name: 'Record response event', exact: true });
   const subset = form.getByRole('listbox', { name: 'Objects affected by the provider result', exact: true });
   await expect(subset).toBeVisible();
@@ -182,6 +182,7 @@ for (const keepAuthored of [false, true]) test(`imported competing legal termina
   await page.clock.setFixedTime('2026-09-04T10:00:00.000Z');
   await openSeededTimelineCase(page,record.domain,[resolved],CASE_SCHEMA_VERSION);
   await page.getByRole('link',{name:'All Cases',exact:true}).click();
+  await page.locator('.file-tools > summary').click();
   await page.getByRole('region',{name:'Case workspace controls'}).getByLabel('Import Cases JSON',{exact:true}).setInputFiles({name:'conflicting-case.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(buildCaseExport([conflicting],'2026-09-03T00:00:00.000Z')))});
   await page.getByRole('region', { name: 'Case import preview' }).getByRole('button', { name: 'Merge reviewed Cases' }).click();
   await expect(caseWorkspaceActionStatus(page)).toContainText('Imported 0 new and 1 merged cases');
@@ -276,7 +277,11 @@ test('exact-object coverage separates recipients, packet preparation and deliver
   };
   const one = await inspect(fixture.objects[0]!.identifier);
   const two = await inspect(fixture.objects[1]!.identifier);
-  for (const row of [one, two]) await row.getByText('Action and recipient context · 2', { exact: true }).click();
+  for (const row of [one, two]) {
+    const actions = row.getByRole('list', { name: 'Action and recipient records' });
+    await expect(actions).toBeVisible();
+    await expect(actions.locator(':scope > li')).toHaveCount(2);
+  }
   const original = one.getByRole('listitem', { name: `Example review desk · action ${fixture.originalId}`, exact: true });
   await original.getByText('Current recipient route', { exact: true }).click();
   await original.getByText('Review and authorisation events · 2', { exact: true }).click();
@@ -308,8 +313,14 @@ test('exact-object coverage separates recipients, packet preparation and deliver
   for (const theme of ['light', 'dark'] as const) for (const viewport of [{ width: 320, height: 700 }, { width: 1280, height: 720 }]) {
     await useTheme(page, theme); await page.setViewportSize(viewport);
     const scroll = coverage.getByRole('region', { name: 'Incident link coverage table', exact: true });
+    const trigger = coverage.locator(':scope > summary');
+    await trigger.focus();
     await scroll.focus();
     if (viewport.width === 320) { await scroll.press('ArrowRight'); await expect.poll(() => scroll.evaluate(element => element.scrollLeft)).toBeGreaterThan(0); }
+    await expect.poll(() => trigger.evaluate(node => {
+      const navigation = node.closest('[data-case-detail]')?.querySelector('.case-sections');
+      return !!navigation && node.getBoundingClientRect().top >= navigation.getBoundingClientRect().bottom;
+    })).toBe(true);
     await expectNoHorizontalOverflow(page);
     expect((await new AxeBuilder({ page }).include('details.coverage').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     await original.scrollIntoViewIfNeeded();

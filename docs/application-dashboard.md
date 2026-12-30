@@ -6,15 +6,18 @@
 
 Dashboard is the authenticated starting point. A new workspace offers a few
 first actions: explore the demo, investigate a target, start a guide or import an
-existing workspace. Once you have saved work, it shows what needs attention,
-what is overdue or changed since review, and your Case and watchlist counts.
-Open an item to review it. For Cases with notes, **Saved notes** opens their
-History directly. The first few items appear beside **Investigate a
-target** on wide screens and above it on smaller screens. Counts sit below the
-items. Expand **Categories with no items** to see the remaining counts.
-**Open review inbox** shows the rest. Search and file review stay at the top.
-The form stays where it is while you are typing in it. Viewing Dashboard does
-not mark anything reviewed.
+existing workspace. Once you have saved work, **Attention needed** lists the
+first few items with due work first. Each row names its subject, the reason and
+the page it opens. When every row has the same reason, it is stated once above
+the list. For Cases with notes, **Saved notes** opens their History directly.
+**Open review inbox** shows the rest.
+
+The counts below open the exact queue or list they describe, so the open Case
+count opens Cases already filtered to open ones. Items that are waiting on
+someone can also need attention, so the counts are not a total. **Investigate a
+target** sits beside the list on wide screens and below it on smaller ones. It
+keeps what you type while the list refreshes. Viewing Dashboard does not mark
+anything reviewed.
 
 **Search saved work** finds Cases, Lookups and other retained records in this
 browser. Use the page controls above the results to jump ahead without scrolling
@@ -93,10 +96,11 @@ workspace passphrase is lost.
 
 ### Guided investigations
 
-The console context bar shows the current task, workspace and backend. Expand its
-storage disclosure for browser or filesystem details; filesystem storage is
-plaintext, and encrypted backups are separate exports. Workspace lock controls
-and unavailable-state messages always stay visible.
+Open **Workspace** in the header. **Manage workspace** identifies where
+records are kept and shows lock controls for an unlocked encrypted workspace.
+Filesystem storage is plaintext. **Backup and restore** opens the Dashboard;
+encrypted backups are separate exports. The **Backend** note describes the
+reported configuration, not the current health of each source.
 
 Starting a guide opens its current step. When you open a tool directly, an active
 guide appears as a compact disclosure above it, where you can choose a step,
@@ -118,7 +122,7 @@ URL rows read **Not retained**. In the Case step, **Back to Lookup** revisits
 the current evidence without resetting the Case, and **Explore the retained
 investigation timeline** groups observations by evidence family.
 
-**Jump to Case practice** takes you to **Practise with Case forms**, also linked
+**Jump to Case forms** takes you to **Practise with Case forms**, also linked
 from Resources. **Start with a task** offers three quick entries: **Review a
 reported link**, **Decide what the evidence supports** and **Check what changed
 after a report**. Each opens an existing scenario at the matching step. The

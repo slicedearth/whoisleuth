@@ -337,6 +337,15 @@ test('tracking, missing, malformed, userinfo and IDNA pairs retain uncertainty a
   assert.equal(projectIntakeDestination('https://store.example.test\\@attacker.invalid').state, 'unsupported');
 });
 
+test('only the visible anchor text contributes to the displayed host', async () => {
+  for (const tag of ['script', 'style', 'b']) {
+    const html = '<a href="https://alpha.test.other.example/">alpha.test<' + tag + '>.other</' + tag + '>.example</a>';
+    const result = await reviewMessageInput(bytes('Content-Type: text/html\r\n\r\n' + html), 'email', NOW);
+    assert.equal(result.report.links[0]?.displayedDestination, tag === 'b' ? 'same_host' : 'different_host');
+    assert.equal(result.targets[0]?.exactUrl, 'https://alpha.test.other.example/');
+  }
+});
+
 test('HTML host comparisons keep the admitted canonical destination when its private path needs URL encoding', async () => {
   for (const [hostname, state] of [['attacker.invalid', 'different_host'], ['store.example.test', 'same_host']] as const) {
     const href = `https://${hostname}/some path?note=PRIVATE-DESTINATION`;

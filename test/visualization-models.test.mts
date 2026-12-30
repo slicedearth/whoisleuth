@@ -99,13 +99,7 @@ describe('bounded visualization models', () => {
     assert.equal(projected.timeBasis, 'UTC calendar days');
     assert.equal(projected.windowStart, '2026-06-07');
     assert.equal(projected.windowEnd, '2026-07-04');
-    assert.deepEqual(projected.weekdayLabels.map((item) => item.label), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
-    assert.deepEqual(projected.weekLabels.map((item) => [item.startDate, item.endDate]), [
-      ['2026-06-07', '2026-06-13'],
-      ['2026-06-14', '2026-06-20'],
-      ['2026-06-21', '2026-06-27'],
-      ['2026-06-28', '2026-07-04'],
-    ]);
+    assert.deepEqual([projected.days[0]?.date, projected.days.at(-1)?.date], ['2026-06-07', '2026-07-04']);
     const firstDay = projected.days.find((day) => day.date === '2026-07-01');
     assert.ok(firstDay);
     assert.equal(firstDay?.checks, 2);
@@ -268,6 +262,21 @@ describe('bounded visualization models', () => {
     assert.ok(first.clusters.some((cluster) => cluster.label === 'Domains and hosts'));
     assert.ok(first.nodes.every((node) =>
       node.labelLines.join('').replaceAll(' ', '') === node.label.replaceAll(' ', '')));
+  });
+
+  test('keeps a shared hub and connected domains when the map reaches capacity', () => {
+    const hub = { id: 'relationship-0', kind: 'relationship', label: 'Nameserver' };
+    for (const count of [47, 48, 50]) {
+      const domains = Array.from({ length: count }, (_, index) => ({
+        id: `domain-${index}`, kind: 'domain', label: `d${index}.example`,
+      }));
+      const links = domains.map(({ id }) => ({ id: `link-${id}`, source: hub.id, target: id }));
+      const graph = projectBoundedForceGraph([...domains, hub], links);
+      assert.equal(graph.links.length, Math.min(count, MAX_FORCE_GRAPH_NODES - 1));
+      assert.ok(graph.links.every(link => link.sourceId === hub.id));
+      assert.equal(graph.omittedLinkInputs, count - graph.links.length);
+      assert.equal(graph.truncated, count >= MAX_FORCE_GRAPH_NODES);
+    }
   });
 
   test('bounds relationship states and rejects duplicate link keys', () => {

@@ -249,6 +249,15 @@ const SHARED_PRIVACY_FACTS: readonly PrivacyFact[] = Object.freeze([
     ],
   },
   {
+    id: 'demo-walkthrough',
+    clauses: [
+      /walkthrough keeps your progress, the Case status you choose and any note you type in this tab.s storage/iu,
+      /survive a reload and are not sent anywhere/iu,
+      /(?:\*\*)?Reset demo(?:\*\*)? or closing the tab removes them/iu,
+      /Export demo case report(?:\*\*)? downloads them with the fictional evidence and the export time/iu,
+    ],
+  },
+  {
     id: 'case-practice',
     clauses: [
       /Case-form practice keeps edits and unfinished forms only in page memory/iu,
@@ -509,6 +518,19 @@ const SHARED_PRIVACY_FACTS: readonly PrivacyFact[] = Object.freeze([
       /scheduled monitoring/iu,
       /application-encrypted/iu,
       /Disabling collection (?:does not delete|also leaves)/iu,
+    ],
+  },
+  {
+    id: 'monitoring-comparison-note',
+    clauses: [
+      /comparison note when you ask for one/iu,
+      /no watchlist name, domain, ID or evidence, and it is not uploaded or sent/iu,
+      /tab storage keeps one random value and the local workspace identifier for one hour/iu,
+      /encrypted workspace seals that random value/iu,
+      /signing out removes it sooner/iu,
+      /expired value is refused, but can stay in tab storage/iu,
+      /duplicated tab can start with its own copy/iu,
+      /could test guesses about the names and domains/iu,
     ],
   },
   {

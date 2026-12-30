@@ -50,6 +50,7 @@ test('empty Monitor and Brands prioritise useful first actions across desktop an
       await page.goto('/brands');
       const create = page.getByRole('button', { name: 'New profile', exact: true });
       await expect(create).toBeEnabled();
+      await expect(page.locator('.empty-state').getByRole('button', { name: 'New profile' })).toBeInViewport();
       await expect(page.getByRole('tablist', { name: 'Brands views', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Export JSON', exact: true })).toHaveCount(0);
       await create.click();

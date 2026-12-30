@@ -1,6 +1,8 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test, isLookupEndpointUrl } from './fixtures';
-import { caseRecord, openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
+import { at, fourPages } from '../test/case-four-page-fixture.mts';
+import { caseRecheckAnswerContext } from '../packages/cases/case-recheck-model.mts';
+import { caseRecord, openSeededTimelineCase, openCaseResponseWorkspace, openResponseEditor } from './case-test-fixtures';
 import { currentActionFixture, caseWorkspaceActionStatus } from './case-response-fixtures';
 import { openCaseSection, inboxReviewControls, openInboxReview } from './console-navigation';
 import { expectNoHorizontalOverflow, useTheme, readBrowserLocalCollection, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite } from './helpers';
@@ -57,7 +59,7 @@ test('the response queue links receipts and questions without inferring removal 
   await queues.getByRole('button', { name: /^Waiting on/u }).click();
   const timedItem = await openInboxReview(inboxReviewControls(page, 'registrar report for queue.example'));
   await expect(timedItem.locator('.waiting-on')).toContainText('Reviewed time');
-  const source = timedItem.getByRole('link', { name: 'Review', exact: true });
+  const source = timedItem.getByRole('link', { name: 'Open Case', exact: true });
   await source.focus(); await page.keyboard.press('Enter');
   await expect(page).toHaveURL(url => url.pathname === '/cases' && url.searchParams.get('case') === record.id && url.searchParams.get('section') === 'response');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
@@ -82,8 +84,8 @@ test('the response queue links receipts and questions without inferring removal 
   await receipt.getByLabel('Outcome detail', { exact: true }).fill('Unsubmitted provider detail');
   await openCaseSection(page, 'Assessment');
   await openCaseSection(page, 'Response');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
-  await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
+  await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   await actionReview.click();
   await expect(receipt.getByLabel('Reference', { exact: true })).toHaveValue('UNSUBMITTED-RECEIPT');
   const questionButton = queue.getByRole('region', { name: 'Open recheck questions', exact: true }).getByRole('article')
@@ -125,6 +127,7 @@ test('receipt validation and write failures retain the draft while a committed r
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await openCaseResponseWorkspace(page, '', 'quick');
   await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'action');
   const receipt = page.getByRole('form', { name: 'Record response event', exact: true });
   const submit = receipt.getByRole('button', { name: 'Record final provider outcome', exact: true });
   await expect(submit).toBeDisabled();
@@ -151,4 +154,69 @@ test('receipt validation and write failures retain the draft while a committed r
   await queue.getByRole('checkbox', { name: /Include completed actions/u }).check();
   await expect(queue).toContainText('FINAL-RECEIPT');
   await expect(queue).toContainText('No independent recheck recorded');
+});
+
+test('Quick view keeps four reported pages apart and opens each next step on request', async ({ page }, testInfo) => {
+  const pages = fourPages();
+  pages.answer(0, 'still_observed', 1); pages.answer(1, 'not_reproduced', 2); pages.answer(2, 'unavailable', 3);
+  await page.clock.setFixedTime(at(4));
+  await openSeededTimelineCase(page, pages.record.domain, [pages.record], CASE_SCHEMA_VERSION);
+  const workspace = await openCaseResponseWorkspace(page, '', 'quick', 'Response');
+  const objects = page.getByRole('list', { name: 'Reported objects', exact: true });
+  const row = (name: string) => objects.locator(':scope > li').filter({ hasText: `https://reported.example/${name}` });
+  await expect(objects.locator(':scope > li')).toHaveCount(4);
+  for (const [name, result] of [['one', 'still_observed'], ['two', 'not_reproduced'], ['three', 'unavailable'], ['four', 'unrecorded']] as const) {
+    await expect(row(name)).toHaveAttribute('data-result', result);
+  }
+  await expect(objects).not.toContainText(/gone|taken down/iu);
+  const counts = page.getByRole('group', { name: 'Recheck question counts', exact: true });
+  await expect(counts).toContainText('4 open questions · 2 answered · 2 unanswered');
+  const recheck = page.getByRole('form', { name: 'Record a recheck', exact: true });
+  await expect(recheck).toBeHidden();
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled()) await objects.screenshot({ path: testInfo.outputPath(`reported-objects-${theme}-${width}.png`) });
+    }
+  }
+  await row('four').getByRole('button').press('Enter');
+  const question = recheck.getByRole('combobox', { name: 'Saved question', exact: true });
+  await expect(question).toBeFocused();
+  await expect(question.locator('option:checked')).toContainText('/four still served');
+  await recheck.getByRole('combobox', { name: 'Observed effect', exact: true }).selectOption('unavailable');
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
+  await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
+  await expect(recheck.getByRole('combobox', { name: 'Observed effect', exact: true })).toHaveValue('unavailable');
+  await row('one').getByRole('button').press('Enter');
+  const resolve = page.getByRole('button', { name: /^Resolve question: .*\/one still served/u });
+  await expect(resolve).toBeFocused();
+  await resolve.press('Enter');
+  await expect(counts).toContainText('3 open questions · 1 answered · 2 unanswered');
+  await expect(row('one')).toHaveAttribute('data-result', 'still_observed');
+});
+
+test('two questions about one page keep their own follow-up dates, and the due one opens first', async ({ page }) => {
+  const pages = fourPages(), object = pages.objects[0]!, first = pages.record.assertions[0]!;
+  const form = 'Does its form still accept input?';
+  pages.change({ assertion: { kind: 'next_step', statement: form, state: 'open', recheck: { ...first.recheck!, responseObject: object } } }, at(0));
+  pages.answer(0, 'still_observed', 1, { followUpAt: at(5) });
+  // Two checks without a question that share a time and a date are listed once.
+  for (const source of ['First observer', 'Second observer']) pages.answer(0, 'still_observed', 1, { recheck: undefined, source, followUpAt: at(9) });
+  const answered = pages.record;
+  pages.answer(0, 'still_observed', 2, { recheck: caseRecheckAnswerContext(answered.assertions.at(-1)!, 'comparable') });
+  await page.clock.setFixedTime(at(6));
+  for (const record of [answered, pages.record]) {
+    await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
+    await openCaseResponseWorkspace(page, '', 'quick', 'Response');
+    const row = page.getByRole('list', { name: 'Reported objects', exact: true }).locator(':scope > li').filter({ hasText: object.identifier });
+    await expect(row.getByText('Due now')).toHaveCount(1);
+    await expect(row.getByText('Upcoming')).toHaveCount(1);
+    for (const width of [320, 1280]) { await page.setViewportSize({ width, height: 844 }); await expectNoHorizontalOverflow(page); }
+    await row.getByRole('button').press('Enter');
+    const question = page.getByRole('form', { name: 'Record a recheck', exact: true }).getByRole('combobox', { name: 'Saved question', exact: true });
+    await expect(question).toBeFocused();
+    await expect(question).toHaveValue(first.id);
+  }
 });

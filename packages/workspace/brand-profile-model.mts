@@ -919,10 +919,14 @@ function profileIdentityPairs(raw: unknown): [string, string][] {
   return pairs;
 }
 
-/** Check exact references even when the profile section itself is deselected. */
+/**
+ * The saved identifiers that cannot be shown to name the same Brand in a backup, even when its profile section is
+ * deselected. An undefined section is absent. Null is one that is present but cannot be read, so it confirms none.
+ */
 export function conflictingBrandProfileIds(local: unknown, archived: unknown): ReadonlySet<string> {
   const conflicts = new Set<string>();
   if (archived === undefined) return conflicts;
+  if (archived === null) return new Set(profileIdentityPairs(local).map(([id]) => id));
   const names = new Map<string, string>();
   for (const input of [local, archived]) {
     assertWorkspaceInputGraph(input, 'Brand Profile document', { maximumBytes: MAX_PROFILE_STORE_BYTES });

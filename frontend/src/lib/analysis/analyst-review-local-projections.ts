@@ -12,11 +12,15 @@ import type { DetectionRule } from './detection-rule-model.ts';
 import { prepareDetectionRuleEvaluator } from './detection-rule-model.ts';
 import type { WebsiteProfileSnapshot } from './website-snapshot-model.ts';
 import type { WatchlistCollection } from './watchlist-store.ts';
-import { buildComparisonLedgerIndex } from './comparison-ledger.ts';
+import { analystReviewDecisionApplies } from '../../../../packages/monitoring/watchlist-context-review.mts';
+import { buildComparisonLedgerReview, MAX_COMPARISON_LEDGER_INDEX_ITEMS, type ComparisonLedgerOwnerType } from './comparison-ledger.ts';
+import { MAX_WATCHLISTS } from '../../../../packages/contracts/workspace-portability.mts';
+import { formatEvidenceDate } from './evidence-time.ts';
 import {
   analystReviewMaterialFingerprint,
   analystReviewAgeAt,
   analystReviewSubjectKey,
+  prepareAnalystReviewLifecycle,
   type AnalystReviewCompleteness,
   type AnalystReviewEvidenceFamily,
   type AnalystReviewItem,
@@ -217,25 +221,75 @@ function profileItems(profiles: readonly BrandProfile[], now: string): AnalystRe
   return output;
 }
 
+const MAX_COMPARED_VALUE_LENGTH = 80;
+
+/** Website profile fields are stored as paths, such as `certificate.issuer`. */
+function comparedFieldLabel(field: string): string {
+  const words = field.replaceAll(/[._]+/gu, ' ').replaceAll(/([a-z\d])([A-Z])/gu, (_match, left: string, right: string) => `${left} ${right.toLowerCase()}`).trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function comparedValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return 'None';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (Array.isArray(value)) return value.length ? comparedValue(value.map(entry => typeof entry === 'object' ? 'recorded detail' : String(entry)).join(', ')) : 'None';
+  if (typeof value === 'object') return 'recorded detail';
+  const text = String(value).replaceAll(/[\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim();
+  return text.length > MAX_COMPARED_VALUE_LENGTH ? `${text.slice(0, MAX_COMPARED_VALUE_LENGTH - 1)}…` : text;
+}
+
+function fieldList(fields: readonly string[], maximum = 3): string {
+  const shown = fields.length > maximum + 1 ? fields.slice(0, maximum) : fields;
+  return fields.length > shown.length ? `${shown.join(', ')} and ${fields.length - shown.length} more`
+    : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0] ?? '';
+}
+
+const COMPARISON_SUBJECTS: Partial<Record<ComparisonLedgerOwnerType, string>> = { case: 'Case snapshots', website_snapshot: 'website profiles' };
+
+/**
+ * A list's check is only listed here for a saved decision about it, because each changed domain has its own review. Without
+ * such a decision the checks are read only when they could take a place that another comparison needs.
+ */
+function reviewedComparisons(input: Parameters<typeof buildComparisonLedgerReview>[0] & Readonly<{ watchlists: WatchlistCollection }>, decided: boolean) {
+  const lists = Object.values(input.watchlists), checks = lists.reduce((total, entry) => total + entry.history.length + 1, 0);
+  if (!decided && lists.length <= MAX_WATCHLISTS) {
+    const others = buildComparisonLedgerReview({ ...input, watchlists: {} });
+    if (others.entries.length + checks <= MAX_COMPARISON_LEDGER_INDEX_ITEMS) return others;
+  }
+  return buildComparisonLedgerReview(input);
+}
+
 function comparisonItems(input: Readonly<{
   cases: readonly CaseRecord[];
   websiteSnapshots: readonly WebsiteProfileSnapshot[];
   watchlists: WatchlistCollection;
   bulkSessions: readonly BulkSession[];
-}>, now: string): { items: AnalystReviewItem[]; omittedAtLeast: number; totalIsLowerBound: boolean } {
-  const index = buildComparisonLedgerIndex(input);
-  return {
-    omittedAtLeast: index.omissions.indexItems,
-    totalIsLowerBound: index.omissions.inputScanTruncations > 0,
-    items: index.items.map((entry) => item({
+  reviewState?: AnalystReviewStateStore | undefined;
+}>, now: string): { items: AnalystReviewItem[]; currentSubjectKeys: string[]; omittedAtLeast: number; totalIsLowerBound: boolean } {
+  const decisions = prepareAnalystReviewLifecycle(input.reviewState, now), seen = new Set<string>();
+  const { entries, omittedItems, totalIsLowerBound } = reviewedComparisons(input, decisions.records.some(record => record.evidenceFamily === 'comparison'));
+  const items: AnalystReviewItem[] = [], currentSubjectKeys: string[] = [];
+  for (const { item: entry, changed, limited, omittedRows } of entries) {
+    const owner = `${entry.ownerType}\0${entry.ownerType === 'website_snapshot' ? '' : entry.ownerId}\0${entry.entityId}`, latest = !seen.has(owner);
+    seen.add(owner);
+    const fields = [...new Set(changed.map(row => comparedFieldLabel(row.field)))], unread = limited.map(comparedFieldLabel);
+    const between = `${COMPARISON_SUBJECTS[entry.ownerType] ?? 'saved checks'} from ${formatEvidenceDate(entry.earlier.observedAt)} and ${formatEvidenceDate(entry.later.observedAt)}`;
+    const projected = item({
       // A Case owns many adjacent snapshot pairs. Keep ownership separate from
       // the reviewed pair; old ambiguous decisions remain visible as orphaned.
       stable: [entry.ownerType, entry.ownerId, entry.entityId, entry.mode, ...(entry.ownerType === 'case' ? [entry.id] : [])],
       material: [entry.id, entry.earlier, entry.later, entry.completeness, entry.truncated, entry.limitations],
       kind: 'comparison',
       family: 'comparison',
-      title: entry.label,
-      detail: `Review the retained ${entry.mode.replaceAll('_', ' ')} without treating a difference as ownership, intent, or maliciousness.`,
+      title: entry.ownerType === 'watchlist' ? `${entry.entityId}: check from ${formatEvidenceDate(entry.later.observedAt)}`
+        : `${entry.entityId}: ${fields.length ? `${fieldList(fields)} changed` : unread.length ? `${fieldList(unread)} could not be compared` : 'no difference found'}`,
+      detail: entry.ownerType === 'watchlist' ? 'You saved a decision about this check. Each changed domain now has its own review.' : [
+        changed.length ? `${changed.slice(0, 3).map(row => `${comparedFieldLabel(row.field)}: ${comparedValue(row.before)} → ${comparedValue(row.after)}`).join('; ')}${changed.length > 3 ? `; ${changed.length - 3} more` : ''}.` : '',
+        unread.length ? `Not comparable: ${fieldList(unread)}. This does not show that nothing changed.` : '',
+        omittedRows ? `${omittedRows} more ${omittedRows === 1 ? 'row is' : 'rows are'} not shown.` : '',
+        `Compares the ${between}.`,
+        latest ? 'This is the latest saved comparison.' : 'A later comparison is also saved.',
+      ].filter(Boolean).join(' '),
       source: `${entry.earlier.source} → ${entry.later.source}`,
       sourceIds: ['comparison_ledger'],
       observedAt: entry.later.observedAt ?? '',
@@ -243,12 +297,19 @@ function comparisonItems(input: Readonly<{
         : entry.completeness === 'partial' ? 'partial' : 'inconclusive',
       nextAction: entry.completeness === 'complete' && !entry.truncated ? 'review' : 'refresh',
       href: entry.ownerHref,
-    }, now)),
-  };
+    }, now);
+    currentSubjectKeys.push(projected.subjectKey);
+    // A quiet comparison stays in the history. It returns here only to keep the date or expiry of a saved decision.
+    const found = changed.length > 0 || limited.length > 0 || omittedRows > 0;
+    if (found || analystReviewDecisionApplies(decisions.evaluate(projected))) items.push(projected);
+  }
+  return { items, currentSubjectKeys, omittedAtLeast: omittedItems, totalIsLowerBound };
 }
 
-function packetItems(cases: readonly CaseRecord[], now: string): AnalystReviewItem[] {
-  return cases.slice(0, MAX_CASES).flatMap((record) => record.actions
+/** The action itself is already in the inbox. Its handoff keeps an item only while a saved decision about it applies. */
+function packetItems(cases: readonly CaseRecord[], reviewState: AnalystReviewStateStore | undefined, now: string): { items: AnalystReviewItem[]; currentSubjectKeys: string[] } {
+  const decisions = prepareAnalystReviewLifecycle(reviewState, now);
+  const all = cases.slice(0, MAX_CASES).flatMap((record) => record.actions
     .filter((action) => action.type.endsWith('_report') && !['submitted', 'acknowledged', 'terminal'].includes(action.state))
     .map((action) => item({
       stable: [record.id, action.id, 'response-packet-readiness'],
@@ -268,6 +329,7 @@ function packetItems(cases: readonly CaseRecord[], now: string): AnalystReviewIt
       caseId: record.id,
       caseDomain: record.domain,
     }, now)));
+  return { currentSubjectKeys: all.map(entry => entry.subjectKey), items: all.filter(entry => decisions.evaluate(entry).decision !== null) };
 }
 
 function ruleItems(cases: readonly CaseRecord[], rules: readonly DetectionRule[], now: string): AnalystReviewItem[] {
@@ -313,12 +375,14 @@ export function buildLocalAnalystReviewProjection(input: Readonly<{
     websiteSnapshots: input.websiteSnapshots ?? [],
     watchlists: input.watchlists ?? {},
     bulkSessions: input.bulkSessions ?? [],
+    reviewState: input.reviewState,
   }, now);
+  const packets = packetItems(cases, input.reviewState, now);
   const all = [
     ...profileItems(input.profiles ?? [], now),
     ...comparison.items,
     ...infrastructureItems(cases, now),
-    ...packetItems(cases, now),
+    ...packets.items,
     ...ruleItems(cases, input.detectionRules ?? [], now),
   ];
   const retained = retainTopAnalystReviewItems(all, {
@@ -350,7 +414,7 @@ export function buildLocalAnalystReviewProjection(input: Readonly<{
     admission: {
       omittedAtLeast,
       lowerBoundFamilies: [...lowerBoundFamilies],
-      currentSubjectKeys: [...new Set(all.map((item) => item.subjectKey))],
+      currentSubjectKeys: [...new Set([...all.map((item) => item.subjectKey), ...comparison.currentSubjectKeys, ...packets.currentSubjectKeys])],
     },
     limitations: [
       'These Review Items are projections over saved records. They make no request and do not rewrite their source records.',

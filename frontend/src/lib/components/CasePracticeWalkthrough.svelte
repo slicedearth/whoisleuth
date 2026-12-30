@@ -112,7 +112,7 @@
   li { min-width: 0; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   button { max-width: 100%; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
-  button[aria-current] { border-color: var(--interface-accent); }
+  button[aria-current] { background: var(--selection-surface); box-shadow: inset 3px 0 var(--interface-accent); }
   section { display: grid; gap: 12px; min-width: 0; }
   .edit { justify-self: start; }
   @media print { .practice-walkthrough { display: none; } }

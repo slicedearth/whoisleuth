@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
 
   let { kind, label, children }: {
-    kind: 'rehearsal' | 'identity' | 'outcome' | 'sharing';
+    kind: 'rehearsal' | 'identity' | 'outcome' | 'sharing' | 'fields';
     label: string;
     children: Snippet<[HTMLElement]>;
   } = $props();

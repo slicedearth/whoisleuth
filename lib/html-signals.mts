@@ -716,11 +716,12 @@ async function extractHtmlSignals(html: string, domain: string, options: HtmlSig
   return {
     domainSaleSignal,
     pageTitle: htmlAnalysis.title,
-    hasPasswordField: htmlAnalysis.forms.categories.password > 0,
+    hasPasswordField: htmlAnalysis.forms.categories.password > 0
+      || (options.sourceTruncated || htmlAnalysis.forms.truncated || htmlAnalysis.inputLimitReached || htmlAnalysis.tagLimitReached ? null : false),
     hasExternalPasswordForm: externalPasswordFormObservation(formAttribution),
     phishingLanguageMatch: pageLanguageSignal?.label ?? null,
     hasExternalFormAction: pageIdentity
-      ? pageIdentity.forms.externalActionOrigins.length > 0
+      ? pageIdentity.forms.externalActionOrigins.length > 0 || (pageIdentity.complete ? false : null)
       : null,
     externalAssetHosts: extractExternalAssetHosts(htmlAnalysis, domain, documentUrl),
     cspMetaPolicy: analyzeCspMetaPolicies(htmlAnalysis.cspMetaPolicies, htmlAnalysis.cspMetaLimitReached),

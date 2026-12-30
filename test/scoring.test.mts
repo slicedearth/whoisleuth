@@ -453,6 +453,15 @@ describe('explainRiskScore / computeRiskScore', () => {
     assert.equal(explained.evidenceQuality.state, 'partial');
   });
 
+  test('only checked negatives and actual candidate context count towards comparison coverage', () => {
+    const raw = { availability: 'registered', scanDepth: 'fast', sourceCoverage: [{ source: 'rdap', state: 'success' }] };
+    const empty = riskExplanation({ ...raw, mutationTypes: [] });
+    const checked = riskExplanation({ ...raw, idnReferenceMatch: false, faviconMatch: false });
+    assert.deepEqual(empty.evidenceQuality.observedFamilies, ['registration']);
+    assert.deepEqual(checked.evidenceQuality.observedFamilies, ['brand-presentation', 'domain-resemblance', 'registration']);
+    assert.equal(empty.score, checked.score);
+  });
+
   test('missing profile comparison evidence qualifies Risk without subtracting points', () => {
     const explained = riskExplanation({
       availability: 'registered',

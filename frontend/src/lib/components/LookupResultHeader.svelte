@@ -75,12 +75,12 @@
 
 <header class="result-head">
   <div class="result-subject">
-    <p class="eyebrow">Lookup result</p>
+    <p class="sr-only">Lookup result</p>
     <h2 id="lookup-result-title"><DomainReading name={title} registration={registrableDomain} /></h2>
     <div class="result-context">
       <span>{depth === 'deep' ? 'Deep' : 'Fast'} lookup</span>
       <span class="chip {availability.className}">{availability.label}{#if isSubdomain}<span>{' · '}</span><span class="registration-domain">{registrableDomain}</span>{/if}</span>
-      {#if observationTime}<span class="result-time">Latest recorded time <time datetime={observationTime}>{formatEvidenceDate(observationTime)}</time></span>{:else}<span class="result-time">Source and response times unavailable</span>{/if}
+      {#if observationTime}<span class="result-time">Latest<span class="sr-only"> recorded timestamp</span> <time datetime={observationTime}>{formatEvidenceDate(observationTime)}</time></span>{:else}<span class="result-time">Source and response times unavailable</span>{/if}
     </div>
     {#if scope.length}
       <dl class="scope" aria-label="Host roles">
@@ -116,6 +116,7 @@
 
 <style>
   .result-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);align-items:start;gap:12px 24px;margin:24px 0 0;padding:var(--card-pad);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--elevation-console)}
+  .result-head { padding:14px 0; border:0; border-block:1px solid var(--border); background:none; border-radius:0; box-shadow:none; }
   .result-subject,.result-trailing{min-width:0}
   .result-head h2{margin:0;font:700 clamp(1.35rem,3vw,2.125rem)/1.25 var(--mono);letter-spacing:-.03em;overflow-wrap:anywhere}
   .result-head p{margin:5px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.45;overflow-wrap:anywhere}
@@ -144,7 +145,14 @@
   .export-options button:hover,.export-options button:focus-visible{background:rgb(var(--accent-rgb) / .09);color:var(--accent)}
   .export-choice{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-top:1px solid var(--border);color:var(--muted);font:var(--text-2xs) var(--mono);line-height:1.4;cursor:pointer}.export-choice input{flex:0 0 auto;margin-top:2px}
   @media(max-width:650px){
-    .result-head{grid-template-columns:minmax(0,1fr)}
+    .result-head{grid-template-columns:minmax(0,1fr);gap:5px;padding:7px 0}
+    .result-subject{display:flex;flex-wrap:wrap;gap:3px 10px;align-items:center}
+    .result-subject h2{font-size:1.21rem}
+    .result-context{display:contents}
+    .result-context .chip{order:1}
+    .result-time{flex-basis:100%;order:2}
+    .scope{order:3;flex-basis:100%;margin:0}
+    .result-actions :is(.btn,summary.btn){min-height:40px;padding-block:5px}
     .result-trailing{max-width:none}
     .result-actions{justify-content:flex-start}
     .export-menu{margin-inline-start:auto}

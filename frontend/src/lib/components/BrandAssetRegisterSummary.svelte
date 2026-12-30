@@ -29,8 +29,6 @@
 
   {#if projection.state === 'unavailable'}
     <p class="source-state" role="alert">Brand assets are unavailable because Brand Profiles or the active-profile preference could not be read. No empty register has been inferred.</p>
-  {:else if projection.state === 'no_active_profile'}
-    <p class="source-state">Set a Brand Profile active to build its transient asset register.</p>
   {:else if projection.state === 'unresolved_active_profile'}
     <p class="source-state">The active-profile preference does not resolve to a readable local Brand Profile. The unresolved reference is preserved and no replacement profile is inferred.</p>
   {:else}

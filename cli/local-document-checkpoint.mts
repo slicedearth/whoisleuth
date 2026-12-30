@@ -4,6 +4,7 @@ import { lstat, open, realpath, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { decodeBoundedUtf8, readBoundedRegularFile } from '../lib/bounded-file.mts';
+import { operationOutcome } from '../packages/contracts/operation-outcome.mts';
 import { CliUsageError } from './errors.mts';
 import { writePrivateFile } from './output-file.mts';
 
@@ -94,7 +95,7 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
   const label = options.label;
   const leases: Lease[] = [];
   let released = false;
-  let published = false;
+  let settled = false;
   async function release(): Promise<number> {
     released = true;
     let unresolved = 0;
@@ -160,21 +161,29 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
       }
     }
     async function write(content: string, settle: boolean): Promise<void> {
-      if (published || released) throw new CliUsageError(`${label} file publication has already settled.`);
-      if (Buffer.byteLength(content, 'utf8') > options.maximumOutputBytes) throw new CliUsageError(`${label} output is limited to ${options.maximumOutputBytes} bytes.`);
+      if (settled || released) throw new CliUsageError(`${label} file publication has already settled.`);
+      const bytes = Buffer.byteLength(content, 'utf8');
+      if (bytes > options.maximumOutputBytes) throw new CliUsageError(`${label} output is limited to ${options.maximumOutputBytes} bytes.`);
+      // Close this owner before dispatch. Only a verified intermediate checkpoint
+      // can authorise another write; a lost reply requires opening the file anew.
+      settled = true;
       await (options.writeFile ?? writePrivateFile)(destination, content, {
         force: options.force && snapshots.get(destination) !== null, beforePublish: assertUnchanged,
       });
-      if (settle) { published = true; return; }
+      if (settle) return;
       // A checkpoint is an owned, durable write. Subsequent updates compare
       // against these exact bytes, never the originally opened file.
-      try {
-        const committed = await snapshot(destination, options.maximumOutputBytes, label);
-        if (!committed || committed.text !== content) throw new Error('Unconfirmed checkpoint identity');
-        snapshots.set(destination, committed.identity);
-      } catch {
+      const committed = await snapshot(destination, options.maximumOutputBytes, label).catch(() => null);
+      const outcome = operationOutcome({
+        acknowledged: true,
+        verification: !committed ? 'unavailable'
+          : committed.identity.bytes === bytes && committed.text === content ? 'exact' : 'different',
+      });
+      if (!committed || outcome !== 'committed') {
         throw new CliUsageError(`${label} was written but its committed identity could not be confirmed. Reopen it before continuing.`);
       }
+      snapshots.set(destination, committed.identity);
+      settled = false;
     }
     return Object.freeze({
       sourceInput,

@@ -3,6 +3,7 @@ import { brandPostureObservationContext, currentDesiredPostureObservation, desir
 import { admitRetainedPostureRecords, buildDesiredPostureComparisonsFromObservation, type RetainedPostureRecordAdmission } from './owned-domain-posture-review.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { canonicalPostureRecords, domainControlRecordMode } from '../../../../packages/evidence/domain-control-runtime.mts';
+import { describeNameserverDependencies, nameserverParentSummary } from '../../../../packages/analysis/nameserver-dependencies.mts';
 import { DOMAIN_CONTROL_RECORD_LIST_FIELDS } from '../../../../packages/contracts/domain-control-manifest.mts';
 
 export type DomainControlCentreRow = Readonly<{
@@ -12,6 +13,8 @@ export type DomainControlCentreRow = Readonly<{
   latestObservationAt: string | null;
   observationLimitation: string | null;
   nameserverPreflight: 'aligned' | 'configured' | 'drift' | 'incomplete' | 'not_configured' | 'observed';
+  /** What the domain's nameserver names have in common. Their addresses are not kept, so shared addresses stay unknown. */
+  nameserverNames: Readonly<{ basis: 'expected' | 'retained'; summary: string }> | null;
   activeWindow: DesiredPostureBaseline['approvedChangeWindows'][number] | null;
   nextWindow: DesiredPostureBaseline['approvedChangeWindows'][number] | null;
 }>;
@@ -96,6 +99,7 @@ export function buildDomainControlCentre(profile: BrandProfile, nowValue = new D
       latestObservationAt: latest?.observation?.observedAt ?? null,
       observationLimitation: latest?.limitation ?? null,
       nameserverPreflight: nameserverPreflight(profile, baseline, nowValue),
+      nameserverNames: nameserverNames(profile, domain, baseline, nowValue),
       activeWindow,
       nextWindow,
     });
@@ -148,6 +152,14 @@ function retainedNameservers(profile: BrandProfile, domain: string, baseline: De
   return admitRetainedPostureRecords('nameservers', latest?.observation ?? null, now, {
     context: brandPostureObservationContext(profile, domain), limitation: latest?.limitation ?? null,
   });
+}
+
+function nameserverNames(profile: BrandProfile, domain: string, baseline: DesiredPostureBaseline | null, now: string): DomainControlCentreRow['nameserverNames'] {
+  const expected = declaredNameservers(baseline).records;
+  const names = expected.length ? expected : retainedNameservers(profile, domain, baseline, now).records ?? [];
+  if (!names.length) return null;
+  const dependencies = describeNameserverDependencies(names.map((nameserver) => ({ nameserver, addresses: [] })));
+  return Object.freeze({ basis: expected.length ? 'expected' : 'retained', summary: nameserverParentSummary(dependencies) });
 }
 
 /** Canonical nameservers named by valid declarations or admitted retained answers, bounded for display. */

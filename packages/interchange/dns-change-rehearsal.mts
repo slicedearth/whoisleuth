@@ -6,14 +6,14 @@ import { canonicalPublicIpAddress } from '../evidence/public-address-policy.mts'
 import { canonicalCaaRecord, canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
 import { validNullMxSet, type lookupServiceAddresses } from '../evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from './dns-change-rehearsal-bounds.mts';
+export { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from './dns-change-rehearsal-bounds.mts';
 
 export {
   DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA,
   DNS_CHANGE_REHEARSAL_VERSION,
 } from '../contracts/analyst-interchange.mts';
-export const MAX_REHEARSAL_NAMESERVERS = 8;
 export const MAX_REHEARSAL_GLUE = 16;
-export const MAX_REHEARSAL_RECORDS = 32;
 
 export type DnssecChange = 'unchanged' | 'enable' | 'rotate' | 'disable';
 export type RegistrarLockChange = 'unchanged' | 'enable' | 'disable';

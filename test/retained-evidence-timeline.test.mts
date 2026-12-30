@@ -373,7 +373,9 @@ test('retained evidence timeline keeps observation, storage, source, and owner c
   assert.equal(timeline.counts.activity, 1);
   assert.equal(timeline.items.find(item => item.kind === 'bulk_session')?.family, 'activity');
   assert.equal(timeline.items.find(item => item.kind === 'website_snapshot')?.family, 'page');
-  assert.equal(timeline.items.find(item => item.kind === 'watchlist_check')?.family, 'combined');
+  const check = timeline.items.find(item => item.kind === 'watchlist_check');
+  assert.equal(check?.family, 'combined');
+  assert.equal(check?.limitations.length, 2, 'the time of a list check does not date a change without a time of its own');
   assert.equal(timeline.items.find(item => item.kind === 'relationship')?.family, 'relationship');
   assert.ok(timeline.items.every((item) => item.storedAt === STORED_AT));
   assert.ok(timeline.items.every((item) => item.href.startsWith('/')));

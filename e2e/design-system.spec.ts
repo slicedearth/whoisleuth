@@ -13,18 +13,19 @@ test('the active console navigation marker never overlaps its label', async ({ p
   for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
     await page.goto('/dashboard');
-    if (size.width < 800) await page.getByRole('button', { name: 'Toggle navigation' }).click();
-    const active = page.locator('#console-navigation a[aria-current="page"]').filter({ hasText: 'Dashboard' });
+    const navigation = size.width < 800 ? '.phone-nav' : '#console-navigation';
+    const active = page.locator(`${navigation} a[aria-current="page"]`).filter({ hasText: 'Dashboard' });
     await expect(active).toBeVisible();
     const geometry = await active.evaluate((element) => {
       const link = element.getBoundingClientRect();
-      const label = element.querySelector('strong')!.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(element.lastChild!);
+      const label = range.getBoundingClientRect();
       return {
         labelInside: label.left >= link.left && label.right <= link.right,
       };
     });
     expect(geometry.labelInside).toBe(true);
-    if (size.width < 800) await page.getByRole('button', { name: 'Close navigation' }).click();
   }
 });
 
@@ -111,7 +112,7 @@ test('the console command palette filters destinations and remains keyboard oper
   const commandCount = consoleCommandNavigation.length;
   await page.goto('/dashboard');
   const trigger = page.getByRole('button', { name: 'Search console navigation' });
-  const shortcut = page.getByRole('banner').getByText('Ctrl+K or ⌘+K', { exact: true });
+  const shortcut = page.getByRole('banner').locator('kbd.shortcut-wide');
   await expect(trigger).toBeVisible();
   await expect(shortcut).toBeVisible();
   const label = trigger.getByText('Search', { exact: true });
@@ -119,8 +120,16 @@ test('the console command palette filters destinations and remains keyboard oper
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   const [labelBox, shortcutBox] = await Promise.all([boundingBox(label), boundingBox(shortcut)]);
   expect(shortcutBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
-  const commandGlyph = await boundingBox(shortcut.locator('svg'));
-  expect(Math.abs(commandGlyph.y + commandGlyph.height / 2 - shortcutBox.y - shortcutBox.height / 2)).toBeLessThanOrEqual(0.6);
+  const apple = await page.evaluate(() => {
+    const hints = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
+    return /^(Mac|iPad|iPhone|iPod|iOS)/i.test(hints?.platform || navigator.platform);
+  });
+  if (apple) {
+    const commandGlyph = await boundingBox(shortcut.locator('svg'));
+    expect(Math.abs(commandGlyph.y + commandGlyph.height / 2 - shortcutBox.y - shortcutBox.height / 2)).toBeLessThanOrEqual(1);
+  } else {
+    await expect(shortcut).toHaveText('Ctrl+K');
+  }
   await page.mouse.click(shortcutBox.x + shortcutBox.width / 2, shortcutBox.y + shortcutBox.height / 2);
   await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -136,6 +145,10 @@ test('the console command palette filters destinations and remains keyboard oper
   const search = dialog.getByRole('combobox', { name: 'Search pages and tools' });
   await expect(dialog).toBeVisible();
   const pages = dialog.getByRole('button', { name: 'Pages and tools', exact: true });
+  await expect(dialog.getByRole('button', { name: 'Close command palette' })).toHaveText('Close');
+  await expect(dialog.locator('header kbd')).toBeVisible();
+  const labels = await new AxeBuilder({ page }).include('[role="dialog"]').withRules(['label-content-name-mismatch']).analyze();
+  expect(labels.violations).toEqual([]);
   await expect(pages).toHaveText('Pages and tools', { useInnerText: true });
   await expect(search).toBeFocused();
   await expect(dialog.getByRole('listbox', { name: 'Console destinations' })).toBeVisible();
@@ -161,8 +174,7 @@ test('the console command palette filters destinations and remains keyboard oper
   // On macOS, WebKit uses Option–Tab to include every control in native keyboard navigation.
   const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await search.press(nextControl);
-  const local = dialog.getByRole('group', { name: 'On this page' });
-  const reading = local.getByRole('button', { name: 'Reading mode' });
+  const reading = dialog.getByRole('button', { name: 'Reading mode' });
   await expect(reading).toBeFocused();
   await reading.press(nextControl);
   const shortcuts = dialog.locator('.shortcut-help > summary');
@@ -273,6 +285,8 @@ test('the console command palette filters destinations and remains keyboard oper
   await expect(mobileSearch).toHaveAttribute('aria-activedescendant', `command-option-${commandCount - 1}`);
   const lastMobileOption = dialog.getByRole('option').nth(commandCount - 1);
   await expect(lastMobileOption).toHaveAttribute('aria-selected', 'true');
+  const description = await boundingBox(lastMobileOption.locator('small'));
+  expect(description.width).toBeGreaterThan((await boundingBox(lastMobileOption)).width / 2);
   await expect.poll(() => lastMobileOption.evaluate((option) => {
     const list = option.closest('#command-results');
     const palette = option.closest('[role="dialog"]');
@@ -368,7 +382,7 @@ test('command palette hints are optional, context-aware and limited to the Conso
     await page.setViewportSize({ width, height: width === 320 ? 700 : 720 });
     await useTheme(page, theme);
     const appearance = page.getByRole('button', { name: /^Colour theme,/u });
-    const navigation = page.getByRole('button', { name: /^(?:Toggle|Close) navigation$/u });
+    const navigation = page.getByRole('button', { name: /^(?:Open navigation|More destinations|Close navigation)$/u });
     const mobileNavigation = !await appearance.isVisible();
     if (mobileNavigation) await navigation.click();
     await appearance.click();
@@ -419,6 +433,12 @@ test('the console command palette keeps every destination heading readable on mo
     await page.getByRole('button', { name: 'Search console navigation' }).click();
     const dialog = page.getByRole('dialog', { name: 'Go to' });
     await expect(dialog).toBeVisible();
+    const close = dialog.getByRole('button', { name: 'Close command palette' });
+    await expect(close).toBeVisible();
+    await expect(close).toHaveText('Close');
+    const escapeHint = dialog.locator('header kbd');
+    await expect(escapeHint).toHaveText('Esc');
+    await expect(escapeHint).toBeHidden();
     await expect.poll(() => delayedFrame.evaluate(frame => frame.ready())).toBe(true);
     const options = dialog.getByRole('option');
     const headings = dialog.locator('.command-copy strong');
@@ -508,8 +528,8 @@ test('Lookup describes pending collection without implying staged completion', a
 test('long untrusted values wrap inside result tiles without page overflow', async ({ page }) => {
   const longLabel = 'a'.repeat(63);
   const domain = `${longLabel}.invalid`;
-  const fixture = sectionedLookupFixture(domain);
-  fixture.availability.nameservers = [`${'n'.repeat(60)}.${domain}`];
+  const nameserver = `${'n'.repeat(60)}.${domain}`;
+  const fixture = sectionedLookupFixture(domain, [nameserver]);
   await page.route('**/api/lookup?*', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(fixture),
   }));
@@ -519,6 +539,7 @@ test('long untrusted values wrap inside result tiles without page overflow', asy
   await page.getByRole('button', { name: 'Run lookup' }).click();
 
   await expect(page.getByRole('heading', { name: domain })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('region', { name: 'Key facts', exact: true })).toContainText(nameserver);
   await expectNoHorizontalOverflow(page);
 });
 

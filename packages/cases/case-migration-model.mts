@@ -412,12 +412,21 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
   };
 }
 
-function additionalOutcomes<T extends { id: string }>(local: readonly T[], imported: readonly T[]): T[] {
+/**
+ * An earlier import at capacity may have kept a review or closure without a linked record that did not fit.
+ * An item with the local copy's ID is the same record if it matches as supplied, or with only that copy's links.
+ */
+function additionalOutcomes<T extends { id: string }>(
+  local: readonly T[],
+  imported: readonly T[],
+  withLinksOf: (previous: T, item: T) => T | undefined,
+): T[] {
   const existing = new Map(local.map(item => [item.id, item]));
   return imported.filter(item => {
     const previous = existing.get(item.id);
     if (!previous) return true;
-    if (JSON.stringify(previous) !== JSON.stringify(item)) {
+    const retained = JSON.stringify(previous);
+    if (JSON.stringify(item) !== retained && JSON.stringify(withLinksOf(previous, item)) !== retained) {
       throw new Error('The import conflicts with a local review or closure. Import into a separate workspace instead.');
     }
     return false;
@@ -541,8 +550,11 @@ function applyImportPatch(
   const sightingIds = new Set(sightings.map((item) => item.id));
   // The normalisers supply chronological histories. Fill free slots newest first
   // within each priority, then let the merge restore chronological order.
-  const incomingClosures = additionalOutcomes(local.closures.records, patch.closures.records).reverse();
-  const incomingReviews = additionalOutcomes(local.observedEffects.reviews, patch.observedEffects.reviews).reverse();
+  const only = (id: string | null) => new Set(id === null ? [] : [id]);
+  const incomingClosures = additionalOutcomes(local.closures.records, patch.closures.records, (previous, item) =>
+    normalizeCaseClosureHistory([item], fallback, only(previous.observedEffectReviewId), only(previous.actionId)).records[0]).reverse();
+  const incomingReviews = additionalOutcomes(local.observedEffects.reviews, patch.observedEffects.reviews, (previous, item) =>
+    normalizeCaseObservedEffectHistory([item], fallback, only(previous.evidencePinId), only(previous.sightingId)).reviews[0]).reverse();
   const closureSlots = MAX_CASE_CLOSURES - local.closures.records.length;
   const reviewSlots = MAX_CASE_OBSERVED_EFFECT_REVIEWS - local.observedEffects.reviews.length;
   const reviewIds = new Set(local.observedEffects.reviews.map(item => item.id));

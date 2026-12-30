@@ -8,7 +8,7 @@ import { moduleForwardingSpecifier } from './module-forwarding.mts';
 
 import { decodeBoundedUtf8, readBoundedRegularFileWithin } from '../lib/bounded-file.mts';
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
-import type { SchemaLifecycleRegistry } from '../packages/contracts/schema-lifecycle.mts';
+import type { SchemaLifecycleRegistry, SchemaLifecycleShape } from '../packages/contracts/schema-lifecycle.mts';
 import {
   CASE_CONTRACT_OWNER,
   CASE_DOMAIN_COMPATIBILITY_FACADES,
@@ -581,6 +581,64 @@ export function assertSchemaLifecycleFixtureDiscriminator(
   }
 }
 
+function lifecycleShapeValues(document: unknown, shapePath: string, issues: string[]): readonly unknown[] {
+  let values: readonly unknown[] = [document];
+  for (const segment of shapePath === '$' ? [] : shapePath.slice(2).split('.')) {
+    const listed = segment.endsWith('[]');
+    const field = listed ? segment.slice(0, -2) : segment;
+    const next: unknown[] = [];
+    for (const value of values) {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, field)) continue;
+      const held = (value as Record<string, unknown>)[field];
+      if (!listed) next.push(held);
+      else if (Array.isArray(held)) for (const item of held) next.push(item);
+      else if (held !== null) issues.push(`${shapePath} is not a list`);
+    }
+    values = next;
+  }
+  return values;
+}
+
+/**
+ * Lists every way a document departs from its declared object keys and fixed
+ * lists. A nested object may be absent or null. Where no key is required, an
+ * entry may also use another form, such as a DNS record written as text.
+ */
+export function schemaLifecycleShapeIssues(
+  document: unknown,
+  shape: Pick<SchemaLifecycleShape, 'objects' | 'fixedArrays'>,
+): readonly string[] {
+  const issues: string[] = [];
+  for (const object of shape.objects) {
+    const alternatives = object.alternativeRequiredKeys.map((group) => group.keys);
+    const declared = new Set([...object.requiredKeys, ...object.optionalKeys, ...alternatives.flat()]);
+    for (const value of lifecycleShapeValues(document, object.path, issues)) {
+      if (object.path !== '$' && value === null) continue;
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        if (object.requiredKeys.length) issues.push(`${object.path} is not an object`);
+        continue;
+      }
+      for (const key of object.requiredKeys) {
+        if (!Object.hasOwn(value, key)) issues.push(`${object.path} is missing ${key}`);
+      }
+      for (const keys of alternatives) {
+        if (!keys.some((key) => Object.hasOwn(value, key))) issues.push(`${object.path} is missing one of ${keys.join(', ')}`);
+      }
+      if (object.unknownKeys !== 'reject') continue;
+      for (const key of Object.keys(value)) {
+        if (!declared.has(key)) issues.push(`${object.path} has undeclared ${key}`);
+      }
+    }
+  }
+  for (const fixed of shape.fixedArrays) {
+    const held = lifecycleShapeValues(document, fixed.path, issues);
+    if (!held.length || held.some((value) => JSON.stringify(value) !== JSON.stringify(fixed.values))) {
+      issues.push(`${fixed.path} does not hold its fixed list`);
+    }
+  }
+  return [...new Set(issues)];
+}
+
 export async function loadSchemaLifecycleHookModules(
   registry: SchemaLifecycleRegistry,
   discovery: SchemaSourceDiscovery,
@@ -871,9 +929,14 @@ export function buildSchemaLifecycleCompatibilityMatrix(registry: SchemaLifecycl
       if (compatibilityFixtures.length !== fixtureIds.size) {
         throw new TypeError(`Generated compatibility fixtures do not close for ${family.id}#${descriptor.id}.`);
       }
-      const migrationFixtures = compatibilityFixtures.filter((fixture) => fixture.role === 'input');
+      // Inputs and earlier document versions alike: every sample that names a
+      // current result, or is declared to reach one, belongs in the summary.
+      const migrationFixtures = compatibilityFixtures.filter((fixture) => fixture.role === 'input'
+        || fixture.expectation === 'normalises_to_current_output'
+        || fixture.expectedOutputFixtureId !== null);
       const expectedOutputs = migrationFixtures.map((fixture) => {
-        if (descriptor.migration === 'normalize_to_current' && !fixture.expectedOutputFixtureId) {
+        if (!fixture.expectedOutputFixtureId
+          && (descriptor.migration === 'normalize_to_current' || fixture.expectation === 'normalises_to_current_output')) {
           throw new TypeError(`Generated compatibility migration output is missing for ${family.id}#${fixture.id}.`);
         }
         if (!fixture.expectedOutputFixtureId) return null;
@@ -1096,20 +1159,27 @@ export function validatePreparedSchemaLifecycleRepository(
       if (prepared.sha256 !== fixture.sha256) {
         throw new TypeError(`Schema lifecycle fixture ${fixture.id} does not match its registered SHA-256.`);
       }
-      if ('metadata' in family && fixture.shapeId) {
-        const shape = family.metadata.shapes.find((candidate) => candidate.id === fixture.shapeId);
+      if ('metadata' in family) {
+        const shape = family.metadata.shapes.find((candidate) => (fixture.shapeId
+          ? candidate.id === fixture.shapeId
+          : candidate.schema === fixture.schema && candidate.versions.includes(fixture.version)));
         if (!shape) {
           throw new TypeError(`Schema lifecycle fixture ${fixture.id} does not name a registered shape.`);
         }
+        const label = `Schema lifecycle fixture ${fixture.id}`;
+        const raw = decodeBoundedUtf8(Buffer.from(prepared.contentBase64, 'base64'), label);
         if (shape.discriminator) {
-          const label = `Schema lifecycle fixture ${fixture.id}`;
           assertSchemaLifecycleFixtureDiscriminator(
-            decodeBoundedUtf8(Buffer.from(prepared.contentBase64, 'base64'), label),
+            raw,
             fixture.bytes,
             shape.discriminator.path,
             shape.discriminator.value,
             label,
           );
+        }
+        const issues = schemaLifecycleShapeIssues(parseBoundedJsonObject(raw, { label, maximumBytes: fixture.bytes }), shape);
+        if (issues.length) {
+          throw new TypeError(`${label} does not match its declared shape: ${issues.slice(0, 3).join('; ')}.`);
         }
       }
     }

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { createCase } from '../packages/cases/case-model.mts';
+import { buildWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
+import { compareInWorker, selectInWorker } from '../frontend/src/lib/workspace-backup-comparison-worker.ts';
 import { richBulkSessionStore } from './bulk-session-fixture.mts';
 import { BROWSER_LOCAL_COLLECTIONS, BULK_SESSIONS_COLLECTION, CASES_COLLECTION, PROFILES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import {
@@ -57,6 +59,55 @@ class ControlledWorker {
   reply(value: unknown) { this.onmessage?.(new MessageEvent('message', { data: value })); }
   factory = () => this as unknown as Worker;
 }
+
+test('backup worker replies must match the reviewed records and encryption state', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  const workers: ControlledWorker[] = [];
+  class BackupWorker extends ControlledWorker {
+    constructor() { super(); workers.push(this); }
+  }
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: BackupWorker });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'Worker', previous);
+    else Reflect.deleteProperty(globalThis, 'Worker');
+  });
+
+  async function respond<T>(pending: Promise<T>, reply?: unknown) {
+    const worker = workers.pop()!;
+    const [request] = worker.messages;
+    assert.ok(request);
+    worker.reply(reply === undefined ? await runLocalDataWorkerRequest(request) : reply);
+    assert.equal(worker.terminated, 1);
+    return pending;
+  }
+  const input = (archive: unknown) => ({ file: new Blob([JSON.stringify(archive)]), passphrase: '' });
+  const archive = await buildWorkspaceArchive({ cases }, { generatedAt: NOW });
+  const a = input(await buildWorkspaceArchive({}, { generatedAt: NOW })), b = input(archive);
+  const controller = new AbortController();
+  const { signal } = controller;
+  const report = await respond(compareInWorker(a, b, signal));
+  const key = cases[0]!.id;
+  assert.equal(report.sections.find(row => row.id === 'cases')?.changes?.[0]?.state, 'Only B');
+  const selection = { source: b, identity: report.second, choices: [{ section: 'cases', key }] } as const;
+  const selected = await respond(selectInWorker(selection, signal));
+  assert.deepEqual(selected.subset.sections.cases, archive.sections.cases);
+
+  const unreadable = /Could not read the backup review/u;
+  const result = { kind: 'backup-records-selected', result: selected };
+  const other = { ...selection, choices: [{ section: 'cases', key: 'another-case' }] } as const;
+  await assert.rejects(respond(selectInWorker(other, signal), result), unreadable);
+  await assert.rejects(respond(selectInWorker(selection, signal), {
+    ...result, result: { ...selected, encrypted: true },
+  }), unreadable);
+  await assert.rejects(respond(compareInWorker(a, b, signal), null), unreadable);
+  await assert.rejects(respond(compareInWorker(a, b, signal), { kind: 'backups-compared', result: { ...report, sections: null } }), unreadable);
+  await assert.rejects(respond(compareInWorker(a, b, signal), { kind: 'error', detail: 'Cannot read backup B' }), /Cannot read backup B/u);
+
+  const cancelled = selectInWorker(selection, signal);
+  controller.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  assert.equal(workers.pop()!.terminated, 1);
+});
 
 const largeCapturedCollection = capture(BULK_SESSIONS_COLLECTION, richBulkSessionStore(1_100));
 const largeDocument = BULK_SESSIONS_COLLECTION.normalize(richBulkSessionStore(1_100));

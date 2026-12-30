@@ -105,5 +105,5 @@ export async function readPackagedCaseReview(review: BrowserInvestigationPackage
   const attachments = matchCaseReviewFiles(candidate.record, review.entries.filter(item => item.entry.id !== candidate.entryId && item.state === 'identity_verified')
     .map(item => ({ id: item.entry.id, digestSha256: item.entry.contentDigestSha256, byteLength: item.entry.byteLength })));
   return { ...candidate, attachments, missing: attachments.filter(item => !item.entries.length),
-    files: review.contents, encryption: review.encryption };
+    files: review.contents, encryption: review.encryption, handoffSha256: review.encryption === 'verified' ? review.handoffSha256 : undefined };
 }

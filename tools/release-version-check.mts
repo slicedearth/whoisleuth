@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -17,8 +19,11 @@ import {
 import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/case-portability-lifecycle.mts';
 import { buildCaseSupportedContractBaseline, type CaseSupportedContractBaseline } from '../packages/contracts/case-supported-contract-baseline.mts';
 import { assertCaseSupportedContractTransition, CASE_SUPPORTED_CONTRACT_BASELINE_PATH } from './case-supported-contract-baseline.mts';
-import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';
+import { readBoundedStableRegularFileSync, requireJsonRecord as record } from './maintainer-tool-helpers.mts';
 import { CLI_PACKAGE_SUPPORT_FILES } from './cli-package-contract.mts';
+import { cliContractRecordPath, RELEASE_FIXTURES_PATH, RELEASE_VERSION_CHECK_SCHEMA, RELEASE_VERSION_CHECK_VERSION } from './release-version-contract.mts';
+
+export { RELEASE_VERSION_CHECK_SCHEMA, RELEASE_VERSION_CHECK_VERSION } from './release-version-contract.mts';
 
 type JsonRecord = Record<string, unknown>;
 type WritableLike = { write(value: string): unknown };
@@ -42,20 +47,40 @@ export type ReleaseVersionDerivedOutputIdentity = Readonly<{
   checkedReports: number;
 }>;
 
-export const RELEASE_VERSION_CHECK_SCHEMA = 'whoisleuth.release-version-check';
-export const RELEASE_VERSION_CHECK_VERSION = 2;
 export const MAX_RELEASE_VERSION_LENGTH = MAX_SEMANTIC_VERSION_LENGTH;
 export const MAX_RELEASE_MANIFEST_BYTES = 2 * 1024 * 1024;
 export const MAX_RELEASE_DERIVED_REPORTS = 1_000;
 export const MAX_RELEASE_TAGS = 1_000;
+/**
+ * Tools whose own code decides bytes that users receive: the embedded build
+ * identity, worker manifest and notices of the website, and the compiler
+ * settings, manifest, file list and notices of the CLI archive. Tools that only
+ * check, measure or refuse an output are not listed, and neither are the two
+ * locally assembled companions, which have versions of their own.
+ */
+const RELEASE_OUTPUT_PRODUCERS = Object.freeze([
+  'frontend/build-identity.ts',
+  'tools/cli-package-contract.mts',
+  'tools/cli-package.mts',
+  'tools/cli-source-executable.mts',
+  'tools/frontend-worker-build.mts',
+  'tools/maintainer-tool-helpers.mts',
+  'tools/package-source.mts',
+  'tools/third-party-notices.mts',
+] as const);
+/** This check also runs before installation, so the list is fixed and its test compares it with the real import graphs. */
 export const RELEASE_IDENTITY_PATHS = Object.freeze([
   '.nvmrc',
   ...CLI_PACKAGE_SUPPORT_FILES.map(([source]) => source),
+  ...RELEASE_OUTPUT_PRODUCERS,
+  // The notices copy a retained licence when an installed package has none.
+  'LICENSES',
   'bin',
   'cli',
   'frontend/package.json',
   'frontend/src',
   'frontend/static',
+  'frontend/tsconfig.json',
   'frontend/vite.config.ts',
   'lib',
   'netlify/functions',
@@ -64,10 +89,15 @@ export const RELEASE_IDENTITY_PATHS = Object.freeze([
   'package.json',
   'packages',
   'server.mts',
+  'tsconfig.json',
 ] as const);
 
 const FULL_SHA = /^[a-f0-9]{40}$/u;
 const MAX_GIT_OUTPUT_BYTES = 1024 * 1024;
+const CLI_CONTRACT_CHECK_TIMEOUT_MS = 120_000;
+/** The first release whose own tag holds its CLI record. The record of 2.14.0 was written after that release. */
+const FIRST_RECORDED_CLI_RELEASE = '3.0.0';
+const RELEASE_FIXTURE_PATH = /^test\/fixtures\/cli-release-\d+\.\d+\.\d+\/./u;
 
 export function normalizeSemanticVersion(value: unknown): string {
   return normalizeBoundedSemanticVersion(value, 'Release');
@@ -142,7 +172,7 @@ function assertCompleteReleaseHistory(repositoryRoot: string): void {
   }
 }
 
-export function inspectReleaseVersionIdentity(
+function inspectReleaseInputs(
   repositoryRoot: string,
   expectedTag: string,
 ): ReleaseVersionIdentity {
@@ -175,6 +205,43 @@ export function inspectReleaseVersionIdentity(
   return Object.freeze({ state: 'tagged_current_sources', checkedPaths: RELEASE_IDENTITY_PATHS.length });
 }
 
+/**
+ * Fails when the build breaks a CLI record or offers something that no record
+ * holds. Reading the contract needs the installed packages, which this module
+ * must load without, so the check runs as a process of its own.
+ */
+export function inspectReleaseCliContract(repositoryRoot: string): void {
+  const child = spawnSync(process.execPath, [path.join(repositoryRoot, 'tools/cli-public-contract.mts'), '--release'], {
+    cwd: repositoryRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'ignore', 'pipe'],
+    timeout: CLI_CONTRACT_CHECK_TIMEOUT_MS,
+    maxBuffer: MAX_GIT_OUTPUT_BYTES,
+  });
+  if (!child.error && child.status === 0) return;
+  // Exit 2 carries the reason. Anything else means that the check itself did not run.
+  if (!child.error && child.status === 2 && child.stderr.trim()) throw new Error(child.stderr.trim());
+  throw new Error('The CLI contract could not be checked. Install the locked dependencies, then run node tools/cli-public-contract.mts --release.');
+}
+
+/**
+ * The gate for a version that is about to be released. Release assembly calls
+ * it directly, so everything that a release has to satisfy, and a contribution
+ * does not, belongs here.
+ */
+export function inspectReleaseVersionIdentity(
+  repositoryRoot: string,
+  expectedTag: string,
+  inspectCliContract: (repositoryRoot: string) => void = inspectReleaseCliContract,
+): ReleaseVersionIdentity {
+  const identity = inspectReleaseInputs(repositoryRoot, expectedTag);
+  if (compareStableVersions(expectedTag.slice(1).split(/[-+]/u)[0]!, FIRST_RECORDED_CLI_RELEASE) >= 0) {
+    assertTaggedCliRecords(repositoryRoot, reachableReleaseTags(repositoryRoot));
+    inspectCliContract(repositoryRoot);
+  }
+  return identity;
+}
+
 function stableVersionParts(value: string): readonly [string, string, string] {
   const version = normalizeBoundedStableSemanticVersion(value, 'Release tag');
   const parts = version.split('.');
@@ -193,6 +260,93 @@ function compareStableVersions(left: string, right: string): number {
   return 0;
 }
 
+/** The final releases among some tags, oldest first. */
+function stableTagVersions(tagNames: readonly string[]): string[] {
+  return tagNames.flatMap((tagName) => {
+    if (typeof tagName !== 'string' || !/^v\d+\.\d+\.\d+$/u.test(tagName)) return [];
+    try {
+      return [normalizeBoundedStableSemanticVersion(tagName.slice(1), 'Release tag')];
+    } catch {
+      return [];
+    }
+  }).sort(compareStableVersions);
+}
+
+function reachableReleaseTags(repositoryRoot: string): readonly string[] {
+  const output = requireSuccessfulGit(
+    git(repositoryRoot, ['tag', '--merged', 'HEAD', '--list', 'v*']),
+    'Release identity could not inspect reachable semantic-version tags.',
+  );
+  return output.split('\n').filter(Boolean);
+}
+
+/** The release fixtures that a tag holds, each with the name that Git gives its content. */
+function taggedReleaseFixtures(repositoryRoot: string, version: string): ReadonlyMap<string, string> {
+  const listing = requireSuccessfulGit(
+    git(repositoryRoot, ['ls-tree', '-r', '-z', '--full-tree', `refs/tags/v${version}`, '--', `${RELEASE_FIXTURES_PATH}/`]),
+    `Release identity could not list the release fixtures of tag v${version}.`,
+  );
+  return new Map(listing.split('\0').flatMap((entry) => {
+    const [details = '', filename = ''] = entry.split('\t');
+    return RELEASE_FIXTURE_PATH.test(filename) ? [[filename, details.split(' ')[2]!] as const] : [];
+  }));
+}
+
+/** Whether a file in the checkout has exactly the content that Git gave this name. */
+function hasTaggedContent(filename: string, objectName: string): boolean {
+  let bytes: Uint8Array;
+  try {
+    bytes = readBoundedStableRegularFileSync(filename, MAX_RELEASE_MANIFEST_BYTES, 'Release fixture', 0);
+  } catch {
+    return false;
+  }
+  return createHash(objectName.length === 64 ? 'sha256' : 'sha1')
+    .update(`blob ${bytes.byteLength}\0`).update(bytes).digest('hex') === objectName;
+}
+
+/**
+ * Compares the CLI records and the other fixtures of each release with every
+ * reachable release tag. The digests beside the contract check can be edited
+ * together with a record, but a tag keeps what was released. A checkout may add
+ * records of later releases. It may not lose or change one, or add one for a
+ * release that a tag already covers. Without a tag from 3.0.0 or later there is
+ * nothing to compare yet. Returns the number of tags that were compared.
+ */
+export function assertTaggedCliRecords(repositoryRoot: string, tagNames: readonly string[]): number {
+  if (tagNames.length > MAX_RELEASE_TAGS) throw new TypeError('Release tag inventory exceeds its bound.');
+  const isRecorded = (version: string) => compareStableVersions(version, FIRST_RECORDED_CLI_RELEASE) >= 0;
+  const versions = stableTagVersions(tagNames).filter(isRecorded);
+  if (!versions.length) return 0;
+  const fixtures = path.join(repositoryRoot, RELEASE_FIXTURES_PATH);
+  const recordOf = (release: string) => `${RELEASE_FIXTURES_PATH}/${cliContractRecordPath(release)}`;
+  const present = (existsSync(fixtures) ? readdirSync(fixtures) : [])
+    .flatMap((name) => /^cli-release-(\d+\.\d+\.\d+)$/u.exec(name)?.[1] ?? [])
+    .filter(isRecorded)
+    .flatMap((release) => readdirSync(path.join(fixtures, `cli-release-${release}`))
+      .map(name => ({ release, filename: `${RELEASE_FIXTURES_PATH}/cli-release-${release}/${name}` })));
+  const compared = new Set<string>();
+  for (const version of versions) {
+    const tagged = taggedReleaseFixtures(repositoryRoot, version);
+    const first = `${version.split('.')[0]}.0.0`;
+    if (!tagged.has(recordOf(first))) throw new Error(`Release tag v${version} holds no CLI contract record of ${first}.`);
+    for (const [filename, objectName] of tagged) {
+      if (compared.has(`${filename} ${objectName}`)) continue;
+      const location = path.join(repositoryRoot, filename);
+      if (!hasTaggedContent(location, objectName)) {
+        throw new Error(`${filename} ${existsSync(location) ? 'was changed' : 'is missing'} since release v${version}. Restore it from that tag. A later release gets a record of its own.`);
+      }
+      compared.add(`${filename} ${objectName}`);
+    }
+    for (const { release, filename } of present) {
+      if (compareStableVersions(release, version) <= 0 && !tagged.has(filename)) {
+        const label = filename === recordOf(release) ? `The CLI contract record of ${release}` : filename;
+        throw new Error(`${label} is not in release tag v${version}. A release that is already published cannot be recorded afterwards.`);
+      }
+    }
+  }
+  return versions.length;
+}
+
 export function selectPublicCompatibilityVersion(
   currentVersion: string,
   tagNames: readonly string[],
@@ -202,16 +356,7 @@ export function selectPublicCompatibilityVersion(
   if (!Array.isArray(tagNames) || tagNames.length < 1 || tagNames.length > MAX_RELEASE_TAGS) {
     throw new TypeError('Release tag inventory is missing or exceeds its bound.');
   }
-  const candidates = tagNames.flatMap((tagName) => {
-    if (typeof tagName !== 'string' || !/^v\d+\.\d+\.\d+$/u.test(tagName)) return [];
-    try {
-      const version = normalizeBoundedStableSemanticVersion(tagName.slice(1), 'Release tag');
-      return mode === 'contribution' || compareStableVersions(version, current) < 0 ? [version] : [];
-    } catch {
-      return [];
-    }
-  });
-  candidates.sort(compareStableVersions);
+  const candidates = stableTagVersions(tagNames).filter((version) => mode === 'contribution' || compareStableVersions(version, current) < 0);
   const selected = candidates.at(-1);
   if (!selected) throw new TypeError(`No preceding public release tag is reachable before version ${current}.`);
   if (mode === 'contribution' && compareStableVersions(selected, current) > 0) {
@@ -226,11 +371,7 @@ export function inspectPublicCompatibilityVersion(
   mode: ReleaseCheckMode = 'release',
 ): string {
   assertCompleteReleaseHistory(repositoryRoot);
-  const output = requireSuccessfulGit(
-    git(repositoryRoot, ['tag', '--merged', 'HEAD', '--list', 'v*']),
-    'Release identity could not inspect reachable semantic-version tags.',
-  );
-  const tags = output.split('\n').filter(Boolean);
+  const tags = reachableReleaseTags(repositoryRoot);
   const actual = selectPublicCompatibilityVersion(currentVersion, tags, mode);
   const baseline = requireSuccessfulGit(
     git(repositoryRoot, ['show', `refs/tags/v${actual}:${CASE_SUPPORTED_CONTRACT_BASELINE_PATH}`]),
@@ -240,6 +381,7 @@ export function inspectPublicCompatibilityVersion(
     JSON.parse(baseline) as CaseSupportedContractBaseline,
     buildCaseSupportedContractBaseline(),
   );
+  assertTaggedCliRecords(repositoryRoot, tags);
   return actual;
 }
 
@@ -347,7 +489,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
         `Version: ${manifestReport.releaseVersion}`,
         'Manifest lockstep: pass',
         `Public compatibility boundary: v${publicBoundary}`,
-        'Release identity: not assessed; run npm run release:check before release assembly',
+        'Release identity and unrecorded CLI additions: not assessed; run npm run release:check before release assembly',
         'Package publishing: disabled',
         '',
       ].join('\n'));

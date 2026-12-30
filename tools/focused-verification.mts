@@ -2,7 +2,8 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import { createHostedBrowserWorkspace, runHostedBrowserWorkspace } from './hoste
 import { assertFrontendBuildIntegrity } from './frontend-build-integrity.mts';
 import { playwrightRunArtifacts } from './playwright-run-artifacts.mts';
 import {
+  assertPlaywrightExecution,
   readPlaywrightResultData,
   MAX_PLAYWRIGHT_RESULTS_BYTES,
   playwrightReportedSpecFiles,
@@ -21,8 +23,10 @@ import {
   summarizePlaywrightResults,
   isCleanPlaywrightRun,
 } from './playwright-results-summary.mts';
+import { compilerHeapOptions } from './compiler-heap.mts';
+import { assertFocusedTestCoverage, focusedTestArguments } from './focused-test-results.mts';
 import { inspectVerificationArtifacts } from './verification-artifact-status.mts';
-import { localPortIsFree, npmInvocation } from './maintainer-tool-helpers.mts';
+import { localPortIsFree, npmInvocation, readBoundedStableRegularFileSync } from './maintainer-tool-helpers.mts';
 import { isNodeIntegrationTest } from './toolchain-compatibility.mts';
 import {
   createVerificationOwnershipPlan,
@@ -31,12 +35,14 @@ import {
   type VerificationBrowserReason,
   type VerificationOwnershipPlan,
 } from './verification-ownership.mts';
+import { OPT_IN_LOCAL_CHECKS } from './verification-policy.mts';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PLAYWRIGHT_CLI = path.join(REPOSITORY_ROOT, 'node_modules', '@playwright', 'test', 'cli.js');
 const DEFAULT_PLAYWRIGHT_PORT = 4180;
 const MAX_PORT_SEARCH = 100;
 const MAX_GIT_OUTPUT_BYTES = 2 * 1024 * 1024;
+const MAX_TEST_RESULTS_BYTES = 1024 * 1024;
 
 type FocusedCommand = Readonly<{
   id: string;
@@ -45,6 +51,19 @@ type FocusedCommand = Readonly<{
   args: readonly string[];
   environment?: Readonly<Record<string, string>>;
 }>;
+
+type GeneratedOutput = 'unit' | 'browser';
+
+/** Commands that leave ignored output in this checkout, by cleanup group. Incremental compiler caches are kept on purpose. */
+const GENERATED_OUTPUT = new Map<string, GeneratedOutput>([
+  ['typecheck', 'browser'],
+  ['check', 'browser'],
+  ['architecture:check', 'browser'],
+  ['build', 'browser'],
+  ['frontend:loading-report', 'browser'],
+  ['local:package:check', 'browser'],
+  ['test:coverage', 'unit'],
+]);
 
 export type FocusedVerificationOptions = Readonly<{
   list: boolean;
@@ -62,10 +81,11 @@ export type FocusedVerificationExecution = Readonly<{
   commands: readonly FocusedCommand[];
   browserSpecs: readonly string[];
   reuseBuild: boolean;
-  cleanupBrowserArtifacts: boolean;
   deferredSpecialisedChecks: readonly SpecialisedCheck[];
   deferredBrowserSpecs: readonly string[];
   deferredIntegrationChecks: readonly string[];
+  /** Opt-in suites that the changed files belong to. This command never runs them. */
+  optInLocalChecks: readonly Readonly<{ id: string; command: string }>[];
 }>;
 
 type SpecialisedExecution = Readonly<{ script: string }> | 'focused-tests' | 'delivery-only';
@@ -304,7 +324,7 @@ export function buildFocusedVerificationExecution(
     commands.push(Object.freeze({
       id: `typecheck (${project})`, executable: process.execPath,
       selectedBy,
-      args: Object.freeze([path.join(REPOSITORY_ROOT, 'node_modules/typescript/bin/tsc'), '--noEmit', '-p', project]),
+      args: Object.freeze([...compilerHeapOptions(project), path.join(REPOSITORY_ROOT, 'node_modules/typescript/bin/tsc'), '--noEmit', '-p', project]),
     }));
   }
 
@@ -335,19 +355,15 @@ export function buildFocusedVerificationExecution(
   if (baseCommit !== 'HEAD' && !/^[a-f0-9]{40}$/u.test(baseCommit)) throw new TypeError('Use a resolved whitespace baseline.');
   commands.push(Object.freeze({ id: 'diff-whitespace', selectedBy: plan.changedPaths, executable: 'git', args: Object.freeze(['diff', '--check', baseCommit, '--']) }));
 
-  const producesBrowserArtifacts = frontendChanged
-    || browserSpecs.length > 0
-    || commands.some((command) => command.id === 'build' || command.id === 'frontend:loading-report');
-
   return Object.freeze({
     scope: options.iteration ? 'iteration' : requested ? 'browser-subset' : 'integration',
     commands: Object.freeze(commands),
     browserSpecs,
     reuseBuild,
-    cleanupBrowserArtifacts: producesBrowserArtifacts,
     deferredSpecialisedChecks: Object.freeze([...deferred].sort()),
     deferredBrowserSpecs: Object.freeze(plan.focusedBrowserChecks.filter(spec => !browserSpecs.includes(spec))),
     deferredIntegrationChecks: Object.freeze(options.iteration ? integrationChecks : []),
+    optInLocalChecks: Object.freeze(OPT_IN_LOCAL_CHECKS.filter(({ suite }) => plan.changedPaths.some(file => suite.test(file)))),
   });
 }
 
@@ -379,6 +395,11 @@ function renderBrowserReasons(plan: VerificationOwnershipPlan, specs: readonly s
   return lines;
 }
 
+function renderOptInChecks({ optInLocalChecks }: FocusedVerificationExecution): readonly string[] {
+  return optInLocalChecks.map(({ id, command }) => (
+    `Separate local check, not run by this command or by hosted checks: ${id}. The selected browser tests do not cover it. Run ${command}.`));
+}
+
 export function renderExecutionPlan(
   plan: VerificationOwnershipPlan,
   execution: FocusedVerificationExecution,
@@ -408,36 +429,53 @@ export function renderExecutionPlan(
       ? `${execution.deferredBrowserSpecs.length} planned specs (reasons below)` : execution.deferredBrowserSpecs.join(', ')}.`] : []),
     ...renderBrowserReasons(plan, execution.scope === 'iteration' ? execution.deferredBrowserSpecs : execution.browserSpecs),
     ...(execution.deferredIntegrationChecks.length ? [`Integration execution deferred: ${execution.deferredIntegrationChecks.join(', ')}.`] : []),
+    ...renderOptInChecks(execution),
     ...(execution.scope === 'iteration'
       ? ['Iteration is not integration acceptance. Run the same selection without --iteration before completing the batch.'] : []),
     ...(execution.scope === 'browser-subset'
       ? [`Local browser subset: ${execution.browserSpecs.length} of ${plan.focusedBrowserChecks.length} selected specs. This is not the full local browser plan.`] : []),
-    'This focused result covers the listed paths and checks only. Complete hosted checks are required before merge; release checks remain separate.',
+    'This plan covers the listed paths and checks only. Complete hosted checks are required before merge; release checks remain separate.',
     `Optional full local CI reproduction: npm run ${plan.fullVerificationScript} -- --list. Omit -- --list to execute it.`,
     'Timing-sensitive changes also require npm run test:e2e:stress. Release-only checks, including the production dependency audit, follow docs/releasing.md.',
   ];
   return `${lines.join('\n')}\n`;
 }
 
-function runCommand(command: FocusedCommand): void {
+/** A signal stopped the check, so it neither passed nor failed. */
+export class FocusedInterruption extends Error {}
+
+/** Runs one planned command and returns what it covered, where its exit status alone does not say. */
+function runCommand(command: FocusedCommand, repositoryRoot: string, environment: NodeJS.ProcessEnv): string {
   process.stdout.write(`\n> ${command.id}\n`);
   const discovery = command.id === 'browser-discovery';
-  const child = spawnSync(command.executable, command.args, {
-    cwd: REPOSITORY_ROOT,
-    env: { ...process.env, ...command.environment },
-    stdio: discovery ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-    encoding: 'utf8',
-    maxBuffer: MAX_PLAYWRIGHT_RESULTS_BYTES,
-  });
-  if (child.error) throw child.error;
-  if (child.status !== 0) {
-    if (discovery) process.stderr.write(child.stderr || child.stdout || '');
-    throw new Error(`${command.id} failed with exit code ${child.status ?? 2}.`);
-  }
-  if (discovery) {
-    const specs = command.args.filter(arg => arg.endsWith('.spec.ts'));
-    assertFocusedBrowserCoverage(specs, JSON.parse(child.stdout));
-    process.stdout.write(`Discovered every selected browser specification (${specs.length}).\n`);
+  const tests = command.id === 'focused-unit' || command.id === 'focused-integration'
+    ? command.args.filter(arg => /^test\/[^/]+\.test\.mts$/u.test(arg)) : null;
+  const directory = tests && mkdtempSync(path.join(tmpdir(), 'whoisleuth-focused-'));
+  try {
+    const results = directory && path.join(directory, 'results.json');
+    const child = spawnSync(command.executable, results ? focusedTestArguments(command.args, results) : command.args, {
+      cwd: repositoryRoot,
+      env: { ...environment, ...command.environment },
+      stdio: discovery ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+      encoding: 'utf8',
+      maxBuffer: MAX_PLAYWRIGHT_RESULTS_BYTES,
+    });
+    if (child.error) throw child.error;
+    if (child.signal) throw new FocusedInterruption(`${command.id} was stopped by ${child.signal}.`);
+    if (child.status !== 0) {
+      if (discovery) process.stderr.write(child.stderr || child.stdout || '');
+      throw new Error(`${command.id} failed with exit code ${child.status ?? 2}.`);
+    }
+    if (discovery) {
+      const specs = command.args.filter(arg => arg.endsWith('.spec.ts'));
+      assertFocusedBrowserCoverage(specs, JSON.parse(child.stdout));
+      process.stdout.write(`Discovered every selected browser specification (${specs.length}).\n`);
+      return 'lists specifications, runs none';
+    }
+    return tests && results ? assertFocusedTestCoverage(tests,
+      JSON.parse(readBoundedStableRegularFileSync(results, MAX_TEST_RESULTS_BYTES, 'Focused test results').toString('utf8'))) : '';
+  } finally {
+    if (directory) rmSync(directory, { recursive: true, force: true });
   }
 }
 
@@ -453,7 +491,26 @@ async function selectPlaywrightPort(): Promise<number> {
   throw new Error(`Could not find a free local Playwright port from ${first}.`);
 }
 
-export async function runFocusedBrowserSpecs(specs: readonly string[]): Promise<void> {
+/** Accepts one finished lane only when each of its specifications ran and passed at the first attempt. */
+export function acceptFocusedBrowserLane(
+  lane: ReturnType<typeof focusedBrowserLanes>[number],
+  run: Readonly<{ exitCode: number; report: unknown }>,
+): string {
+  const summary = summarizePlaywrightResults(run.report, `focused ${lane.kind}`);
+  process.stdout.write(renderPlaywrightResultSummary(summary));
+  if (run.exitCode !== 0 || !isCleanPlaywrightRun(summary)) {
+    throw new Error(
+      `Focused browser verification was not clean: ${summary.passed}/${summary.total} passed, ${summary.failed} failed, ${summary.flaky} flaky, ${summary.retried} retried, ${summary.skipped} skipped, ${summary.runErrors.length} run error classes; truncated: ${summary.truncated}.`,
+    );
+  }
+  assertPlaywrightExecution(run.report, { [lane.project]: lane.specs });
+  return `${lane.specs.length} specification(s), ${summary.passed} test(s) with setup`;
+}
+
+/** Runs one planned step and keeps its outcome. */
+type FocusedAttempt = (id: string, run: () => string | Promise<string>) => Promise<void>;
+
+async function runFocusedBrowserSpecs(specs: readonly string[], attempt: FocusedAttempt): Promise<void> {
   const lanes = focusedBrowserLanes(specs);
   if (!lanes.length) throw new Error('Focused browser verification requires selected specifications.');
   const port = await selectPlaywrightPort();
@@ -479,8 +536,8 @@ export async function runFocusedBrowserSpecs(specs: readonly string[]): Promise<
   process.on('SIGTERM', onTerminate);
 
   try {
-    await runHostedBrowserWorkspace(workspace, async () => {
-      for (const lane of lanes) {
+    const exit = await runHostedBrowserWorkspace(workspace, async () => {
+      for (const lane of lanes) await attempt(browserStep(lane), async () => {
         const laneEnvironment = { ...environment, WHOISLEUTH_PLAYWRIGHT_RUN_KIND: lane.kind,
           WHOISLEUTH_PLAYWRIGHT_SHARD: '', WHOISLEUTH_E2E_PERFORMANCE_FIRST: '1' };
         const exitCode = await runPlaywrightProcess([
@@ -495,33 +552,133 @@ export async function runFocusedBrowserSpecs(specs: readonly string[]): Promise<
           env: laneEnvironment,
           signal: interruption.signal,
         });
-        if (requestedSignal) throw new Error(`Focused browser verification was interrupted by ${requestedSignal}.`);
+        if (requestedSignal) throw new FocusedInterruption(`Focused browser verification was interrupted by ${requestedSignal}.`);
 
         const resultPath = path.join(workspace.root, playwrightRunArtifacts(laneEnvironment).jsonResults);
         if (!existsSync(resultPath)) throw new Error('Focused Playwright results were not written.');
-        const report = readPlaywrightResultData(resultPath);
-        assertFocusedBrowserCoverage(lane.specs, report);
-        const summary = summarizePlaywrightResults(report, `focused ${lane.kind}`);
-        process.stdout.write(renderPlaywrightResultSummary(summary));
-        if (exitCode !== 0 || !isCleanPlaywrightRun(summary)) {
-          throw new Error(
-            `Focused browser verification was not clean: ${summary.passed}/${summary.total} passed, ${summary.failed} failed, ${summary.flaky} flaky, ${summary.retried} retried, ${summary.skipped} skipped, ${summary.runErrors.length} run error classes; truncated: ${summary.truncated}.`,
-          );
-        }
+        const covered = acceptFocusedBrowserLane(lane, { exitCode, report: readPlaywrightResultData(resultPath) });
         if (!(await localPortIsFree(port))) throw new Error(`Focused Playwright left port ${port} occupied.`);
-      }
+        return covered;
+      });
       return 0;
     }, () => requestedSignal !== null);
+    // A signal can still arrive while the last lane is being checked or its workspace removed.
+    if (exit !== 0) throw new FocusedInterruption(`Focused browser verification was interrupted by ${requestedSignal}.`);
   } finally {
     process.removeListener('SIGINT', onInterrupt);
     process.removeListener('SIGTERM', onTerminate);
   }
 }
 
-export async function main(args = process.argv.slice(2)): Promise<number> {
-  let cleanupBrowserArtifacts = false;
-  let existingArtifacts: readonly string[] = [];
+/** Runs the commands, then removes only the output that they generated, whether or not they all passed. */
+export async function runFocusedCommands(
+  commands: readonly FocusedCommand[],
+  run: (command: FocusedCommand) => void | Promise<void>,
+  afterwards: () => Promise<void> = async () => {},
+  repositoryRoot = REPOSITORY_ROOT,
+): Promise<void> {
+  const preserve = (await inspectVerificationArtifacts('none', false, { repositoryRoot })).remaining;
+  const generated = new Set<GeneratedOutput>();
   let failure: unknown;
+  try {
+    for (const command of commands) {
+      // A command can write its output and then fail, so the output is claimed before the command starts.
+      const output = GENERATED_OUTPUT.get(command.id);
+      if (output) generated.add(output);
+      await run(command);
+    }
+    await afterwards();
+  } catch (error) {
+    failure = error;
+  }
+  if (generated.size) {
+    try {
+      const [only] = generated;
+      const cleanup = await inspectVerificationArtifacts(generated.size > 1 ? 'all' : only, false, { preserve, repositoryRoot });
+      process.stdout.write(`Focused verification cleanup removed ${cleanup.removed.length} new generated path(s); pre-existing paths were preserved.\n`);
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (failure) throw failure;
+}
+
+type FocusedStep = { outcome: 'passed' | 'failed' | 'interrupted' | 'not reached'; covered: string };
+
+const browserStep = (lane: ReturnType<typeof focusedBrowserLanes>[number]) => `browser-${lane.kind}`;
+
+/** States what the run established, from the recorded steps. Anything planned that did not run is named, with the reason. */
+function renderFocusedResult(execution: FocusedVerificationExecution, steps: ReadonlyMap<string, FocusedStep>, accepted: boolean): string {
+  const group = (outcome: FocusedStep['outcome'], label: string) => {
+    const matches = [...steps].filter(([, step]) => step.outcome === outcome);
+    return matches.length ? [`${label} (${matches.length}): ${matches.map(([id, step]) => step.covered ? `${id} [${step.covered}]` : id).join(', ')}.`] : [];
+  };
+  const deferred = [
+    ...execution.deferredSpecialisedChecks.map(check => SPECIALISED_EXECUTION[check] === 'delivery-only' ? `${check} (delivery only)` : check),
+    ...(execution.deferredIntegrationChecks.length ? [`${execution.deferredIntegrationChecks.length} integration test file(s)`] : []),
+    ...(execution.deferredBrowserSpecs.length ? [`${execution.deferredBrowserSpecs.length} browser specification(s)`] : []),
+  ];
+  const tested = [...steps].some(([id, step]) => step.outcome === 'passed' && /^(?:focused-|test:|browser-(?!discovery))/u.test(id));
+  const scope = { integration: 'the focused plan', iteration: 'an iteration, which is not integration acceptance',
+    'browser-subset': 'a browser subset, which is not the full local browser plan' }[execution.scope];
+  return `${[
+    '',
+    accepted ? 'Focused verification passed for the listed scope.' : 'Focused verification did not pass. Nothing below accepts the change.',
+    `Scope: ${scope}, on this computer (${process.platform}).`,
+    ...group('passed', 'Passed'),
+    ...group('failed', 'Failed'),
+    ...group('interrupted', 'Interrupted'),
+    ...group('not reached', 'Planned but not reached'),
+    ...(deferred.length ? [`Deferred by the plan: ${deferred.join(', ')}.`] : []),
+    ...renderOptInChecks(execution),
+    ...(tested ? [] : ['No whole test command passed in this run.']),
+    'Hosted and release checks are separate and did not run here. Report any checks not run when opening a pull request; complete hosted verification remains required before merge.',
+  ].join('\n')}\n`;
+}
+
+/** Runs a plan and reports its result. Only a run in which every planned step passed returns 0. */
+export async function executeFocusedVerification(
+  execution: FocusedVerificationExecution,
+  { repositoryRoot = REPOSITORY_ROOT, environment = process.env, runBrowser = runFocusedBrowserSpecs }: Readonly<{
+    repositoryRoot?: string;
+    environment?: NodeJS.ProcessEnv;
+    runBrowser?: typeof runFocusedBrowserSpecs;
+  }> = {},
+): Promise<number> {
+  // Each step starts as not reached, so one that never reports back cannot read as passed.
+  const steps = new Map<string, FocusedStep>([
+    ...execution.commands.map(command => command.id), ...focusedBrowserLanes(execution.browserSpecs).map(browserStep),
+  ].map((id): [string, FocusedStep] => [id, { outcome: 'not reached', covered: '' }]));
+  const attempt: FocusedAttempt = async (id, run) => {
+    try {
+      const covered = await run();
+      steps.set(id, { outcome: 'passed', covered });
+    } catch (error) {
+      steps.set(id, { outcome: error instanceof FocusedInterruption ? 'interrupted' : 'failed', covered: '' });
+      throw error;
+    }
+  };
+  let accepted = false;
+  try {
+    if (execution.reuseBuild) {
+      if (!existsSync(path.join(repositoryRoot, 'frontend', 'build'))) {
+        throw new Error('No frontend build to verify. Run npm run build before using --reuse-build.');
+      }
+      assertFrontendBuildIntegrity(repositoryRoot);
+    }
+    await runFocusedCommands(execution.commands, command => attempt(command.id, () => runCommand(command, repositoryRoot, environment)), async () => {
+      if (execution.browserSpecs.length) await runBrowser(execution.browserSpecs, attempt);
+    }, repositoryRoot);
+    if ([...steps.values()].some(step => step.outcome !== 'passed')) throw new Error('Focused verification ended before every planned check had run.');
+    accepted = true;
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : 'Focused verification failed.'}\n`);
+  }
+  process.stdout.write(renderFocusedResult(execution, steps, accepted));
+  return accepted ? 0 : 2;
+}
+
+export async function main(args = process.argv.slice(2)): Promise<number> {
   try {
     const options = parseFocusedVerificationOptions(args);
     if (options.review && (process.env.CI || !process.stdin.isTTY || !process.stdout.isTTY)) {
@@ -535,7 +692,10 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
     const plan = await createVerificationOwnershipPlan(changes?.paths ?? options.paths, changes?.removedBrowserSpecs, changes ?? undefined);
     const execution = buildFocusedVerificationExecution(plan, options, changes?.base);
     process.stdout.write(renderExecutionPlan(plan, execution));
-    if (options.list) return 0;
+    if (options.list) {
+      process.stdout.write('Preview only; no verification checks ran.\n');
+      return 0;
+    }
     if (reviewFingerprint !== null) {
       if (!await confirmFocusedReview()) {
         process.stdout.write('Plan declined; no verification checks ran.\n');
@@ -545,39 +705,11 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
         throw new Error('Source or dependency inputs changed during review. Run focused verification again to review a fresh plan.');
       }
     }
-    if (execution.reuseBuild) {
-      if (!existsSync(path.join(REPOSITORY_ROOT, 'frontend', 'build'))) {
-        throw new Error('No frontend build to verify. Run npm run build before using --reuse-build.');
-      }
-      assertFrontendBuildIntegrity(REPOSITORY_ROOT);
-    }
-    existingArtifacts = (await inspectVerificationArtifacts('none', false)).remaining;
-    for (const command of execution.commands) {
-      if (execution.cleanupBrowserArtifacts
-        && (command.id === 'typecheck' || command.id === 'check' || command.id === 'build')) {
-        cleanupBrowserArtifacts = true;
-      }
-      runCommand(command);
-    }
-    if (execution.browserSpecs.length) await runFocusedBrowserSpecs(execution.browserSpecs);
+    return await executeFocusedVerification(execution);
   } catch (error) {
-    failure = error;
-  }
-
-  if (cleanupBrowserArtifacts) {
-    try {
-      const cleanup = await inspectVerificationArtifacts('browser', false, { preserve: existingArtifacts });
-      process.stdout.write(`Focused verification cleanup removed ${cleanup.removed.length} new generated path(s); pre-existing paths were preserved.\n`);
-    } catch (error) {
-      failure ??= error;
-    }
-  }
-  if (failure) {
-    process.stderr.write(`${failure instanceof Error ? failure.message : 'Focused verification failed.'}\n`);
+    process.stderr.write(`${error instanceof Error ? error.message : 'Focused verification failed.'}\n`);
     return 2;
   }
-  process.stdout.write('\nFocused verification passed for the listed scope. Report any checks not run when opening a pull request; complete hosted verification remains required before merge.\n');
-  return 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

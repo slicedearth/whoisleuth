@@ -76,7 +76,10 @@ test('section and deep evidence links establish scroll ownership before opening 
 test('replacing a result detaches its evidence links before the next view handles clicks', async (context) => {
   const { navigation, events } = harness();
   class Link extends EventTarget {
-    closest() { return this; }
+    insideIndex = false;
+    closest(selector: string) {
+      return selector === '.local-nav-shell' && !this.insideIndex ? null : this;
+    }
     getAttribute() { return '#evidence-page-identity'; }
   }
   const original = Object.getOwnPropertyDescriptor(globalThis, 'Element');
@@ -85,6 +88,13 @@ test('replacing a result detaches its evidence links before the next view handle
     if (original) Object.defineProperty(globalThis, 'Element', original);
     else Reflect.deleteProperty(globalThis, 'Element');
   });
+
+  const index = new Link();
+  index.insideIndex = true;
+  const detachIndex = navigation.links(index as unknown as HTMLElement);
+  assert.equal(index.dispatchEvent(Object.assign(new Event('click', { cancelable: true }), { button: 0 })), true);
+  detachIndex();
+  assert.deepEqual(events, []);
 
   const link = new Link();
   const click = () => link.dispatchEvent(Object.assign(new Event('click', { cancelable: true }), { button: 0 }));

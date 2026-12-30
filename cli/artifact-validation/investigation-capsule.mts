@@ -13,7 +13,7 @@ import {
   PUBLIC_LOOKUP_INVESTIGATION_BRIEF_VERSION,
   LOOKUP_INVESTIGATION_BRIEF_SCHEMA,
   MAX_LOOKUP_INVESTIGATION_BRIEF_BYTES,
-} from '../../packages/investigation/lookup-investigation-brief.mts';
+} from '../../packages/contracts/investigation-portability.mts';
 import {
   DECISION_FACT_CONSISTENCY_STATES,
   DECISION_FACT_EVIDENCE_STATES,
@@ -37,7 +37,7 @@ import {
   MAX_DECISION_FACT_REFERENCES,
   MAX_DECISION_FACTS,
   decisionFactCompleteness,
-} from '../../packages/evidence/decision-fact.mts';
+} from '../../packages/evidence/decision-fact-contract.mts';
 import {
   MAX_CASE_ASSERTIONS,
   MAX_CASE_DECISIONS,

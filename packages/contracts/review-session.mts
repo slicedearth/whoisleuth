@@ -22,9 +22,13 @@ export const REVIEW_SESSION_LIFECYCLE_FAMILY = /* @__PURE__ */ defineSchemaLifec
     hook: { module: 'packages/workspace/review-session.mts', exportName: 'normalizeReviewSessionStore', role: 'normaliser', runtime: 'shared' },
     fixtures: [
       { id: 'review-session-v1', path: 'test/fixtures/extracted-domain-lifecycle/review-session-v1.json', version: 1,
-        bytes: 373, sha256: 'e4e6f048fb81218c369ec861e23a30b0b30b47ff0d45d1a3493d78237382bb6d' },
+        bytes: 373, sha256: 'e4e6f048fb81218c369ec861e23a30b0b30b47ff0d45d1a3493d78237382bb6d',
+        expectedOutputFixtureId: 'review-session-v2-migrated-from-v1' },
       { id: 'review-session-v2', path: 'test/fixtures/extracted-domain-lifecycle/review-session-v2.json', version: 2,
         bytes: 771, sha256: '357ccb1daa6585c2f3d4ae394dc60751b240e87c8661d416c61ace3be8694fbb' },
+      // The version 1 record above as version 2: the question and baseline it never held stay null.
+      { id: 'review-session-v2-migrated-from-v1', path: 'test/fixtures/extracted-domain-lifecycle/review-session-v2-migrated-from-v1.json', version: 2,
+        bytes: 405, sha256: '8738405f0874efc5f3433107a68b6c345615ff2a19814f4eacab3af4d5d16bb9' },
     ],
   }],
 }));

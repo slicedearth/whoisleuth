@@ -175,6 +175,36 @@ reason; the check also carries `"required": true`. `--require-intended` does not
 change the NS and DS result. Without `--strict-exit`, an NS or DS failure still
 does not change the exit status; with both options, both gates must pass.
 
+### Check nameservers before a delegation
+
+`whoisleuth review-evidence nameservers.json --strict-exit` accepts
+`whoisleuth.nameserver-preflight.input` version 1: the `domain`, its
+`intendedNameservers` (up to eight) and one observation for each that you
+collected. An observation names its `source`, `observedAt` time and `state`,
+with any `addresses`, `authoritative` answer, `servedNameservers`, `soaPrimary`
+and `soaSerial`. The review makes no DNS or registry request.
+
+The result is **ready** only when each nameserver answered with authority,
+served the intended set and returned an SOA, and any name inside the domain has
+a public address. Missing or partial evidence never counts as ready.
+
+Version 2 of the result also reports what the names share. This is separate
+from readiness and does not change the exit code:
+
+- **Parent names** groups the names by registrable domain.
+- **Addresses** says whether the supplied addresses are identical, partly
+  shared or separate, and lists each shared address with its names. IPv4 and
+  IPv6 addresses count separately, and different spellings of one IPv6 address
+  count once.
+- When an address is missing or an observation is partial, the result says for
+  how many names the addresses are complete. It reports sharing as unknown
+  unless a shared address was supplied.
+
+Four names under one parent on one address can therefore be ready and still
+depend on that one address. A shared parent or address does not show one
+operator, one physical system or a certain failure, because one address can be
+served from many places.
+
 ### Offline certificate-log and timestamp proofs
 
 `review-evidence proof.json --json --strict-exit` also accepts these version-1
@@ -272,7 +302,8 @@ capacity against the local daily quota and an aligned-weekly-check scenario.
 These are not predictions of due times or catch-up work. Optional `targetPolicies` entries
 contain an exact active `domain`, `purpose`, `intervalHours` and `priority`
 (`p1`–`p4` or `unassigned`); `maxLookupsPerDay` bounds local attempts. Version 1 remains readable
-with its global settings. Request counts, storage and cost remain unestimated.
+with its global settings. A plan from the browser holds the watchlist in the
+same version 9 form as an export, so a CLI that does not know that version refuses it. Request counts, storage and cost remain unestimated.
 The browser’s Watchlist History view offers the same settings and a plan download.
 
 `whoisleuth monitor-tick plan.json` previews planned workload offline. Add
@@ -304,6 +335,33 @@ seconds; a local run idle for 48 hours expires with the existing failure backoff
 Completion times describe the monitoring group, not independent source clocks.
 The first actual cycle establishes its own baseline. Output is an ordinary
 Watchlist export that can be imported in the browser; no hosted setting changes.
+
+#### Review local monitoring changes
+
+The state file keeps every accepted change until you review it, even after the
+checks around it have left the six-check history.
+
+1. Run `whoisleuth monitor-review monitor-state.json` to see each changed domain,
+   its values, when that domain itself was checked, what its latest check shows
+   and the last run of each list. Add `--select <domain>` to see one domain;
+   repeat it for more. This reads the file and makes no requests.
+2. After reviewing the changes, run the command printed at the end, which adds
+   `--acknowledge <review code>`. The code covers exactly the changes shown. If a
+   later cycle or another review changed them, nothing is recorded and you are
+   asked to show them again.
+
+`--json` gives the same content as `whoisleuth.cli.monitor-review` version 1. The
+review is saved in the state file under the same lock as `monitor-tick`, and the
+Watchlist export carries the changes. A review made here does not mark anything
+as reviewed in a browser or a hosted deployment. State files do not hold watch
+reasons or conditions. After an import, the browser compares its own saved
+conditions with the imported checks.
+
+State files are now version 2. Version 1 files still open and are upgraded when
+the next cycle or review is saved; earlier CLI versions cannot read the new file,
+so keep a copy if you may need to go back. In an upgraded file, changes that had
+already left the history cannot be recovered, and the review says from when its
+record is complete.
 
 `whoisleuth.selected-service-context.input` version 1 contains `targets` (up to
 2,000 plain hostnames/IPs), `role` (`research_scanner`, `dynamic_dns` or
@@ -357,7 +415,9 @@ For a downloaded plain-domain feed, use
 Repeat `--select exclude:literal` to veto a literal substring before the result
 bound, including for exact-host selections. At most 20 positive and 20 negative
 terms of 3–80 characters are supported; at least one positive term or exact host
-is required. Matching uses canonical ASCII/punycode text without token, typo,
+is required. One command accepts 161 arguments and each selector uses two, so a
+review has room for at most 78 selectors of all kinds. The context file and output
+options use the same allowance. Matching uses canonical ASCII/punycode text without token, typo,
 confusable or regular-expression expansion. These offline selectors do not infer
 saved browser campaign identity or default priority.
 This is an offline literal match, not a feed download or target Lookup. The

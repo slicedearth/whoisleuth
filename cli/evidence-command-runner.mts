@@ -17,7 +17,7 @@ import { commandHasOwner, type CliCommandFor } from './command-reference.mts';
 import { boundedCliErrorMessage, CliReviewError, CliUsageError } from './errors.mts';
 import { reportOfflineReviewFailure } from './offline-review-errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { formatJsonDocument } from './formatters/json.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import { readCliTextInput } from './input.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import { assessEvidenceSignerTrust, formatSignerTrustReport, MAX_SIGNER_TRUST_STORE_BYTES, type SignerTrustReport } from './signer-trust.mts';

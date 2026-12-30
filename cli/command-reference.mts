@@ -42,6 +42,7 @@ import {
   type CliCommandSeed,
 } from './command-definition.mts';
 import { COMMAND_SEEDS } from './command-seeds.mts';
+import { matchingTasks } from '../packages/analysis/command-search.mts';
 import { LOOKUP_BOUNDARY, LOOKUP_OPTION_GROUPS } from './collection-command-definitions.mts';
 
 const COMMAND_ORDER = Object.freeze(Object.keys(CLI_COMMAND_SEMANTICS)) as readonly CliCommand[];
@@ -228,6 +229,7 @@ const CLI_COMMAND_REGISTRY: readonly CliCommandDefinition[] = Object.freeze(
       help: Object.freeze({
         group: CLI_COMMAND_SEMANTICS[command].group,
         summary: seed.summary,
+        tasks: CLI_COMMAND_SEMANTICS[command].tasks,
       }),
       documentation: documentationMetadata(seed, commonOptions, commandOptions, seed.positionals),
     });
@@ -338,12 +340,13 @@ export function commandPurpose(command: CliCommand): string {
   return definition.execution.networkEffect === 'offline' ? definition.help.summary.replace(/ offline$/u, '') : definition.help.summary;
 }
 
-export function groupedCommandList(selected: ReadonlySet<CliCommand>, style: 'help' | 'catalogue'): string {
+export function groupedCommandList(selected: ReadonlySet<CliCommand>, style: 'help' | 'catalogue', terms: readonly string[] = []): string {
   return CLI_HELP_GROUP_ORDER.flatMap(group => {
     const lines = HELP_COMMANDS_BY_GROUP[group].filter(command => selected.has(command)).map(command => {
       const purpose = commandPurpose(command);
       const label = `[${commandNetworkLabel(command)}]`;
-      return style === 'help' ? `  ${command.padEnd(16)} ${purpose} ${label}` : `${command} ${label}\n  ${purpose}.`;
+      return style === 'help' ? `  ${command.padEnd(16)} ${purpose} ${label}` : [`${command} ${label}`, `  ${purpose}.`,
+        ...matchingTasks(terms, commandDefinition(command).help.tasks).map(task => `  ${task}.`)].join('\n');
     });
     return lines.length ? [`${HELP_GROUP_LABELS[group]}:\n${lines.join('\n')}`] : [];
   }).join('\n\n');

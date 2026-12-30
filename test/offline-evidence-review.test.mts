@@ -168,6 +168,23 @@ describe('offline evidence review command', () => {
     assert.match(formatOfflineEvidenceReview(buildOfflineEvidenceReview(input, ISO)), /State\s+valid/u);
   });
 
+  test('prints what nameservers share apart from their readiness and exit code', async () => {
+    const names = ['ns1.dns.test', 'ns2.dns.test'];
+    const input = JSON.stringify({
+      schema: 'whoisleuth.nameserver-preflight.input', version: 1, domain: 'example.test', intendedNameservers: names,
+      observations: names.map(nameserver => ({ nameserver, state: 'observed', source: 'Fixture', observedAt: ISO, addresses: ['93.184.216.34'],
+        authoritative: true, servedNameservers: names, soaPrimary: names[0], soaSerial: 1 })),
+    });
+    const stdout = capture();
+    const code = await runCli(['review-evidence', '--strict-exit'], { stdout: stdout.stream, stderr: capture().stream, now: () => ISO, readArtifactInput: async () => input });
+    assert.equal(code, EXIT_CODES.SUCCESS, 'a shared address does not change the readiness exit code');
+    const [readiness, shared] = stdout.value().split(/^What the names share.*not part of readiness.*$/mu);
+    assert.match(readiness!, /Ready\s+2$/mu);
+    assert.match(shared!, /Parent names\s+All 2 names are under dns\.test\./u);
+    assert.match(shared!, /Addresses\s+All 2 names use the same supplied address\./u);
+    assert.match(shared!, /93\.184\.216\.34: ns1\.dns\.test, ns2\.dns\.test/u);
+  });
+
   test('treats imported TLSA prerequisite labels as unvalidated claims', () => {
     const certificate = Buffer.from('fixture TLSA material');
     const input = JSON.stringify({

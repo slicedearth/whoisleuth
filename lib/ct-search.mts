@@ -12,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { normalizeCtQuery } from '../packages/analysis/ct-query.mts';
 import { safeFetch, readTextCapped } from './safe-fetch.mts';
+import { partialHttpRepresentation } from '../packages/analysis/http-evidence-bounds.mts';
 import { whoisleuthRequestHeaders } from './outbound-identity.mts';
 import { createObservation } from '../packages/evidence/observation.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
@@ -169,6 +170,10 @@ async function fetchCrtSh(keyword: string, dependencies: CtDependencies = {}): P
         headers: whoisleuthRequestHeaders({ Accept: 'application/json' }),
         signal,
       }, 0);
+      if (res.ok && partialHttpRepresentation(res)) {
+        await res.body?.cancel().catch(() => {});
+        throw new CtCollectionError('CT_INVALID_RESPONSE');
+      }
       if (!res.ok) {
         await res.body?.cancel().catch(() => {});
         if (RETRYABLE_STATUSES.has(res.status) && attempt < MAX_RETRIES) {
@@ -451,9 +456,9 @@ function summarizeCtResults(rows: unknown): { domains: string[]; matches: CtMatc
         const line = newline === -1 ? field.slice(offset) : field.slice(offset, newline);
         namesExamined += 1;
         rowNamesExamined += 1;
-        if (line.trim().startsWith('*.')) certificate.wildcardObserved = true;
         const host = normalizeHostname(line);
         if (host) {
+          if (line.trim().startsWith('*.')) certificate.wildcardObserved = true;
 
           // Legacy: always add if valid hostname.
           legacyDomains.add(host);

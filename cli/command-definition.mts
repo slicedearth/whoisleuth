@@ -11,6 +11,8 @@ import { IDENTITY_ACTIONS } from '../packages/contracts/message-intake.mts';
 import { MAX_DKIM_SIGNATURES } from '../packages/contracts/dkim-verification.mts';
 import { bulkQueryLimit, bulkConcurrencyLimit } from '../lib/bulk-limits.mts';
 import { RECON_JSONL_FORMATS } from '../packages/contracts/external-observation-interchange.mts';
+import { REGISTRATION_HISTORY_FIELDS } from '../packages/evidence/registration-history-fields.mts';
+import { CLI_UPGRADE_SOURCE_RELEASES } from '../packages/contracts/cli-doctor.mts';
 
 const LEGACY_WORKSPACE_ARCHIVE_VERSIONS = SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS
   .filter((version) => version !== WORKSPACE_ARCHIVE_VERSION);
@@ -67,6 +69,7 @@ type CliCommandDefinition = Readonly<{
   help: Readonly<{
     group: CliHelpGroup;
     summary: string;
+    tasks: readonly string[];
   }>;
   documentation: Readonly<{
     common: boolean;
@@ -91,7 +94,8 @@ const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp', 'impact']
 // additions do not expand the already broad runtime controller.
 
 const HELP_INTRO = `Quick start (no requests):
-  whoisleuth lookup example.test --plan
+  whoisleuth
+  whoisleuth example.test --plan
   whoisleuth lookup --help
   whoisleuth commands --find "compare saved lookups"
 
@@ -216,6 +220,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--profile': text('Select a named profile from the supplied configuration.', true),
   '--palette': enumeration('Choose the terminal colour palette; redirected output and no-colour settings still take precedence.', ['auto', 'light', 'dark']),
   '--network': flag('Include the optional public DNS, HTTPS and WHOIS (port 43) runtime checks.'),
+  '--upgrade-from': enumeration('List compatibility changes for scripts since this earlier release, without running any checks. Other releases are refused.', CLI_UPGRADE_SOURCE_RELEASES),
   '--json': flag('Write structured JSON to stdout or the selected output file.'),
   '--reported-action': optionDefinition('enum', 'Record an analyst-reported identity action; repeat for separate actions.', { values: IDENTITY_ACTIONS.map(action => action.id), occurrence: 'repeatable' }),
   '--trusted-auth-header': optionDefinition('text', 'Select a recognised receiver header by part:header-index. This records analyst trust, not independent authentication; repeat for separate headers.', { occurrence: 'repeatable' }),
@@ -340,6 +345,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--archive-history': file('Read web archive history JSON written by archive-history --json.'),
   '--state': file('Retain bounded local monitoring progress and attempt accounting in this private file.'),
   '--preview-state': flag('Inspect initial dispatch and available attempts from the selected local monitor state, without executing or writing.'),
+  '--acknowledge': text('Record a review of exactly the changes that produced this review code.'),
   '--limit': integer('Limit the number of watchlist targets checked in this run.', () => Object.freeze([BASE_INTEGER_RANGE(1, 20)]), () => 20),
   '--marking': enumeration('Declare the information-sharing marking.', ['clear', 'green', 'amber', 'amber-strict', 'red']),
   '--recipient-scope': enumeration('Declare the intended recipient scope.', ['public', 'community', 'organization', 'named-recipients']),
@@ -363,6 +369,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--claim-file': text('Select the Case original by attachment ID, not a path. For a leading hyphen use --claim-file=ID. Reports omit IDs.'),
   '--pick-claim': flag('Choose one eligible Case observation and one original it references from a local ZIP package at a terminal prompt on stderr.'),
   '--domain': text('Supply the case domain.'),
+  '--field': enumeration('Explain one registration field across the selected copies.', REGISTRATION_HISTORY_FIELDS),
   '--title': text('Supply the case title.'),
   '--new-incident': flag('Create a separate incident instead of updating a matching case.'),
   '--text': text('Supply the note text directly.'),

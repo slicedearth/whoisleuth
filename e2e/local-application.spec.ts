@@ -8,8 +8,9 @@ import { test, expect, openLocalApplication } from './local-application-fixtures
 import { createCase, openCasesView, openCaseResponseWorkspace, populatedCaseSourceJourney, populatedJourneyStore } from './case-test-fixtures';
 import { selectOriginal, openRetainedFiles, FILE_BYTES, FILE_NAME } from './case-attachment-fixtures';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
-import { expectNoHorizontalOverflow, useTheme } from './helpers';
-import { consoleWorkspaceIdentity, openCaseSection } from './console-navigation';
+import { convertWorkspace, expectNoHorizontalOverflow, useTheme } from './helpers';
+import { consoleWorkspaceIdentity, openCaseSection, openConsoleView } from './console-navigation';
+import { earlierWatchlists } from '../test/support/earlier-watchlists.mts';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
@@ -275,6 +276,7 @@ test('a historical Case retains its identity and qualified response history afte
   await openLocalApplication(page, localApplication);
   await openCasesView(page);
   const controls = page.getByRole('region', { name: 'Case workspace controls' });
+  await page.locator('.file-tools > summary').click();
   await controls.getByLabel('Import Cases JSON').setInputFiles({ name: 'historical-case.json', mimeType: 'application/json', buffer: original });
   const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
   await expect(preview).toContainText('1 new · 0 existing Cases changed · 0 skipped');
@@ -284,6 +286,7 @@ test('a historical Case retains its identity and qualified response history afte
   await localApplication.restart();
   await openLocalApplication(page, localApplication);
   await openCasesView(page);
+  await page.locator('.file-tools > summary').click();
   const pending = page.waitForEvent('download');
   await controls.getByRole('button', { name: 'Export Cases JSON' }).click();
   const exported = JSON.parse(Buffer.concat(await (await (await pending).createReadStream()).toArray()).toString()) as typeof source;
@@ -293,6 +296,65 @@ test('a historical Case retains its identity and qualified response history afte
     actions: [{ id: action.id, reference: action.reference, state: 'acknowledged', routeObservedAt: null, providerOutcome: null,
       history: [{ id: action.history[0]!.id, occurredAt: action.history[0]!.occurredAt, sourceClass: 'migration', providerOutcome: null }] }] });
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+test('an earlier filesystem workspace shows the folder to copy before it is converted', async ({ page, localApplication }) => {
+  await openLocalApplication(page, localApplication);
+  await openCasesView(page); await createCase(page, 'earlier-workspace.example');
+  const { directory } = localApplication.instance, earlier = await earlierWatchlists();
+  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'), { timeout: 1_000 });
+  try {
+    const manifest = JSON.parse(String(database.prepare('SELECT manifest FROM collections WHERE id=?').get('watchlists')!.manifest));
+    database.exec('BEGIN IMMEDIATE');
+    database.prepare('UPDATE collections SET manifest=? WHERE id=?').run(JSON.stringify({ ...manifest, ...earlier.manifest, revision: manifest.revision + 1 }), 'watchlists');
+    for (const { lookupKey, ordinal, payload, payloadBytes } of earlier.records) {
+      database.prepare('INSERT INTO records(collection,key,ordinal,payload,bytes) VALUES(?,?,?,?,?)').run('watchlists', lookupKey, ordinal, payload, payloadBytes);
+    }
+    database.exec('COMMIT');
+  } finally { database.close(); }
+  await localApplication.restart();
+  let commits = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/local-workspace/commit') commits++; });
+  await page.goto(localApplication.instance.launchUrl);
+  await expect(page.getByRole('heading', { name: 'Review this workspace before it is converted', exact: true })).toBeFocused();
+  const preview = page.locator('.workspace-upgrade');
+  await expect(preview).toContainText(directory);
+  await expect(preview.getByRole('button', { name: /backup/iu })).toHaveCount(0);
+  expect(commits).toBe(0);
+  await convertWorkspace(page);
+  await expect(page.locator('#main-content')).toBeFocused();
+  expect(readFilesystemCases(directory).map(({ domain }) => domain)).toEqual(['earlier-workspace.example']);
+});
+
+test('a filesystem workspace with a newer Watchlist section opens read-only and is not written', async ({ page, localApplication }) => {
+  await openLocalApplication(page, localApplication);
+  await openCasesView(page); await createCase(page, 'readable-workspace.example');
+  const { directory } = localApplication.instance;
+  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'), { timeout: 1_000 });
+  try { database.prepare("UPDATE collections SET manifest=json_set(manifest,'$.schemaVersion',99) WHERE id='watchlists'").run(); } finally { database.close(); }
+  await localApplication.restart();
+  let commits = 0;
+  const captured = new Set<string>();
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (pathname === '/api/local-workspace/commit') commits++;
+    if (pathname === '/api/local-workspace/capture') for (const id of (request.postDataJSON() as { collections: string[] }).collections) captured.add(id);
+  });
+  await page.goto(localApplication.instance.launchUrl);
+  const notice = page.getByRole('region', { name: 'Read-only workspace', exact: true });
+  await expect(notice).toContainText(/Watchlists.*newer version/u);
+  await openCasesView(page);
+  await expect(page.getByText('readable-workspace.example', { exact: true }).first()).toBeVisible();
+  await openConsoleView(page, 'watchlists');
+  await expect(page.getByRole('heading', { name: 'Watchlists unavailable', exact: true })).toBeVisible();
+  await openConsoleView(page, 'inbox');
+  await expect(page.getByRole('heading', { name: 'Review inbox evidence unavailable', exact: true })).toBeVisible();
+  await expect(notice).toBeVisible();
+  // The views asked for Watchlists, and every request was refused in the page.
+  expect(captured).toContain('cases');
+  expect(captured).not.toContain('watchlists');
+  expect(commits).toBe(0);
+  expect(readFilesystemCases(directory).map(({ domain }) => domain)).toEqual(['readable-workspace.example']);
 });
 
 for (const theme of ['light', 'dark'] as const) {
@@ -354,7 +416,7 @@ for (const theme of ['light', 'dark'] as const) {
     }
     const link = workspace.getByRole('link', { name: 'Local application setup and recovery', exact: true });
     await link.focus(); await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Console with a filesystem workspace', exact: true })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Optional filesystem console', exact: true })).toBeInViewport();
   });
 }
 

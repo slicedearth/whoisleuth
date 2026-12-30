@@ -98,6 +98,13 @@ async function runDoctorCommand(
   dependencies: SupportCommandDependencies,
   context: CliCommandContext,
 ): Promise<number> {
+  if (args.upgradeFrom) {
+    context.setFailureLabel('Upgrade report');
+    const { buildCliUpgradeReport, formatCliUpgradeReport } = await import('./upgrade-report.mts');
+    const report = buildCliUpgradeReport(args.upgradeFrom, context.packageVersion);
+    context.writeStdout(args.output === 'json' ? formatJsonDocument(report) : context.terminal(formatCliUpgradeReport(report), args.color));
+    return EXIT_CODES.SUCCESS;
+  }
   context.setFailureLabel('CLI diagnostics');
   const { buildDoctorReport, buildDoctorSummary, formatDoctorReport } = await import('./doctor.mts');
   const { columns, rows } = context.stdout;

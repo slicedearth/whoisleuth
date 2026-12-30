@@ -1,11 +1,12 @@
 <script lang="ts">
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import { buildBrandPostureCalendar, type BrandPostureControlState } from '#lib/analysis/brand-posture-calendar.ts';
+  import { brandChangeWindowHref, brandChangeWindows, buildBrandPostureCalendar, type BrandPostureControlState } from '#lib/analysis/brand-posture-calendar.ts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
 
   let { profile, now }: { profile: BrandProfile; now: string } = $props();
 
   const calendar = $derived(buildBrandPostureCalendar(profile, now));
+  const ended = $derived(brandChangeWindows(profile, now).filter(item => item.state === 'ended'));
   const STATE_LABELS = { overdue: 'Due', active: 'In progress', upcoming: 'Upcoming' } as const;
   const CONTROL_LABELS: Record<BrandPostureControlState, string> = {
     pass: 'Pass', review: 'Review', action: 'Action', unavailable: 'Unavailable', not_observed: 'Not observed',
@@ -22,7 +23,8 @@
       {#each calendar.events as event (event.id)}
         <li>
           <time datetime={event.at}>{formatEvidenceDate(event.at)}</time>
-          <span class="what"><strong>{event.domain ?? 'Profile'}</strong> {event.label}{#if event.endsAt} · until <time datetime={event.endsAt}>{formatEvidenceDate(event.endsAt)}</time>{/if}</span>
+          <span class="what"><strong>{event.domain ?? 'Profile'}</strong> {event.label}{#if event.endsAt} · until <time datetime={event.endsAt}>{formatEvidenceDate(event.endsAt)}</time>{/if}
+            {#if event.kind === 'change_window' && event.state === 'active'}<a class="text-link" href={brandChangeWindowHref(event.id.slice('change_window:'.length))} aria-label={`Compare ${event.label} for ${event.domain} with saved changes`}>Compare with saved changes</a>{/if}</span>
           <span class={`chip state-${event.state}`}>{STATE_LABELS[event.state]}</span>
         </li>
       {/each}
@@ -30,6 +32,9 @@
     {#if calendar.eventsTruncated}<p class="note">Showing the earliest dates only.</p>{/if}
   {:else}
     <p class="note">No renewal review, change window or account-control expiry is due in this period.</p>
+  {/if}
+  {#if ended.length}
+    <p class="note">{ended.length} approved change {ended.length === 1 ? 'window has' : 'windows have'} ended. The latest was {ended[0]!.window.summary || 'a change'} for {ended[0]!.domain}. <a class="text-link" href={brandChangeWindowHref(ended[0]!.key)}>Compare it with saved changes</a></p>
   {/if}
   {#if calendar.domains.length}
     <div class="table-wrap">
@@ -69,7 +74,7 @@
   table{width:100%;border-collapse:collapse;font-size:var(--text-xs)}
   th,td{padding:8px 10px;border-top:1px solid var(--border);text-align:left;vertical-align:top}
   tbody th{font-family:var(--mono);font-weight:600;overflow-wrap:anywhere}
-  .expiry-link{display:block;width:fit-content;margin-top:.25rem;font:var(--text-xs) var(--font-sans)}
+  .expiry-link{display:flex;align-items:center;min-height:32px;width:fit-content;margin-top:.25rem;font:var(--text-xs) var(--font-sans)}
   @media(max-width:640px){
     .events li{grid-template-columns:minmax(0,1fr) auto}.events time{grid-column:1/-1}
     /* Each domain becomes a labelled block instead of a sideways-scrolling row. */

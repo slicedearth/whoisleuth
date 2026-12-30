@@ -1,17 +1,19 @@
 import type { BulkPacing } from './analysis/bulk-pacing.ts';
 import type { BulkReviewPresetView } from '../../../packages/workspace/bulk-review-model.mts';
 import type { LookupHttpResponse } from './analysis/lookup-response.ts';
+import type { LinkedLookupCase } from './controllers/lookup-session.ts';
 import type { LookupRequestDraft } from './analysis/lookup-presentation.ts';
 import type { BulkProfileContextProvenance } from './analysis/bulk-session-model.ts';
 import type { CandidateHandoff } from './candidate-handoff-core.ts';
 import { normalizeOpaqueReferenceId } from '../../../packages/cases/opaque-reference-id.mts';
 import { consoleNavigation, monitorNavigation, monitorViewNavigation, referenceNavigation, publicReferenceSectionNavigation, protectedReturnTarget, type NavigationItem } from './workspaces.ts';
 import { currentBrowserWorkspaceId } from './browser-workspace-context.ts';
+import { clearMonitorChoiceKey } from './monitor-choice-key.ts';
 import { CASE_WORKSPACE_SECTIONS, type CaseWorkspaceSection } from './analysis/case-response-stage.ts';
 import type { InfrastructureEntityType } from './analysis/investigation-infrastructure.ts';
 import type { InfrastructureSourcePin, InvestigationStoreName } from './analysis/investigation-projection.ts';
 import type { InvestigationHistoryFilters } from './analysis/investigation-search.ts';
-import type { BulkListDisclosures, BulkQueueSummary } from './controllers/bulk-view-state.ts';
+import type { BulkListDisclosures, BulkListPresentation, BulkQueueSummary } from './controllers/bulk-view-state.ts';
 
 export type LookupMode = 'fast' | 'deep';
 export const CONSOLE_SAVED_WORK_SEARCH = Symbol('console-saved-work-search');
@@ -20,12 +22,17 @@ export type LookupWorkflowState = LookupRequestDraft & {
   completedTarget: string;
   /** Exact Incident URL retained only in this in-memory navigation state. */
   completedIncidentUrl?: string;
+  linkedCase?: LinkedLookupCase;
   /** Optional only for compatibility with workflow state created before exact completed depth was retained. */
   completedLookupDepth?: LookupMode | null;
   /** Device time at receipt of this live result. Only used for elapsed time within the tab. */
   receivedAtMs?: number;
   error: string;
   result: LookupHttpResponse | null;
+  reading?: {
+    requestedSource: string; summaryMode: string; topic: string; showReport: boolean;
+    selected: string[]; sections: string[]; y: number; generation: number;
+  };
 };
 
 export type BulkWorkflowState<Result> = {
@@ -46,7 +53,10 @@ export type BulkWorkflowState<Result> = {
   resultView?: 'review' | 'list' | 'analysis';
   /** Presentation only; these never form part of an exported or saved scan. */
   listDisclosures?: BulkListDisclosures;
+  listPresentation?: BulkListPresentation;
+  caseOrigin?: string | null;
   queueSummary?: BulkQueueSummary | null;
+  queueReading?: {domain: string | null; y: number; advance: boolean; progress: boolean; filters: boolean};
   lookupOrigin?: string | null;
   page: number;
   status: string;
@@ -106,6 +116,7 @@ export type ConsoleReferenceView = Readonly<{
 }>;
 let referenceView: ConsoleReferenceView = Object.freeze({ workspaceId: null, revision: 0, checkpoints: Object.freeze([]), visits: Object.freeze([]), favourites: Object.freeze([]) });
 let referenceGeneration = 0;
+let workspaceGeneration = 0;
 export type ConsoleReferenceScope = Readonly<{ workspaceId: string | null; generation: number }>;
 const referenceListeners = new Set<() => void>();
 function publishReferenceView(checkpoints = referenceView.checkpoints, visits = referenceView.visits, workspaceId = referenceView.workspaceId, favourites = referenceView.favourites) {
@@ -115,6 +126,12 @@ function publishReferenceView(checkpoints = referenceView.checkpoints, visits = 
   }
 }
 export function clearConsoleReferenceView(): void {
+  workspaceGeneration++;
+  clearConsoleNavigationHistory();
+}
+
+/** Clearing navigation cancels pending reference writes but does not end the investigation. */
+export function clearConsoleNavigationHistory(): void {
   referenceGeneration++;
   caseSourcePin = null;
   watchlistHistoryReturn = null;
@@ -135,6 +152,9 @@ export function readConsoleReferenceView(): ConsoleReferenceView {
 }
 export function captureConsoleReferenceScope(): ConsoleReferenceScope {
   return Object.freeze({ workspaceId: readConsoleReferenceView().workspaceId, generation: referenceGeneration });
+}
+export function captureInvestigationScope() {
+  return { ...captureConsoleReferenceScope(), workspaceGeneration };
 }
 export function subscribeConsoleReferenceView(listener: () => void): () => void {
   if (!inBrowser()) return () => {};
@@ -362,6 +382,7 @@ export function clearConsoleWorkflowState(): void {
   bulkWorkflowState = null;
   selectedCaseId = null;
   caseNavigationContext = null;
+  clearMonitorChoiceKey();
   clearConsoleReferenceView();
   for (const listener of [...caseSelectionListeners]) {
     try {

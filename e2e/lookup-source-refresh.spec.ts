@@ -5,7 +5,7 @@ import { expect, test } from './fixtures';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { buildFixtureRegistrarStanding } from '../test/registrar-standing-fixture.mts';
 import { holdFixtureResponse } from './held-response';
-import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, readBrowserLocalCollection, useTheme } from './helpers';
+import { openLookupOptions, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, readBrowserLocalCollection, useTheme } from './helpers';
 import { formatEvidenceDate } from '../frontend/src/lib/analysis/evidence-time';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -42,7 +42,7 @@ async function openSourceReview(page: Page, selectedUrl?: string) {
   await page.getByRole('radio', { name: /Deep/u }).check();
   if (selectedUrl) await page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u }).check();
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
-  await page.getByRole('button', { name: 'Expand details: Source quality evidence', exact: true }).click();
+  await page.locator('.local-nav a[href="#source-quality"]').click();
   await page.locator('#source-quality .records-disclosure > summary').click();
   await expect(page.locator('.source-refresh')).toBeVisible();
 }
@@ -80,7 +80,7 @@ test('completed source-plan review stays bound to its original target, mode and 
   await expect(review.locator('[data-planned-source="domain_evidence"]')).toBeVisible();
   await expect(review).not.toContainText('AS64496');
   await expect(page.locator('.source-refresh .refresh-results > li')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence', exact: true }).click();
+  await page.locator('.local-nav a[href="#web-evidence"]').click();
   const checkpoint = page.locator('.source-checkpoint', { has: page.locator('summary', { hasText: 'Pin DNS facts to Case' }) });
   await checkpoint.locator('summary').click();
   await checkpoint.getByRole('button', { name: 'Save lookup to Case', exact: true }).click();
@@ -135,7 +135,7 @@ test('inconclusive WHOIS discovery is explained as incomplete evidence rather th
   await page.locator('#query').fill(DOMAIN);
   await page.getByRole('radio', { name: /Deep/u }).check();
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
-  await page.getByRole('button', { name: 'Expand details: Source quality evidence', exact: true }).click();
+  await page.locator('.local-nav a[href="#source-quality"]').click();
   await page.locator('#evidence-quality .collection-outcomes > summary').click();
   const source = page.locator('[data-planned-source="whois"]');
   await expect(source.getByText(/^partial$/iu)).toBeVisible();
@@ -174,7 +174,7 @@ test('a fast device clock cannot age a fresh registry reply on arrival or on ret
   await navigation.getByRole('link', { name: 'Dashboard', exact: true }).click();
   await expect(page).toHaveURL('/dashboard');
   await navigation.getByRole('link', { name: 'Lookup', exact: true }).click();
-  await page.getByRole('button', { name: 'Expand details: Source quality evidence', exact: true }).click();
+  await page.locator('.local-nav a[href="#source-quality"]').click();
   await page.locator('#source-quality .records-disclosure > summary').click();
   await expect(directory).toBeVisible();
   await expect(registry).toHaveCount(0);
@@ -212,8 +212,11 @@ test('the export menu and assessment downloads share the Lookup clock on a slow 
   const report = (await download('Download report', true)).replaceAll('\\', '');
   expect(brief).toContain('Generated ' + generatedAt + ' from a domain Lookup.');
   expect(report).toContain('**Generated:** ' + generatedAt);
-  await page.getByLabel('Analyst question').selectOption('acquisition');
-  await page.getByText('Open assessment', { exact: true }).click();
+  await openLookupOptions(page);
+  await page.getByRole('button', { name: 'Analyst question' }).click();
+  await page.locator('.task-guidance').getByLabel('Analyst question').selectOption('acquisition');
+  await page.locator('.local-nav a[href="#overview"]').click();
+  await page.getByRole('button', { name: 'Prepare a handoff' }).click();
   const passport = JSON.parse(await download('Download passport for Registration-state statement'));
   expect.soft(passport.generatedAt).toBe(generatedAt);
   await page.locator('details.acquisition > summary').click();
@@ -292,13 +295,16 @@ test('refreshed facts survive section navigation and save through the existing C
   await expect(registryTimes.locator('time').nth(1)).toHaveAttribute('datetime', LATER);
   expect(await registryTimes.locator('time').nth(2).getAttribute('datetime')).not.toBe(LATER);
   await expect(overview.getByRole('listitem', { name: 'WHOIS', exact: true })).toContainText('No refresh retained in this review');
-  await page.getByRole('button', { name: 'Collapse details: Source quality evidence', exact: true }).click();
-  await page.getByRole('button', { name: 'Expand details: Source quality evidence', exact: true }).click();
-  await page.locator('#source-quality .records-disclosure > summary').click();
+  await page.locator('.local-nav a[href="#overview"]').click();
+  await page.locator('.local-nav a[href="#source-quality"]').click();
+  const refreshRecords = page.locator('#source-quality .records-disclosure');
+  if (await refreshRecords.getAttribute('open') === null) await refreshRecords.locator(':scope > summary').click();
   await expect(refresh.locator('.refresh-results > li')).toHaveCount(1);
   expect(requests).toBe(1);
 
   const pin = refresh.locator('.source-checkpoint');
+  const details = refresh.locator('.refresh-results > li > details');
+  if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
   await pin.locator('summary').click();
   await pin.getByRole('button', { name: 'Save lookup to Case', exact: true }).click();
   const before = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value;

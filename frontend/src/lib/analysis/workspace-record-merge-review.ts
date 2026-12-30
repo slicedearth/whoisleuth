@@ -2,7 +2,7 @@ import { canonicalArtifactJsonV2 } from '../../../../packages/evidence/artifact-
 import { compareRetainedRecordFields } from '../../../../packages/evidence/retained-record-comparison.mts';
 import { normalizeBrandProfileStore, type BrandProfile } from '../../../../packages/workspace/brand-profile-model.mts';
 import { watchlistActiveDomains, type WatchlistEntry } from '../../../../packages/workspace/watchlist-history.mts';
-import { normalizeWatchlistStore, type WatchlistCollection } from '../../../../packages/workspace/watchlist-store.mts';
+import { normalizeWatchlistCollection, normalizeWatchlistStore, type WatchlistCollection } from '../../../../packages/workspace/watchlist-store.mts';
 import { mergeReadyWorkspaceArchiveData, type WorkspaceArchivePreviewSection } from './workspace-archive.ts';
 
 export function isWorkspaceRecordReviewSection(id: string): id is 'brandProfiles' | 'watchlists' {
@@ -22,13 +22,15 @@ type RecordChange = Readonly<{
 
 function records(id: SectionId, local: unknown, incoming: unknown, merged: unknown): RecordChange[] {
   const profiles = (items: BrandProfile[]) => new Map(items.map(profile => [profile.name.toLowerCase(), { name: profile.name, fields: { ...profile } }]));
-  const lists = (items: WatchlistCollection) => new Map(Object.entries(items).map(([name, entry]: [string, WatchlistEntry]) => [name, {
+  const lists = (items: WatchlistCollection) => new Map(Object.entries(items).map(([name, { outstanding, ...entry }]: [string, WatchlistEntry]) => [name, {
     name,
-    fields: { ...(entry.membershipRecovery ? {} : { activeDomains: watchlistActiveDomains(entry).map(domain => ({ domain })) }), ...entry },
+    // Each domain's changes awaiting review are compared on their own, like its other saved records.
+    fields: { ...(entry.membershipRecovery ? {} : { activeDomains: watchlistActiveDomains(entry).map(domain => ({ domain })) }), ...entry,
+      ...(outstanding ? { changesAwaitingReview: outstanding.members, changeCoverage: { from: outstanding.from, earlier: outstanding.earlier } } : {}) },
   }]));
   const [before, proposed, after] = id === 'brandProfiles'
     ? [profiles(normalizeBrandProfileStore(local).profiles), profiles(normalizeBrandProfileStore(incoming).profiles), profiles(merged as BrandProfile[])]
-    : [lists(normalizeWatchlistStore(local).watchlists), lists(normalizeWatchlistStore(incoming).watchlists), lists(merged as WatchlistCollection)];
+    : [lists(normalizeWatchlistCollection(local)), lists(normalizeWatchlistStore(incoming).watchlists), lists(merged as WatchlistCollection)];
 
   const changes: RecordChange[] = [];
   for (const key of new Set([...proposed.keys(), ...after.keys()])) {
@@ -70,5 +72,5 @@ export type WorkspaceRecordMergeReview = ReturnType<typeof prepareWorkspaceRecor
 
 export function compareWorkspaceMergeRecord(record: RecordChange) {
   return compareRetainedRecordFields(record.before, record.after, field =>
-    ['activeDomains', 'domainMetadata', 'baseline', 'results', 'candidateObservations'].includes(field) ? 'domain' : 'id');
+    ['activeDomains', 'changesAwaitingReview', 'domainMetadata', 'baseline', 'results', 'candidateObservations'].includes(field) ? 'domain' : 'id');
 }

@@ -5,6 +5,7 @@
 // bounded record; the response body itself is discarded after parsing.
 
 import { safeFetchDetailed, readTextCapped } from './safe-fetch.mts';
+import { partialHttpRepresentation } from '../packages/analysis/http-evidence-bounds.mts';
 import { createObservation, normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
 type SecurityTxtState = 'present' | 'stale' | 'partial' | 'absent' | 'malformed' | 'unsupported' | 'unavailable';
@@ -371,6 +372,12 @@ async function collectSecurityTxt(hostname: unknown, dependencies: SecurityTxtDe
         });
       }
 
+      if (partialHttpRepresentation(response)) {
+        await response.body?.cancel().catch(() => {});
+        return emptyResult('unavailable', 'The disclosure endpoint returned a partial response.', {
+          observedAt, requestedUrl, finalUrl: result.finalUrl, httpStatus: response.status, durationMs: now() - startedAt,
+        });
+      }
       if (response.status === 404 || response.status === 410) {
         await response.body?.cancel().catch(() => {});
         return emptyResult('absent', 'No security.txt file was published at the standardised location for this hostname.', {

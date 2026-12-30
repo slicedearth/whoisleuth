@@ -8,8 +8,11 @@
   import { runLookupEvidenceReplayWorker, type LookupEvidenceReplayComparison } from '#lib/lookup-evidence-replay-worker.ts';
   import { buildLookupReplayCheckpointFacts } from '#lib/analysis/case-evidence-checkpoint.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
+  import { closedSectionStatus } from '#lib/local-context-load.ts';
   import { LookupCaseController } from '#lib/controllers/lookup-case-controller.ts';
-  import type { CaseRecord, CaseTransitionExpectation } from '#lib/cases.ts';
+  import { LookupCaseWorkspace, type LookupCaseState } from '#lib/controllers/lookup-case-workspace.ts';
+  import type { CaseTransitionExpectation } from '#lib/cases.ts';
   import LookupEvidenceReading from './LookupEvidenceReading.svelte';
   import LookupEvidenceCheckpoint from '#lib/components/LookupEvidenceCheckpoint.svelte';
   import CasePicker from './CasePicker.svelte';
@@ -36,13 +39,18 @@
   let comparisonStatus = $state('');
   let comparisonLoading = $state(false);
   let comparisonState = $state<'idle' | 'success' | 'error'>('idle');
-  let caseRecord = $state<CaseRecord | null>(null);
-  let caseCandidates = $state.raw<CaseRecord[]>([]);
-  let caseStatus = $state('');
-  let caseBusy = $state(false);
   const replayCheckpointFacts = $derived(replay ? buildLookupReplayCheckpointFacts(replay) : []);
   const caseController = new LookupCaseController();
   let replayGeneration = 0;
+  const caseWorkspace: LookupCaseWorkspace = new LookupCaseWorkspace({
+    controller: caseController,
+    context: () => ({ domain: replay?.caseDomain ?? '', revision: replayGeneration }),
+    publish: (next) => { caseState = next; },
+    select: () => {},
+  });
+  let caseState: LookupCaseState = $state.raw(caseWorkspace.state);
+  const { record: caseRecord, candidates: caseCandidates, status: caseStatus, sourceState: caseSourceState,
+    selectionNotice, busy: caseBusy } = $derived(caseState);
   let comparisonGeneration = 0;
   let replayAbort: AbortController | null = null;
   let comparisonAbort: AbortController | null = null;
@@ -70,24 +78,15 @@
     comparisonFileName = '';
     comparisonStatus = '';
     comparisonState = 'idle';
-    caseRecord = null;
-    caseCandidates = [];
-    caseStatus = '';
-    caseBusy = false;
+    caseWorkspace.reset();
     try {
       const next = await runLookupEvidenceReplayWorker({ kind: 'read', file: file.slice(), expectedSha256 }, controller.signal);
       if (generation !== replayGeneration) return;
       replay = next;
       replayFileName = file.name;
       statusState = 'success';
-      status = `Loaded ${file.name} locally${next.digestVerified ? ' and verified its checksum' : ''}. No source was contacted.`;
-      const existing = next.caseDomain
-        ? await caseController.refresh(next.caseDomain)
-        : { record: null, records: [], status: '' };
-      if (generation !== replayGeneration) return;
-      caseRecord = existing.record;
-      caseCandidates = existing.records;
-      caseStatus = existing.status;
+      status = `Loaded ${file.name} locally${next.digestVerified ? ' and verified its checksum' : ''}.`;
+      if (next.caseDomain) await caseWorkspace.refresh();
     } catch (cause) {
       if (generation !== replayGeneration) return;
       status = cause instanceof Error ? cause.message : 'The evidence file could not be replayed.';
@@ -106,50 +105,23 @@
     comparisonGeneration++;
     replayAbort?.abort();
     comparisonAbort?.abort();
+    caseWorkspace.dispose();
   });
 
   async function saveReplayToCase() {
-    const caseDomain = replay?.caseDomain;
-    if (!replay || !caseDomain || caseBusy) return;
-    const current = replay;
-    const generation = replayGeneration;
-    caseBusy = true;
-    const result = await caseController.openReplay(
-      caseDomain,
-      current.caseEvidence ?? null,
-      caseRecord ? { caseId: caseRecord.id } : {},
-    );
-    if (generation === replayGeneration && replay === current) {
-      if (result.record) {
-        caseRecord = result.record;
-        caseCandidates = [...caseCandidates.filter(record => record.id !== result.record!.id), result.record];
-      }
-      caseStatus = result.status;
-      caseBusy = false;
-    }
+    if (!replay?.caseDomain) return;
+    const { caseDomain, caseEvidence = null } = replay;
+    await caseWorkspace.open(selection => caseController.openReplay(caseDomain, caseEvidence, selection));
   }
 
   async function saveReplayCheckpoint(
     fields: string[],
     expectations: Readonly<Record<string, CaseTransitionExpectation>> = {},
   ) {
-    if (!replay || !caseRecord || caseBusy) return 'stale' as const;
-    const current = replay;
-    const generation = replayGeneration;
-    caseBusy = true;
-    const result = await caseController.recordCheckpoint(
-      caseRecord,
-      replayCheckpointFacts,
-      fields,
-      expectations,
-    );
-    if (generation === replayGeneration && replay === current) {
-      caseRecord = result.record;
-      caseStatus = result.status;
-      caseBusy = false;
-      return result.mutationOutcome ?? 'rejected';
-    }
-    return 'stale' as const;
+    const record = caseRecord, facts = replayCheckpointFacts;
+    return record
+      ? caseWorkspace.perform(() => caseController.recordCheckpoint(record, facts, fields, expectations))
+      : 'stale' as const;
   }
 
   async function loadComparison(event: Event) {
@@ -170,7 +142,7 @@
       comparison = next;
       comparisonFileName = file.name;
       comparisonState = 'success';
-      comparisonStatus = `Compared ${file.name} locally. No source was contacted.`;
+      comparisonStatus = `Compared ${file.name} locally.`;
     } catch (cause) {
       if (generation !== comparisonGeneration || primaryGeneration !== replayGeneration || replay !== primary) return;
       comparison = null;
@@ -199,7 +171,7 @@
       <span>Expected SHA-256 <small>optional</small></span>
       <input bind:value={expectedSha256} maxlength="64" inputmode="text" autocomplete="off" spellcheck="false" placeholder="Paste a trusted 64-character checksum before choosing the file" />
     </label>
-    <p class="note">The file stays in this browser tab. Replay validates schema, nesting and entry bounds, calculates the file digest, optionally verifies a trusted checksum, and renders bounded normalised facts only.</p>
+    <p class="note">Choose a Lookup evidence export up to 5 MB. The file stays in this tab.</p>
     <p class={['replay-status', {
       'status-success': statusState === 'success',
       'status-error': statusState === 'error',
@@ -208,7 +180,7 @@
     {#if replay}
       <section class="comparison" aria-labelledby="replay-comparison-title">
         <h2 id="replay-comparison-title">Compare another capture</h2>
-        <p class="note">Choose a second export for the same target. The comparison separates observed value changes from source-quality and application-interpretation differences.</p>
+        <p class="note">Compare two exports for the same target. Changes to values, coverage and interpretation are shown separately.</p>
         <label class="picker"><span>{comparisonLoading ? 'Reading second evidence…' : 'Choose second evidence JSON'}</span><input type="file" accept="application/json,.json" disabled={loading || comparisonLoading} onchange={loadComparison} /></label>
         <p class={['comparison-status', {
           'status-success': comparisonState === 'success',
@@ -239,6 +211,7 @@
       </section>
 
       <section class="replay-result" aria-labelledby="replay-title">
+        <div class="replay-context">Replay <bdi>{replay.target}</bdi></div>
         <LookupEvidenceReading {replay} />
 
         {#if replay.observationHostname}
@@ -260,9 +233,15 @@
                   : 'There is no dated observation to add to the Case timeline. You can still review the export and pin individually dated facts.'}
               </p>
             </div>
-            {#if caseCandidates.length > 1}<CasePicker id="replay-incident-case" records={caseCandidates} selectedId={caseRecord?.id ?? ''} disabled={caseBusy} select={(id) => { caseRecord = caseCandidates.find(record => record.id === id) ?? null; caseStatus = ''; }} />{/if}
-            {#if replay.caseEvidence || caseCandidates.length === 0}
-              <button class="btn" type="button" disabled={caseBusy || (caseCandidates.length > 0 && !caseRecord)} onclick={() => void saveReplayToCase()}>{caseBusy ? 'Saving…' : caseRecord ? 'Add replay evidence to Case' : 'Create Case'}</button>
+            {#if caseSourceState === 'ready' && (caseCandidates.length > 1 || (caseCandidates.length && !caseRecord))}<CasePicker id="replay-incident-case" records={caseCandidates} selectedId={caseRecord?.id ?? ''} disabled={caseBusy} select={(id) => caseWorkspace.select(id)} />{/if}
+            {#if caseSourceState === 'loading'}
+              <p class="note" role="status">Reading saved Cases…</p>
+            {:else if caseSourceState === 'unavailable'}
+              {const closed = $derived(closedBrowserLocalCollection('cases'))}
+              {#if closed}<p class="note">{closedSectionStatus([closed])}</p>
+              {:else}<button class="btn" type="button" onclick={() => void caseWorkspace.refresh()}>Retry Case read</button>{/if}
+            {:else if replay.caseEvidence || caseCandidates.length === 0}
+              <button class="btn" type="button" disabled={caseBusy || Boolean(selectionNotice)} onclick={() => void saveReplayToCase()}>{caseBusy ? 'Saving…' : caseRecord ? 'Add replay evidence to Case' : 'Create Case'}</button>
             {/if}
             <p class="case-status" role="status" aria-live="polite" aria-atomic="true">{caseStatus}</p>
             {#if caseRecord}<a class="case-link" href={caseWorkspaceHref(caseRecord.id)}>Open Case in Respond <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}
@@ -312,4 +291,7 @@
   @media(max-width:760px){
     .case-handoff{grid-template-columns:minmax(0,1fr)}.case-handoff .btn{width:100%}.case-status,.case-link{grid-column:1}
   }
+  .replay-context{position:sticky;top:var(--console-toolbar-height,0px);font-size:var(--text-xs);padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border);z-index:3;display:flex;align-items:center;gap:8px}
+  .replay-context bdi{display:block;font:600 var(--text-xs)/1.5 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  @media(max-height:460px),print{.replay-context{display:none}}
 </style>

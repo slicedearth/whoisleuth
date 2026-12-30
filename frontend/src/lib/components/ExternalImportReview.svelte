@@ -27,7 +27,7 @@
     conversionReport: ExternalFindingConversionReport | null;
     cases: readonly CaseRecord[];
     applying: boolean;
-    onimport: (selected: ExternalImportPreview, targetCaseId: string) => void | Promise<void>;
+    onimport: (selected: ExternalImportPreview, targetCaseId: string, submitter: HTMLElement) => void | Promise<void>;
     oncancel: () => void;
   } = $props();
 
@@ -58,12 +58,12 @@
     excluded = included ? excluded.filter((value) => value !== index) : [...new Set([...excluded, index])];
   }
 
-  function importSelection() {
+  function importSelection(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
     if (applying || !selectedCount) return;
     const selected: ExternalImportPreview = preview.kind === 'findings'
       ? { kind: 'findings', document: { ...preview.document, findings: preview.document.findings.filter((_, index) => !excluded.includes(index)) } }
       : { kind: 'intelligence', document: { ...preview.document, items: preview.document.items.filter((_, index) => !excluded.includes(index)) } };
-    void onimport(selected, targetCaseId);
+    void onimport(selected, targetCaseId, event.currentTarget);
   }
 
   function countLabel(count: number, singular: string) { return `${count} ${singular}${count === 1 ? '' : 's'}`; }
@@ -78,7 +78,7 @@
     <p class="metrics" role="group" aria-label="Observation conversion summary">{conversionReport.accepted} accepted · {conversionReport.rejected} rejected · {conversionReport.duplicates} duplicate · truncation {conversionReport.truncated ? 'reached' : 'not reached'}</p>
   {:else if intelligence}
     <p class="metrics" role="group" aria-label="External intelligence normalisation summary">{total} accepted · {intelligence.duplicatesSkipped} duplicate · {intelligence.conflicts.length} conflict · {intelligence.exclusions.length} excluded</p>
-    {#if intelligence.truncated}<p class="warning">Partial source preview: an object, exclusion or claim bound was reached.</p>{/if}
+    {#if intelligence.truncated}<p class="warning">Partial preview: additional conflicts, exclusions or claims are not shown.</p>{/if}
     {#if intelligence.limitations.length}<ul class="limitations">{#each intelligence.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}
   {/if}
   {#if inspection}

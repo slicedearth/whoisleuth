@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { playwrightPerformanceAuthorityArguments } from './playwright-execution-contract.mts';
-import { assertRequiredBrowsersInstalled } from './playwright-browser-requirements.mts';
+import { PLAYWRIGHT_FUNCTIONAL_PROJECT, playwrightPerformanceAuthorityArguments } from './playwright-execution-contract.mts';
+import { acceptedPerformanceSummary } from './playwright-performance-authority.mts';
+import { assertRequiredBrowsersInstalled, criticalBrowserInventory, CROSS_BROWSER_CRITICAL_TAG } from './playwright-browser-requirements.mts';
 import { runPlaywrightProcess } from './playwright-process.mts';
 import {
   createHostedBrowserWorkspace,
@@ -23,6 +24,7 @@ import {
   renderBrowserShardTimingSummary,
 } from './playwright-shard-aggregate.mts';
 import {
+  assertPlaywrightExecution,
   readPlaywrightResultData,
   renderPlaywrightResultSummary,
   summarizePlaywrightResults,
@@ -232,7 +234,7 @@ async function criticalBrowserSummary(workspace: HostedBrowserWorkspace, port: n
   const environment = runEnvironment(workspace.root, port, 'functional', workspace.revision);
   const code = await runProcess(workspace.root, 'critical cross-browser checks', [
     path.join(workspace.root, 'node_modules/@playwright/test/cli.js'),
-    'test', '--config=e2e/cross-browser.config.ts', '--grep=@cross-browser-critical', '--workers=1', '--retries=0',
+    'test', '--config=e2e/cross-browser.config.ts', `--grep=${CROSS_BROWSER_CRITICAL_TAG}`, '--workers=1', '--retries=0',
   ], environment);
   let report: unknown;
   try {
@@ -251,6 +253,7 @@ async function criticalBrowserSummary(workspace: HostedBrowserWorkspace, port: n
   if (!isCleanPlaywrightRun(summary)) {
     throw new Error('Critical cross-browser evidence is empty, incomplete, skipped, retried or failed.');
   }
+  assertPlaywrightExecution(report, criticalBrowserInventory(workspace.root));
   return summary;
 }
 
@@ -292,10 +295,7 @@ async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean
     );
     if (interruption.signal.aborted) return 130;
     if (performanceExit !== 0) return performanceExit;
-    const performanceSummary = resultSummary(performanceEnvironment, resultData(executionRoot, performanceEnvironment));
-    if (!isCleanPlaywrightRun(performanceSummary)) {
-      throw new Error('Isolated performance evidence is empty, incomplete, skipped, retried or failed.');
-    }
+    const performanceSummary = acceptedPerformanceSummary(resultData(executionRoot, performanceEnvironment));
 
     const functionalRuns = plan.shards.map((shard, index) => {
       const identity = `${shard.shard}/${plan.shardCount}`;
@@ -318,6 +318,9 @@ async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean
     if (functionalResult.exits.some((code) => code !== 0)) return 2;
 
     const functionalResults = functionalResult.reports;
+    for (const [index, shard] of plan.shards.entries()) {
+      assertPlaywrightExecution(functionalResults[index], { [PLAYWRIGHT_FUNCTIONAL_PROJECT]: shard.files }, plan.setupFiles);
+    }
     process.stdout.write(verifyHostedBrowserHealth(functionalResults));
     const criticalSummary = await criticalBrowserSummary(workspace, ports[0]!);
     const summaries = [

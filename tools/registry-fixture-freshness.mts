@@ -14,7 +14,7 @@ import {
   type RegistryCompatibilityRow,
 } from '../lib/registry-capabilities.mts';
 import { readBoundedRegularFile } from '../lib/bounded-file.mts';
-import { sha256Bytes as digest } from './maintainer-tool-helpers.mts';
+import { compareCodeUnits, sha256Bytes as digest } from './maintainer-tool-helpers.mts';
 
 type FreshnessState = 'current' | 'stale' | 'changed' | 'inconclusive';
 type ReadFixture = (absolutePath: string) => Promise<Uint8Array>;
@@ -126,6 +126,23 @@ function worstState(values: readonly FreshnessState[]): FreshnessState {
     (worst, value) => stateRank(value) > stateRank(worst) ? value : worst,
     'current',
   );
+}
+
+type FixtureReading = Readonly<{ path: string; verifiedAt: string; ageDays: number; state: FreshnessState }>;
+
+/**
+ * The file that limits what the set can claim: the worst state, then the oldest
+ * verification. One file supplies the date, age and digest, so a summary cannot
+ * pair one file's date with another's age. Its path decides a tie.
+ */
+export function limitingRegistryFixture<File extends FixtureReading>(files: readonly File[]): File | null {
+  return files.reduce<File | null>((limiting, file) => {
+    if (!limiting) return file;
+    const order = stateRank(file.state) - stateRank(limiting.state)
+      || file.ageDays - limiting.ageDays
+      || compareCodeUnits(limiting.path, file.path);
+    return order > 0 ? file : limiting;
+  }, null);
 }
 
 export async function buildRegistryFixtureFreshnessReport(options: FreshnessOptions = {}) {

@@ -40,7 +40,11 @@ export function groupPlatformObjects(rows: readonly PlatformObject[]): readonly 
 
 export function reviewPlatformContinuity(raw: unknown, reviewedAt: string): ContextReview {
   iso(reviewedAt, 'Review time');
-  const rows = readPlatformObjects(raw), groups = groupPlatformObjects(rows);
+  const rows = readPlatformObjects(raw), cutoff = Date.parse(reviewedAt);
+  if (rows.some(row => Date.parse(row.observedAt) > cutoff || (row.recheckedAt && Date.parse(row.recheckedAt) > cutoff))) {
+    throw new TypeError('An object observation or recheck is later than the review time. Check the dates before reviewing.');
+  }
+  const groups = groupPlatformObjects(rows);
   const observations: ContextObservation[] = [];
   for (const values of groups) {
     const versions = new Set(values.map(row => row.version).filter(value => value !== null));

@@ -5,13 +5,17 @@
   import { readCaseAttachments, type CaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
   import { MAX_CASE_CLAIM_GROUP, CASE_CLAIM_REPRODUCTION_FIELDS, CASE_CLAIM_REPRODUCTION_LABELS, type CaseClaimReproduction, type CaseClaimReproductionState } from '../../../../packages/cases/case-claim-reproduction.mts';
   import { reproduceCaseClaimGroup } from '../../../../lib/case-claim-evidence.mts';
+  import CaseClaimLinks from './CaseClaimLinks.svelte';
 
-  let { record, readOriginal, absentLabel }: {
+  let { record, readOriginal, absentLabel, handoffSha256, validate, disabled = false }: {
     record: CaseRecord;
     /** Bytes this copy carries for one reference, or null when the copy does not carry them. */
     readOriginal: (attachment: CaseAttachment) => Promise<Uint8Array | null>;
     /** Shown beside a reference whose bytes this copy does not carry. */
     absentLabel: (attachment: CaseAttachment) => string | null;
+    handoffSha256?: string | undefined;
+    validate?: () => Promise<void>;
+    disabled?: boolean;
   } = $props();
   const id = $props.id();
   const supported = new Set<string | null>(CASE_CLAIM_REPRODUCTION_FIELDS);
@@ -31,7 +35,8 @@
 
   // Any change to the selection, the original, the Case or the copy discards a result and any check still running.
   function reset() { run += 1; results = null; error = ''; checking = false; }
-  $effect(() => { void record; void readOriginal; reset(); pinIds = []; attachmentId = ''; });
+  function clearSelection() { reset(); pinIds = []; attachmentId = ''; }
+  $effect(() => { void record; void readOriginal; clearSelection(); });
   function togglePin(pinId: string, selected: boolean) {
     pinIds = selected ? [...pinIds, pinId].slice(0, MAX_CASE_CLAIM_GROUP) : pinIds.filter(value => value !== pinId);
     reset();
@@ -45,7 +50,7 @@
     if (!original) return;
     checking = true; results = null; error = '';
     try {
-      const checked = await reproduceCaseClaimGroup(record, selected, attachmentId, readOriginal);
+      const checked = await reproduceCaseClaimGroup(record, selected, attachmentId, readOriginal, item => !absentLabel(item));
       if (current !== run) return;
       const numbers = new Map(pins.map((pin, index) => [pin.id, index + 1]));
       results = selected.map((pinId, index) => Object.freeze({ number: numbers.get(pinId)!, result: checked[index]! }))
@@ -105,6 +110,10 @@
       </select>
     </div>
     <button class="btn" type="button" disabled={!pinIds.length || !attachmentId || checking} onclick={() => void check()}>{checking ? 'Checking…' : pinIds.length > 1 ? `Check ${pinIds.length} claims` : 'Check claim'}</button>
+    {#key record}
+      <CaseClaimLinks {record} {pins} {pinIds} {attachmentId} {clearSelection} {readOriginal} {absentLabel}
+        {handoffSha256} {validate} {comparison} disabled={disabled || checking} />
+    {/key}
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if results?.length === 1}

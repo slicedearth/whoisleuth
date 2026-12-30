@@ -1,0 +1,388 @@
+{
+ "about": "Synthetic workspace. \"collections\" holds every collection as release 3.0 first saved it, with each record as [key, payload, payload bytes]. \"older\" has two of them in earlier formats, and \"newer\" has Watchlists in a format that no release uses. These bytes are fixed: never write them again with a later writer.",
+ "workspace": {
+  "id": "00000000-0000-4000-8000-0000000000a1",
+  "encryption": {
+   "version": 1,
+   "salt": "8HVsla2x8jjatRc-TVNh4A",
+   "verifier": "jDJMWU-wn6p0J4voTSUqjYIRLxOMS9rXz1YkVAC7Ilg"
+  },
+  "passphrase": "synthetic workspace fixture phrase"
+ },
+ "collections": [
+  {
+   "manifest": {
+    "collection": "evidence_cases",
+    "schemaVersion": 1,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 63,
+    "digest": "ZpnctEfZTP1xSggzoea0P0FnvYRhtRTrQh-coGg12Ok",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-evidence-cases-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "review_session",
+    "schemaVersion": 2,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 63,
+    "digest": "2uzOdymXq-96sAAUD18Bt7wWaxLk1fF545VIe5Il17w",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-review-session-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "case_drafts",
+    "schemaVersion": 1,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 60,
+    "digest": "JDzMN1gPsYSJIFOgEWQUpEH9FMw0e1lBx5zEFG3ysHQ",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-case-drafts-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "case_views",
+    "schemaVersion": 1,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 57,
+    "digest": "uT48wUytqsMMJtnR2iezz6vfx7RDgUgGeIzXTQuGh5Y",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-case-views-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "cases",
+    "schemaVersion": 24,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 2,
+    "recordCount": 1,
+    "serializedBytes": 2328,
+    "digest": "KBt7xlyWUN6Xro94QiMlhrs396Uzbb4PgGyOJpy9Z-U",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-cases-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "V71o5exEactkG1sT48Y1gxlGKv7E0dUL3cFaX8Asrhs",
+     "i5WUZS-xW6lEtNll.D5vyfb7b8V7JKtbwxaD295ffzlfWIJiR49LvIS5hyc0WW1xavf9z_X4Gy2WC9UUtRWlYHCK4ZhIUJsAwvFetE9fRIMqCnlJwgf-mtnhgDr9quxx673NR_w3E_0taGLodn8u60LI9efP0M0UGs8CQ2G0UzRqFXcmvIdUQfbqTjCQUBINkFV5KsdbQx5sqDdmd5JSEPP7CWyM5eCdAkmAhq_I2WahXhEK-dn5eulFbi5yJPDBxPQkHZAUdC1Kan09rGFBVqe3IISYGw6hTAla4EXfIx69yM_b7J9B9NLSFhL-LT3PeMXgTUNiB5i3B-mFovY44AWcoQf05OicbSg_m4CDocabfqttAoApU3mFJVur9ZVeMXwMrtJ3A6gHkWRt0Lz1gi5R9mna3GWLIh70j7mhDwb-9LTIEbvduaExKxhEQnC8GD6tQAss8UExRZzsuvuoupZ208E4BasAUVVqeYxLQ5o1zFNMKvKtMCHgS_8qiXVwIbV13HvrXy3j0ELVYydHigG5ydayqZIgQwZFnt_Xh05uRHuiN8e6KywPdG1EqkgNsHnMK2KoSevYf4z5SiOYgkGphJrK37HIClOOioLxZM9SuRceG6ik0D8NW6au0uXGE2VWFWr_Oz6FH-QC4eeHnFEwr_o0TKB0p22n14FKctwXtFAfiIEZx6otfPKb5-3y0tnRuet_emJVK45x12iEz-JhKvI3eXjQDp1ryN1N7ktRk4KuoePT9dUbOGVcpMifWVgsxopEkQwVgCBd_qzmQJ91tkjcEaoXKSxaafCAvm6jg3KB4TTmWl1Y_lCp1l-L8bJ7Xm_sejZ27g6tk6peMnuEZ1wTvgkX-aVLbeWaeWipHvDSk3pZcPGDT5sFKH4YUBQBjXk3vlwMWANrgWJPoNwv5SCWo9qPJVzSt26IPdUdyqb4AotKGrEfErflDvuekK-TrfYCBJLBGM0DIdD-i9f6zGdpnMMUXrhSeOyaI2R-G4I1XvDEimdUnvHg7pA6urWbvkIk6cGV5ucoOyq_tQ_0zhbJe2vsvh-uh1UKyOWKx9h0db7kMy3myDgA1_GmqdvgXvI7Mrd475WyPbJIKi_b7pv_jpQ_RlF-UYn0fQs9cxXCYTX3u8h0RESIcetXw5BJF93PcXxz8CXCxtrbcSE9cozrgj1DjdyNlnPIZoXFtqA_jv9Hq8P9Jf8LbBFLqOACqjVQKKVSXbJTbdiQOClYZ_CWx6DhyMIa3tyHyCwfrjVbXMv_JyIcN0Ytkns5x-H5pRa-nNRVQ5JlT0N91lksQiMjPbSz2vQeqeWvEB-l2vG2pNZFrR8GQg7791I4XQ7Mn1V2r6698-Gg9KPDAHiYfz-aYe30nANubcEdrnAVWr4drIkjk4QeXI132nYS6n2HG6g-tBmBqvDpo4DwgR_xfC2iYul3mIvK7gKU8lOxeoNhyWkHcWmH6ESSUrFskDpqD9ck_UWvGSIFPIC-k5uovMhajGkiedkW3_PeuXMILspAqtewZZFc9GOeomJEYVwlA6jeL7jdq8LgltvoLc8TmObsllsy4SnURW19uqL9_zYEA1tFmv6hs3kDtui-Hlyo5O3kAuMMnYxf-fLY1TZ8XZQYVEjrcMlPFBUwNkIAXTxQp86CNv2mk22hdlTriuvXE81SE03H00YASJOh77b1fAr5cGrstcBZJ3wqMMrzxWcB54YmwT-_PVZgTiOgx5vLR5SKIs_ngLkA-l6EXfktAxfnWBa5yBGvlvf3NWSG0TT9os2HIpcXnEmtwxc4hkiQV4xbjblJ1CM7GXDXZkJa1yhhXz7x_ApMAzW1v0g8JLmpUCpHVrJXGZs78YOyTOz67h0Vj14yRNYplp1XnZ1SWUkwHO-pSySlfceuAn0Nf9iY4URY8XZSn1rXckmockw8PcVqsm56__jA87bO96LQqQCt7Q8eEi8Wivk_W1hUcIw_5PeMFwiMu-YeJ-Ka1p7qow23aTZWJRzKEICo9mm5PdbeDF_eeeB68JRwqUz0AwYSqYs5wTFfkfn13P5Wjru4BljeBhlbfdnOQ0DKjaT-0Ccx0ZEK0mFTlSV_gbCwGx-n8sPxNPm8FD8xxOvu59Ot1nYFSMCokT3EjewE2FKkEd4Cnj9e2XwNePR4TO8ynsJbqZX-dUoDJbcs79aSBD7mL9E4cWyZsSKxvkPSNoyeqRaSdtHlk-PnL6gR5edwhmUYnllUxET4BbRBSLczyQEWqAvQ9RHBAjR9q1Xpt3XnDQAtrW4KH5rBm2jcDRJQpVGOMwi9aLH2J_ERjA3ngyFdfiZoZlwbkRrzZGM7qoLEYdiSWCDWsa_0zBUbpFJFc3MVHC2v8RTMO-ZaTzLZm20HK8BAF0Q7o7f67hPbKHlB2sOh_Cc-KICP-ellRNqrQjC17WRd7S7UEIwb_kiyPgtoAkI9GZKC5ev9-kJdxKzq3OuFhbQ84TTNotO63WAQkSYL9Z5cO9RfRPL6hB4P9M46CYkZh_i63DqrmaLFq51ytybNcpC5pFt_CrRaY0nC3kymiqKJSDFg3t1tdBem5Q_ReY4G-aTM9EQcvaQS6WW5g9sJGrQXpFMOtjlURw_KE91YFrFavfl0NhUWRLzkGkfRslMv_yRznBDXlYHm2FQ1ZAAbsTbhu40PaD_ZhoTnVFGMdWGWVc2Q2eH5WgbrqfpY-dQLB9W5HSXSfy8cZGhrs8GHlHka1GjTsql5OwuOeciLG5wy8VKl-7HfKD_ha1qgPJVu7u7ZVsMsrPLMqKSoWXqC1yL-PHJYqC1oTXv0bwCg2_7OFsL7WPU4PZOWDjnNZrWgM63YWNkJUce30btG0JQt5qX-UQgP5LHb2N4z60IuvRovbK3Yo6ypBMAWd6VguUolcWCOzw17i2kuv7M_iD0G3FSeL8cRVsOSyXj8NRoG9ESAxEgrgbSFk1m1YjxKg0DYWAjZWYY6Hd-3ERF9gJqd2wQNmmC8tDNBQOT3w8KlETW4RgrZ9WM9Q5cgUOGyY0U18GHaktuJ5Eveump6PROL6zJHkZb4viKsGQHHSRwAdmdKmcCDemilkjLNlpDrTOe6rgQK0j6uoJGffgIKK0WWAbV9XFa6SFcl9F8LsiVJakYEh0nCg1GEyu8whQaWqiwI2bcYSaUONgt8",
+     3156
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "campaigns",
+    "schemaVersion": 1,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 28,
+    "digest": "NJWsOAjTdsvQzFSz1wgmm_TYDBjBFlpO_XuE3u8oG8o",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-campaigns-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "brand_profiles",
+    "schemaVersion": 12,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 2,
+    "recordCount": 1,
+    "serializedBytes": 667,
+    "digest": "6KVpUtkxnE0zZ6Yecb80Zt6AdnT8AN1ta2yHlbDWaoM",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-brand-profiles-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "VlRa8tbO6uIKg7UjlNomelnBn2mwF-luqZsyBK0P8Sc",
+     "isPVhWpcUeYIVVVH.HOSlAyXbdob6x4zZkQ7HAZd0eU2xV91wE7F8wiTIW0MYQQM_NiJfA4jjNhkniy4pdvWQtNevWIBjelQJYgaqhnVXAcsIKIj-J8tD15MrwvLpZrdZMpug0tI1s_G9DEBNjdjXCS8ZTEVGN2a0OxXcpVwqTs1Whkk522h6h5ud0lLNS2oNNkJk5tF3lx0DBiI7Jm-ZXthHEBa4E6NEg8yeO_HXOzjxr_xFarlBbbPkdAqEeqmuQJiQYC17QeiJazAdtUpG795ASnXMnboTr_PpNadEGw6fUC6nHx7fChd0vP43OJGQKQ7TdhGYEh5eHQlm-wdb2INVv3r15exVyYrgDSuRHUeopIS0_qCS7CndqFesTCTnnJjxS9CqbZvOV3PKhfU-IB3isx3f9g91dyfPCt5_btE5vTybfMjksxOV5MfRpPvJyd7cd3HGWBAXZqKyLWNLPxgVzTQOeTsInZeMJOEKEW99zNsNv9hExYcBXgJt7vIvHfIj_lXJdblhQKvJqDyHTOt3XKjf20vz_hbQXjF1yDMYQYzJtNdqrom5QU8FFyiOlLhlzf1nDpPrHnEY7KpVw0FSRYGxBwhQh3Lx2nBycAVDINsPXUXQWYnDuv4iNjMSGtE75_JB81wCmp1RpgAkUaBEkjsQ6Za4rrm27JFJ8w-YDG6CfrzJ4SMp1FaoQsKELVLMWwi9lLxTUHaKxLvmrykihrR_W2wn2jMkqsO3deNLXg9RsBuCjwX5UvEyEK10VG8KCQR54rXcdde2LlQhLMcHnBnUXGyUfSHi1MnH-sClZUctcsK2sCdsuzcPSxkogi_BuXEblxG9ko3zX3jBvJOhWVGw7bJljoLAtW2keJvg5bQSj0IfhHl5MvWcUT6mRGj0sWWu1-T49cm4Xqn9x7EOxyzzkC8P7AY",
+     932
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "watchlists",
+    "schemaVersion": 9,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 2,
+    "recordCount": 1,
+    "serializedBytes": 2156,
+    "digest": "HHDVw38OTkG2APebN39T0nUYLOv-hYTbx2ZcLwfoODc",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-watchlist-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "KGTL7vvSYCQJTkuz9pGE_CyuK5P_t_Z1XczCCqfxUZQ",
+     "nWPWJ_ivyiHBu9k2.qPK44tn15hTgwxA3dG62vLuK78nRq07l_VA0p3YhzbE5ovsvvjhTs0GZTp9Yt9pXsKkihhLTwwYerIuMaa2vD1lkSXQGiTPGOLG9QDAZC12rDlV_LAqfhtQ9oCplGzWncTlAar-q5Q5rSBdr1FQasm4Ecrp1D-ul_ujq4OiU8e1t3leKhdGtXMRbylblQAMnz3NWjurYMyqZX51uq1qjiwHRm7NzI7E0vZPtLAsHY3NrBKstMfK5sSydhZlLuA8yZTqz9TizKRxdOnOPkpe8rd1n8LxRPuNHJAPdBxh5tzGa0iUw7bFC44Q5mp6rhMyhjU3teZBBMyPur590bJ_94g2LpE2re4zSLva9oqOjw9tfvaeqs2JuPFySTyF8CC-v7fWkMyq3j6VOQL95fkcfk08xaeRloQC-hmkBh6dSO5xa-vHWOF9K66ExWKlVvHdT4v0KTtssFurBsQ3Gd6FDFomKpGHfS5BOqvOrSSl3oPQ6I_Un-Cyl9XUvKC0UBGMnvOc0imc7rpKZ2Q0G8cvVkLc-d-BmvEq9muytRgM-TwBmUSanJxEtrPSz92r7Z979LOYn22bN8B-MH0P-ndj5p3HBxzzmnPat22D-uUqKFz5yUm4czgqr8LrXJMDMQ4rG-HVgzkZLRnyfnXsC9vU23niIzgQZwM4FVXtoqhl54rxT_manxRXFCgSk0flQ0GiCn69NMu3lAZl_RNfRwHO0FDSGtxoELFDeEuAmfsFlybveH1EXuqS2cOLuwI2OlHmXIqW4ib_jG6PqctPC3Ttk8xDRqEP8k6JXkxQ-QEt0kccVR5ONJ57IhEXJItq-aKZj7eiRjtR9WS-qp6bXLQgrQcLcTzkRM3zJixlAs6Z2FX7yQZFVV-8tbfDP-i_V8PNOHTrz9CVhi9p5esgNwmWT43MKL9nJlgcJCweI-Ma8hWYtQ7Y9B4JQ9UTM_ScbjSFxaerMT6gBjPTozdv3ANHNtjnkPeGMYaQ01I75jQC3LZbwKfnFHJq9tDGavVtg53X9QimByHYWufDQjhhxiGwUGnedQojvAgIwwW6unjj2whp7Wbb5ieTwl1tfksuKNBjUps3Pp77auhalLQCbGRhrSm2PTwdeGY3mT_PL9VbB4M8TcOYhd0h_O8Y-LzxtDx0auQ5iRCtGmC1zCqXSDhyDrWSJVy8qaPlgUBcPwyZjocwmX8p2EPKojbRvqRfs_J9YLiPNv95MCIeqZrdjEVsW2kky7yGnY72pRgXzuJsBv4h-PcnX5hFGTQUAFt3x9twuSxfRM_j3HfLa3bS6hNoe2om3OTXYdS4-2C-HfCtMzo1enNE6byquCT4gcvAqCAg1Ai8mTn1yrfdRQPIdZ8X7OZsfPO1LpfUQJD81CBe90zhvfDe4qbC7MRiqBO7LTSjfEfaZ8Tzn5oJuSmNaR8RQT6AP8Ac-XU58R3vpQ5ToTrLo9Rykb2dsQxUoaYJaSoxG9-kwXHNTkWQ22ECGySOS9QAgrNx8mE5Nu8ZTdCyA5RpSGF4eFBUBRvPDEKQ7MkUYqW_VW6GSMWxsNLoJdJeuW01UGrS9UHnASeeSmdRV5cynNcOOMjrTY1FsFL6CJ2ILa68WipjwqsZ9E0ZyCa-qhzRfvi-qCYX2E-90Zsb_nEhMJOcuxMz5Nwr3GjLL_Mv1zhUtOtEWNemm2OSkqsbhcmx8UAbb2xaer4k62XL0YazDJA8Ox_igx8q34X3GaANeIl11W8kHKCFCKqkTEwQsRLkPK5750kMgST0c1fVvQBhCtrHCzDg1tJHJdpaQmUDFNjEwvY35NAblnD4bH9iJQ0nKsB-ZrS8SDfjhvyBIf_xY9u7nZ19wbnb7EC1EUzCrligSRCPWZivceeqK0k9I398OyaDl7QVPkz6xdhxIr74tT9jDSa55k_thXCjiuoFRbsTR5eJNxJa-hxCY-pgQZLGQElsvbXi2oy1UaFvFZ4f2bGWjGs-gOwtQEVrsCW0AGU36EYX-en7xqJP_BBqU-kwrUC1RAAoTw-yv9oLADPxcm_PX6B1yS9QDHj1cQdPnVyJfjIlBRhzEVUrYIBTNv-1xCwCVUEyL5IZb_KSlVwuuJaq7loaxFeAQ_uD1qdLx6czjTYUai8mY-PnEldGYCL8xp8HsyP4HhW5DGI9Ejx4yx0-_JDTlaZD5vO1vl6N3wStYlfBfesnHvPnhL7ybrJ-L5APXgEAcaU6CVM31cVZ4H0IkmZNWoa18kDA4luXQ19ZZN7lW99ae0zTWuciwqlBtLsMdnEYmDvQB6CocWVgzzLenAL6408bLxQCjdDoyCfAtTpGBU08k103weYSh5orjy_7PZ0UX9EJfMtz3Gr-rYoskgqtqb2-cdomNbA7yLWW5fimei4pFJ1UvIBr4UApvEEiSczVHwqfXgDohAMKLBRDcuzhCHcuqJ18V117VH2Ml9xBIHb3PsdJOGgRIJL68EFJQh3iPNzFzTva91YuqWOTNoorP3mbyQo-OEABwVJ7jFegqALqfLVY3O0xB5lGv41ERQx6P94Po6VjKxPjNf7C_xQPcxhA06pJ5-HVfLmKBHC9WQLouV-2DBBJX1jbeY0TxQ6FzyY7hPPd3trmOq_Kb0fkui6fzXRq9etXIYZC3wG4qWz1g_coeswgjDxE9HEpsnhex4SUQRtj6NBqcRrXXtPnyFiv7sx8in7HorqjNrmuNNWnQfqHDSXoRl4031zqX5V7vAu-jn3uyqc4T5f_YEW19bowcrwOakiJBizKRlSTqLz82a28yjxx7miKWrnFc_4lJmmnu140WuYDsWPiZQmDp7VVb9hJ1xtup0veFi3HFCmluLQ6tOg",
+     2851
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "shortlist",
+    "schemaVersion": 3,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 2,
+    "recordCount": 1,
+    "serializedBytes": 622,
+    "digest": "9vPrJgKEv5-Wd8wq40Fpy1ca1BHDR8grKb5xZPbU0B8",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-shortlist-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "S8sKYrYGfxdY_47o4_IG4OMB8NXbOTGiWqfBNvuYeJk",
+     "WAgjY1W26MxPC1gI.Skv8t5_55ozEOOH-Nzm3J2hPW6GzyG5YtYfmTPEHRoCrPI1wZBejjT5_AgyqVK9rPJSuwha2XiQpBc74Mhl3b6u0q-_ZaXfTG7MVwPcT7MjjtKTFz34mP4LIDzfrZgLzgrVZaOZhroGQtOB3VSzCG6k2wLF9czEpQKTWzL37OHTTPZN2gq14LiroYabDsHiMlLU1aR20mQi6IiPwAYfxLVqBrv40Oby5ZWfO63heDo4s02xOtNVyYv_dheCpUDQZxRXhKfaOmE_4tlwsL5pS84ZDIk33MBpNu_PDG9gTqQowTeBGtLAobOIwz2-iPuG2E9CgQm6eOao6efvslWBlC3kUSNYE46sRULJb8fu1V0WmS127RmWJEnq8U3mHs-LEV6XjzUjcQMfTmBpIftkbEUzDxC4lUu9zIvAgKaNTX7CmjwTkPUvUZBKCjRhiNYRuoxZgsELRSjp9rtcWufLaSa3D7kUGo2TsDkIffv5Zqbwq6sMXTBi-4I4SHyC_YMCFqynkAjyfcfj357Gih01lqnkTo_fxouKA2RfvTZbY7IfOUBSpF1v1paAzjHzUZab0Cj6fIUuGT9RXugQKALQmmyATs6se2znI9lRZg1MphfHKq-kjLOh-0giwBTL2yTTAckzd4GqVf8TMZc07VBFA0z9RiHTkjNetN7uk-FoI2c3bbi5kL5yaW8cwsHGJu_09ZQSX393IOfSMlPM8h7ynC9iG-AjjK8LshgCINH_Re0Q5Apa9bNJh6_hGIyOBue9_miQgvP5qovBBpLpx5lF33vDEBFKNx9yevpdJGdHOdER4m5E",
+     832
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "ct_history",
+    "schemaVersion": 3,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 26,
+    "digest": "mrdQEAgdBk9byk5H42boIvifenZ1hB41X5rvwxiDWeQ",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth:ct-search-history:v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "detection_rules",
+    "schemaVersion": 2,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 24,
+    "digest": "5ih_FdH0EchwKJ6BlgKORGIc9lu-35XfkP-DLm52x8E",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-detection-rules-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "relationship_observations",
+    "schemaVersion": 2,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 79,
+    "digest": "Gsq_o2APkW5P5wI8TdC3ub1SiCmTwyHyk-kh8fIUzMY",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-relationship-observations-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "bulk_sessions",
+    "schemaVersion": 8,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 63,
+    "digest": "_6_7zTxmrNxXsoMPKo2oIydIb7xti3yKI591b70Pd14",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-bulk-sessions-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "website_snapshots",
+    "schemaVersion": 6,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 76,
+    "digest": "_rshxx-U-cBX1N6BhK4xvL2S-V997AGEnL0lUStr-hA",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-website-snapshots-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "investigation_templates",
+    "schemaVersion": 3,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 74,
+    "digest": "rUqGtlSG7Y5Re_qkqr4qBI7iTE21cx62RzEChrSCXbE",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-investigation-templates-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "bulk_review",
+    "schemaVersion": 2,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 70,
+    "digest": "UKTAIOvifBGJdA0G3zz_Yp-IJ7Lpah3ht2FXuwm0xwY",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-bulk-review-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "analyst_review_state",
+    "schemaVersion": 2,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 69,
+    "digest": "02-bOwLZ8SYPibrWpZFmMXGmVhhWVFb6usXT29CNZ-s",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-analyst-review-state-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  }
+ ],
+ "older": [
+  {
+   "manifest": {
+    "collection": "cases",
+    "schemaVersion": 23,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 4,
+    "recordCount": 1,
+    "serializedBytes": 2340,
+    "digest": "vCzt5-x4GtqQShrzLdSVmOY1WMBXknvS58sKQExrfcY",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-cases-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "V71o5exEactkG1sT48Y1gxlGKv7E0dUL3cFaX8Asrhs",
+     "l85fioI7Ia6k36vA.K5Aqo7EfFuPFQAoL8xPqQY9CawWoqMtXWdYhhg4pQsEPL1wJizLvjcI5oYDJ0GKuwcSFpunGSnX4JVkqeKmZdf29KVDp2ASPfW2SUvuCVz3-S5wY8ftQGZPoASiS2ZzHlpGiOaC9vptkgoDFQVC7yzc5M01pMhowhB2GZtoxbbOM3MC_imN3z7sOz86BxSYq01lU7Yc1olNhu2JPfgsd4QAFu9a0ylR9EUWroZJgUeCPdsKskUw684kHbply-qx0EIys_tQFwspy6gF7xlgrdRpvh0Zo9XAIDZsvpDViJUVrO0SFjOaDNA-nZwbUuu5WtzXkJjlm9NNHQ5CV2aEd5XuSxGEsz6W6MY9eDTiRO0cz3t4dwcb8-NZAMzAjrZ0hWZiaK9ibfHWBErAuK7vY7WdsNa9H55kRmWyH2TdmT7huBxPdRWhC8Nuow8WoIAVoC_IuxevZJt7KubbX9JzN5RNnlQqLS0GQp8v77c_HLr--WUVNRCuXx6vNdz8WIXBTYw8V4c8fmcZGqaM759oon0n4OnFeJvuBgVdjjIQFh_SWqp_9I1B6dRsEESO5NQxVCyXfg08NO6mGjSUXcLogdKvwer3DvorOgUGWPSJsVJ2Cwz6V85jbHlH_RwAC4q8PL-woJXG-Ia0UXrB6WXjdNVYVVZxCPFJYwgayH_bWq4Otp_B1KcUJw1jEg4N5zqljXeAAChAtCB8hLjG9cVJfc8FnCZH9HtT8XaKzNL0SrnwPx9zaXDh7tXW8lOWb5VdNKawNH9WrBtlRV_CKBqBnBn2nXL93V1CHSahoMr8s4oH5dmCbW1KPAiatauR1m5NaqM9ZfleQlvWSrfV5Z7IgXrnYZZjiUUxGNGURisVgqMiXKfjz8L8a0VFfjmdlm8AVds-VQTD1-EqbOLeQsiAujCdMpeaRsQZgYDTUo4kQ3VT42tWtSygMH_JCnq9LuM78QmeWjI9LP4blkxPKuJe-SrG0I1exiIrjTmjjCq1io-VYLQzodboatr96iI5GXw-eKaKUaGdazKmoAbkAUeVM5bRnpCpeJVqxDtc47Del78j88GmfFFOCw05Kv6uCprz_ix5G7KCTceTVuYz66hEvayAv_5n2nhWXZt8ed-s94qOPvOnX_uQJwHGIIV8V_LGfGVNmj2PqSnEq-xPreFx6raJ15c6C4ZsbygvQjbqV6ZBNOVadQxXJmBFTElsnN9bbA1FSQACjcrFOSO-QjpnLK7TQc6nAR9Wl9wXijq2lKv0XFw0vwuZF7cdvZiqa-NtPNTny3Wyz3FeJV2Tvq56zSF6aYjBUW9g8N94yGwEe8dhw06WLQ50UhuwfFv66QCc26ZABzzVfZLISTml6QittDXsIRWzuTxtvhxUYzN8L3UHMcOYddifTieBLETWk4qYk9n8LLENqQMfP0Ii2WBIrtobw6ZiOWmCsLbFwzaQbsGbzcAnAovcSTQif4qS6NNP0zQf92HdrdQEM90psBo6BkB5hrNIh604ltbvLiT2wm2rha9fTtrDfyO0vd8Vo51l2riDYq-bFqwWaYILSIE-OEUsRBBurkV1ZePp2By41MN2iKYyzAN-llS7pw9A--2edikfjfZlcOd7OJtBIIncs_h4wfxoIT2QTJjXyIpF_eQZ2C5_dxUdUdaJLFawxk8GPrsb2uOOgfuENKFvJPTzZNk7LKxRffNJqBRnUzVqQxgwrbTZYoxNccFW7t1NpwDeFom4fxT1VM9DKBfCV7ZXp9Wpm1kjI5TczbNQeCoO9Q_AvQ0AtCTwB0c_Dhql7gtPgRPfFxSF_ZSkv4E1-SaxeA7cG1vIHwC-tMR8JBPy3mO9rKEv4s0oFXj6k0yjMfVUZ18zp__6GrE2Z9H0ISkmaP2_lw-1RK7q_etlp8edP8f3NVVAUqoYXHCxjbYfDxlEDPqCQf3xnNm6zGilMLMHfwYnlKNOMGIEvG7myK4wKLDH7jo8QMabhcMe0-M15GJ9s6k5fGhwLrO0Thcc3LozYO7XnyYAzA0fIOn6fPeGVjtg1uC3m6ed2Gq00Yhq8fe12ibic_vUP3N99Dfc9FjmM5T1uP6jGP-mDez58l2PWJte5rb1hCuVQ6n705FBWQDsz_6egT_5Pc1GkJp_Fl3OyZTPGAS1b6i9EjePNsLev66fr9xYT8pk8elkqK8MVHKPG862gKrKrfF_kfAOYTlAwIlUegiEEuodtllY1uJDf-8c7BOaOj1UbEg-fx_AtH-oncg0a2aBE-AjqV4s56K00H7KUB-PdrUiWxF5qp52zpIawkVEyNUKEOstTtn46a66RmdbaaKsQF9o-t0yuONhUiqF0MRAaKKDSVH_mx_-sThiloxN4tZpNmPMRq1t6A3UedvYK4yLmTNWjXDQcdJqXeB6sGB_yawR5zS3rzrhBNKeMbX7sfyhK0-16vjdR52sPkIYM3IdApWnY6yZpyTZRQyYgDPTzrF2tWd4qtNgezTmbgvFIbULeHgiL2sQk_PAtZR1uWjVhdH-3UMiW9LzsgoaLvBPetHURrbJMAzZ6BdaUrFxEGoHao7ERk_Y_yAZsnhbdOPL72VfVmprbV-VEkHbyC4O0tXWnY-6YEXba2fOnnyZHS_ThmY9oLHF5zZF3-mMGI2JsVqrG33JtrvrA2NtBUBBRUNQDQO44CqFM_7BqKgoByZT4KHNe7gt4Q-HRLH9yP2Xe4xf078F1N1FOhZ02FiUZYyvGln88r-AHTvdyN9LBcPkbtXoE4oRCEAj53v4jmecVCAU29AZTlHek_EyAGWGk1CEdpG1Kj-4XObb7k62bbTKE9fJ8RSchKQNP8Dy65MhneCTlIhsIK-L-mQyieUW81KkUebpfLN1oQvzft_6GKtbZ-bR2gA80J7NPytQaVKoGnHkq1tC8IsnMJNOdeBhifxOuh3DMqqwVUA4OLpEfzqoE9RF_7YxX2HWCXLJrYMgYfy2tiFFCrVTZppkW4do1VeIaKZRnVH7P2-xEWAYBYwhDzM5nxz1qm8foCVo2NjBDvldcPrgbtsmr-o_2WYMlTnpkktcbJazsWxC0pUlh55uj0X3fEniMtHPR5WYF51t9vYvdQcdz-zShjxg5Cd-oTDS_fPLEY8-S5KjaiieilGeirAJDRJlGpFhAug8",
+     3156
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "watchlists",
+    "schemaVersion": 7,
+    "codec": "aes-gcm-hmac-v1",
+    "revision": 4,
+    "recordCount": 2,
+    "serializedBytes": 1666,
+    "digest": "m_mwsqQjnZYgzRYIYUlzanyh1EAxJkk3DDrGBEO5jbI",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-watchlist-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "KGTL7vvSYCQJTkuz9pGE_CyuK5P_t_Z1XczCCqfxUZQ",
+     "uKmezbCDWFO2ptiy.YHxDfA9wj3Zz9eQBeZKZs6d6BxZrztIgWBuID6m-qIImPC1rPkyrxySCg9k50MrMrByxLiwyZl492WiLWdnK_5DqIqgWHKOfVo5gyC-OEdfKhIm1iPCme8Z6Url4IlWThgqfw9RhVxBKuMaoWkEcCzD8oSVnQ8HAqOcuriiRUOVqQzt10REDXiQgP00-4unujzHUL7_e_LjhDOsiDaN-BhUZg6nXQS3u-W7HScMcnIFSyUynOTyMHlyCD5YxiHkPfE71J_gQDQy4MdkjuvPt0mYotrsY9QuA6QWOmWaQCb21emCjyAVxjLCaqCyKZKjtYYpyPtVRx4Enl1iQSpfiyq-qZ9AAYTJvYY2x5cUXgTpuH1cnMvYHRoLfQgcUjZWxCt2b8eCm4MmPZ5EENr2GmhCf7Ejn8QegqIWIGBd960udg4IlCPGk_AZKMBB0r7Llk0tFpVDZtp7IKN1724B7TzB-clmMPHJiiW5s8SmQJc6WosFzyBbr53RLbZu2JVqYF0dLjcuEGlMz2MCajfNCA23Pu8H8tNa5zrefAyVBsBaJRK9Ono8JVTQKJMi_gwQFWFuECmbwKBTfnALgFGNjp4Njw-fx7bjFvgDn3RH2HMGbOTRx7cowRahaIjnRX6BYbdk17bbyXzDwsgOu6MsYyF-O6JQsLBmPLhGIgmOA2xK6NZ9oAhOF4smKzsTMab4j-soWYhQCASQfqnQrWplgg2R6VWl26FX5pL8oYV1WsVb1CyfDuBKH_qS1nOerYUGA4D1WoaE4kaSHTAl3xEvuWqr8tM9a-jKEcKJqw-LHilbwIZF7_lexOursH_afNs7QIiZqpnBrvB62_Rbh63aL5-CJ3MMMgzeuVn5yjavohj3Bw5oh09bWkbcs4XYA8G098Xj8nCI-BrS3D-DJCblWL0HqHHoh30vTow3z-3-Dp9uOp30yNqnNXB6T4-DSxN-onBaNeOEEHZLvyFji56QLChf5HnOdnZo2rXSPh-cRkV4UwgWaEEPobOvV4c9nWTe_Q7u5V5117xv9bJVhWQuqH7fcS8UEt695sOU538PoxmzkvozOAeSJv2UwGlS2P-ajFnNgJ5Z9ONqsbwrJj4HoUuwAumexEuL-HQxu_eM5Z_-mpbDWpWNKQLJlaK8M35Bj6PmnX-u2yiEIll14T5iloaz6QPdszCsjmRRjwHYwLH-W2IWG1MO3fGcfivXDjk2bvXM5OMfm88d8Er4o_Yr0Q5Hc4e1qMg_-qDPuSASrbZh5_Rbfs9FV5H8DyfDCQz3yrDQZjCTm_8P6N-wKYVC6foHR6qff7mJ1559jfhK2Fur2scrM2tEwmZF5tWOcbjNmPLHYeSTpPbE466HCShRbq2aZbsgGU_cUA9YAMKxWujtJzW8r6Vg2Y9XxVY2S0jXL_6rvcDDiGFquW54n_xRooPfIQWT3M0dqY6eLx2J1mSPRsAmbc9aZPYWrF5U5xUcxtMUWNo7l7Fif3NgCMrVS1pNJP7o1O9At8OCMgDXLwbaLaijUUVSeOOlLMCd6f_TGk8SHwvliQTL74sZbOzp5XCg4G8HbNVkpdhu-Tz-n_8IxWnqh8CPnhXZtOSIKwW4EplTJqdTUPtlSI-8aLsB6NE-uJUbglr-2R5xio545Dj1fA1rqpNxaxexobbbtPH5KNna88FwKIk2dCDBOTMl5DfQLUOzP98F6v4KWH7mwQW6wpSyhQhu2z7JtdSrJswgVOgRl2xU2ByHDjIFAUATTugbtOuuczYMeF6a2nLAlHMd2ztS4qnsQz51sZUyXrLpTuPQWhOi_E5A3VJjJWH-PoD3_sH6DeBSh82scVjCmwSe-eTTp2QeuK8Grrj2_yAtqLUasM7vfVqFYfOgaY5Df73qn02aRS3dYx3DlPOrutCZkN2A2T4RIQDEH2QZIA5YfhzDuD-vJi8S-M5ru8n-PJWrFTcOm2Hg-vOW7i-ig3wJf_IK8Tx6zfCPn11KgwR0vwE0-GOEGGKxL4xMq6PirYMba4JhG_FkYB-PbyEhTeNxF0WHUzkknmfOV5tmhWcy7W2C8sz_2YfQjtSGOgH_bxOPYlOa4o9PB-45qsqgzmkLzcidg3lyWKS_kzXsuyyiTNg",
+     2131
+    ],
+    [
+     "xGmhq0cBG0ggmjnv_An3noHMlskW9ExW90VYIbWANK0",
+     "r1vAJQgxUzC_UfxB.YwcZIgIkLlEVskDTgpA4rl4wAjldsbYIhXbl6Yit9lHlK4--sCeZE8J5KvB8W_563FBbdWeWC4JiUvCME6KTrwUwqX4_temMae4uTqcJd473nq_vDHmdLDsvgRSROor6N4r2LUaBUTWUEHDa_51BZgzHx3C8fslZTNpsLbWHWOdgGm0roQx6gMXNCkA",
+     204
+    ]
+   ]
+  }
+ ],
+ "newer": {
+  "manifest": {
+   "collection": "watchlists",
+   "schemaVersion": 99,
+   "codec": "aes-gcm-hmac-v1",
+   "revision": 4,
+   "recordCount": 2,
+   "serializedBytes": 243,
+   "digest": "EQrlPy87V8FzpRzpepLQI09EnnLl3Y0DOGGvpALH_n4",
+   "source": "application",
+   "updatedAt": "2026-12-01T09:00:00.000Z",
+   "legacyKey": "whois-rdap-watchlist-v1",
+   "legacyDigest": null
+  },
+  "records": [
+   [
+    "KGTL7vvSYCQJTkuz9pGE_CyuK5P_t_Z1XczCCqfxUZQ",
+    "lj6wtbcrgGV3mCGu.eHDJ3MAtVWwnX6oJIoktT8HlNDdKjwYaDBbco6w_4aePy7V-63x9hOlDrbFC5tUyNwGw4aF5rsalDxwShrkLYR_QaKBfSahVRwxfDt-uI3npYbC_jNJ8YU1mT7lwVZwQxp2oqu1H6ujMdbLM41bTkKJQDim59lZBtl1Ny7xSTI1T8230V7DN9OGWRVO2AV3arR3nFIyG8uZQgw",
+    223
+   ],
+   [
+    "xGmhq0cBG0ggmjnv_An3noHMlskW9ExW90VYIbWANK0",
+    "8K3-beZR8PnvH_py.nV2zEVNzWQghna4DuQ9RcOpyZCVqUAevU2APWRQYliU0HSIKjsT6jIAv6HUXA9phUDxojx30jtWm02iYcy28M7phlN-snAC_YF88imYEci6o1X-H36_CUoMmqjwRP9acLYeLV3RpNxhYXyjQ2ylXnC1La1cNJA",
+    175
+   ]
+  ]
+ }
+}

@@ -71,10 +71,49 @@ test('documentation search supports keyboard selection, focus recovery and priva
   expect(requests).toEqual([]);
 });
 
+test('same-page search reveals filtered commands and examples and follows history', async ({ page }) => {
+  const choose = async (query: string, href: string) => {
+    await page.getByRole('button', { name: 'Search documentation', exact: true }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Search documentation', exact: true });
+    await dialog.getByRole('searchbox').fill(query);
+    await dialog.locator('a[href="' + href + '"]').press('Enter');
+    await expect(page).toHaveURL(href);
+  };
+  await page.goto('/cli/commands?q=lookup#command-lookup--inputs');
+  const inputs = page.locator('#command-lookup--inputs');
+  await expect(inputs).toBeVisible();
+  await choose('verify-artifact', '/cli/commands#command-verify-artifact');
+  const detail = page.locator('#command-verify-artifact');
+  await expect(detail).toBeFocused();
+  await expect(inputs).toHaveCount(0);
+  await page.goBack();
+  await expect(inputs).toBeFocused();
+  await page.goForward();
+  await expect(detail).toBeFocused();
+  await page.goto('/examples');
+  const gallery = page.getByTestId('public-example-gallery');
+  await gallery.getByRole('combobox', { name: 'Format', exact: true }).selectOption('JSON');
+  const button = gallery.locator('#example-lookup-preflight button').first();
+  await expect(button).toHaveCount(0);
+  await choose('Deep Lookup preflight', '/examples#example-lookup-preflight');
+  await expect(button).toBeFocused();
+  await expect(button).toBeInViewport();
+  const filter = gallery.getByRole('combobox', { name: 'Format', exact: true });
+  const first = gallery.locator('article[data-example]').first();
+  expect((await first.boundingBox())!.y).toBeGreaterThan(await filter.evaluate(node => node.getBoundingClientRect().bottom));
+  await page.goBack();
+  await expect(page).toHaveURL('/examples');
+  await gallery.getByRole('combobox', { name: 'Format', exact: true }).selectOption('JSON');
+  await page.goForward();
+  await expect(button).toBeFocused();
+});
+
 test('every indexed destination exists and hidden guide sections open on direct navigation', async ({ page }) => {
   const documents = documentationSearchDocuments();
   for (const pathname of new Set(documents.map(item => item.href.split('#')[0]!))) {
     await page.goto(pathname);
+    // The session control appears once the page has started. Leaving earlier cancels its modules.
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
     for (const document of documents.filter(item => item.href.startsWith(`${pathname}#`))) {
       const id = document.href.split('#')[1]!;
       await expect(page.locator(`[id="${id}"]`), document.href).toHaveCount(1);
@@ -138,6 +177,7 @@ test('guide printing includes disclosed reference text and restores the reading 
       window.dispatchEvent(new Event('beforeprint'));
     };
   });
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows' }).click();
   await page.locator('#tool-monitor > summary').click();
   await expect(page.locator('#tool-monitor')).toHaveAttribute('open', '');
   await expect(page.locator('#glossary')).not.toHaveAttribute('open', '');
@@ -217,7 +257,7 @@ test('methodology claims keep contrary accounts and unavailable rechecks inspect
   await conflict.getByRole('link', { name: 'Inspect the fictional assessment input', exact: true }).click();
   await expect(page).toHaveURL(/\/examples#example-case-assess-input$/u);
   const assessment = page.locator('#example-case-assess-input');
-  await assessment.getByRole('button', { name: /^Open synthetic input for / }).click();
+  await assessment.getByRole('button', { name: /^Open fictional input for / }).click();
   const supplied = JSON.parse(await assessment.getByRole('textbox').inputValue());
   expect(supplied.evidence.map((item: { stance: string }) => item.stance)).toEqual(['supports', 'contradicts']);
   expect(await page.evaluate(() => Reflect.get(window, 'methodologyStorageAttempts'))).toBe(0);

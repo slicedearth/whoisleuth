@@ -13,6 +13,7 @@ import { captureReviewFixture } from '../test/capture-review-fixture.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { expectedIconPixels } from '../test/favicon-image-fixtures.mts';
 import { productionChunkPath } from './production-build';
+import { expectCloseToRespectFocus } from './dialog-focus';
 import { decryptInvestigationPackage, encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { BROWSER_WORKER_OPERATION_TIMEOUT_MS } from '../frontend/src/lib/browser-worker-operation.ts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
@@ -228,6 +229,8 @@ test('packaged Lookup review is temporary, source-qualified and independent of s
   const artifact = { content: (await readFile('test/fixtures/lookup-evidence-v27.json', 'utf8')).trimEnd(), mediaType: 'application/json' as const, source: { identity: 'Selected export', observedAt: null } };
   const built = await makePackage([artifact]);
   await panel.getByLabel('Review evidence package', { exact: true }).setInputFiles(asFile(built.bytes));
+  // Check contrast from the first frame, even when the accessibility scan starts later.
+  await page.addStyleTag({ content: '.shell [data-deferred-state="ready"] { animation-play-state: paused !important; }' });
   const trigger = panel.getByRole('button', { name: 'Review Lookup artifact-1', exact: true });
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'Temporary Lookup review', exact: true });
@@ -243,6 +246,9 @@ test('packaged Lookup review is temporary, source-qualified and independent of s
   }
   await dialog.getByRole('button', { name: 'Return to package', exact: true }).click();
   await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expectCloseToRespectFocus(dialog, dialog.getByRole('button', { name: 'Return to package', exact: true }), trigger,
+    panel.getByRole('button', { name: 'Close package review', exact: true }));
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   await panel.getByRole('button', { name: 'Close package review', exact: true }).click();
   await expect(trigger).toHaveCount(0); await expect(dialog).toHaveCount(0);

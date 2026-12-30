@@ -13,7 +13,9 @@ import {
   localApplicationCaptureValue, parseLocalApplicationJson, readLocalApplicationCapture,
   readLocalApplicationManifest,
 } from '../packages/workspace/local-application-protocol.mts';
-import { localDataManifestMatches, type LocalDataCapture, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
+import { localDataManifestMatches, rebuildLocalDataDocument, type LocalDataCapture, type LocalDataDocumentReader, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
+import { convertsOnOpening, isNewerSection, narrowsWhenAdded, openingNeedsReview, releaseLeftBehind, wayBack } from '../packages/workspace/workspace-upgrade.mts';
+import { FILESYSTEM_COLLECTION_MANIFEST } from '../packages/contracts/browser-local-collection-manifest.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { LocalWorkspaceError } from './local-application-errors.mts';
 import { LOCAL_WORKSPACE_FILE, LOCAL_WORKSPACE_FORMAT_VERSION, LOCAL_WORKSPACE_APPLICATION_ID as APPLICATION_ID, LOCAL_WORKSPACE_MAX_DATABASE_BYTES as MAX_DATABASE_BYTES, LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS } from '../packages/contracts/local-application.mts';
@@ -32,13 +34,47 @@ const TABLES = ['metadata', 'collections', 'records', 'files', 'receipts'];
 
 type FileIdentity = Readonly<{ dev: bigint; ino: bigint }>;
 
-function caseFileReferences(capture: LocalDataCapture): Map<string, number> {
-  const maximumBytes = localApplicationCollection('cases').maximumBytes;
+export type LocalWorkspaceContent = Readonly<{
+  id: string; label: string; records: number; savedVersion: number; currentVersion: number;
+  /** Originals that Cases refer to. Only Cases keep files. */
+  files: Readonly<{ checked: number; missing: number }> | null;
+}>;
+
+function errorCode(cause: unknown): unknown {
+  return cause instanceof Error && 'code' in cause ? cause.code : null;
+}
+
+/** Primary SQLite result code, without its extended detail. */
+function sqliteCode(cause: unknown): number | null {
+  return cause instanceof Error && 'errcode' in cause ? Number(cause.errcode) & 0xff : null;
+}
+
+/** Say which failure happened and what to do next. Native errors can hold the selected path, so none is passed on. */
+function openingFailure(cause: unknown): unknown {
+  if (cause instanceof LocalWorkspaceError) return cause;
+  if (errorCode(cause) === 'ENOENT') return new LocalWorkspaceError('LOCAL_DATA_NOT_FOUND', 'No workspace was found in the selected folder. Check the path, or add --init to create a new workspace. Nothing was created.');
+  if (errorCode(cause) === 'EEXIST') return new LocalWorkspaceError('LOCAL_DATA_EXISTS', 'The selected folder already holds a workspace. Omit --init to open it. Nothing was changed.');
+  const sqlite = sqliteCode(cause);
+  if (sqlite === 5 || sqlite === 6) return new LocalWorkspaceError('LOCAL_DATA_BUSY', 'Another program is using this workspace. Stop every instance, then try again.');
+  if (sqlite === 11 || sqlite === 26) return new LocalWorkspaceError('LOCAL_DATA_DAMAGED', 'The workspace database is damaged. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.');
+  return cause;
+}
+
+function savedRecords(capture: LocalDataCapture): { id: string; value: unknown }[] {
+  const maximumBytes = localApplicationCollection(capture.manifest.collection).maximumBytes;
   const options = { maximumBytes, limits: boundedJsonLimitsForBytes(maximumBytes) };
-  const originals = capture.records.map(stored => {
-    const decoded = exact(parseBoundedJson(stored.payload, options), ['id', 'value'], 'Case record');
-    const value = record(decoded.value, 'Case');
-    if (decoded.id !== stored.lookupKey || value.id !== decoded.id) throw new TypeError('Invalid saved Case identity.');
+  return capture.records.map(({ lookupKey, payload }) => {
+    const { id, value } = exact(parseBoundedJson(payload, options), ['id', 'value'], 'Saved record');
+    if (id !== lookupKey) throw new TypeError('Invalid saved record identity.');
+    return { id: lookupKey, value };
+  });
+}
+
+/** Digest and declared length of every original that the saved Cases refer to. */
+function caseFileReferences(capture: LocalDataCapture): Map<string, number> {
+  const originals = savedRecords(capture).map(saved => {
+    const value = record(saved.value, 'Case');
+    if (value.id !== saved.id) throw new TypeError('Invalid saved Case identity.');
     return value;
   });
   const { cases } = normalizeCaseStore({ version: capture.manifest.schemaVersion, cases: originals });
@@ -77,7 +113,7 @@ async function inspectWorkspaceFiles(directory: string, expected?: Readonly<{ di
       requirePrivateFile(stat, false);
       if (suffix !== '-journal') throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Unexpected workspace journal mode. Use the application version that created this workspace.');
       hasJournal = true;
-    } catch (cause) { if (!(cause instanceof Error && 'code' in cause && cause.code === 'ENOENT')) throw cause; }
+    } catch (cause) { if (errorCode(cause) !== 'ENOENT') throw cause; }
   }
   return { directory: { dev: folder.dev, ino: folder.ino }, file: { dev: file.dev, ino: file.ino }, hasJournal };
 }
@@ -103,7 +139,10 @@ async function inspectWorkspaceHeader(file: string, expected?: FileIdentity): Pr
 async function resolveWorkspaceDirectory(selected: string): Promise<string> {
   if (typeof selected !== 'string' || !selected.trim() || selected.length > LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS || /[\u0000-\u001f\u007f]/u.test(selected)) throw new LocalWorkspaceError('INVALID_LOCAL_DATA_PATH', 'Choose a valid workspace directory explicitly.');
   const requested = path.resolve(selected);
-  const parent = await realpath(path.dirname(requested));
+  const parent = await realpath(path.dirname(requested)).catch(cause => {
+    if (errorCode(cause) === 'ENOENT') throw new LocalWorkspaceError('LOCAL_DATA_NOT_FOUND', 'The folder that would hold the workspace does not exist. Check the path, or create that folder first. Nothing was created.');
+    throw cause;
+  });
   return path.join(parent, path.basename(requested));
 }
 
@@ -123,11 +162,30 @@ export async function checkLocalApplicationWorkspace(selected: string): Promise<
       'A workspace journal is present. Stop all instances using the workspace. If the journal remains, review recovery before opening it; nothing was changed.');
   } catch (cause) {
     if (cause instanceof LocalWorkspaceError) throw cause;
-    if (cause instanceof Error && 'code' in cause && cause.code === 'ENOENT') {
+    if (errorCode(cause) === 'ENOENT') {
       throw new LocalWorkspaceError('LOCAL_DATA_NOT_FOUND', 'No workspace database was found in the selected folder. Nothing was created.');
     }
     throw new LocalWorkspaceError('LOCAL_DATA_CHECK_FAILED', 'The workspace could not be checked. Verify the selected folder and filesystem access.');
   }
+}
+
+/**
+ * Read every saved collection and original file in a stopped workspace, without starting the application. The database is
+ * opened read-only after the preflight has found no journal, so nothing can be recovered, migrated or rewritten here.
+ */
+export async function checkLocalApplicationContents(selected: string): Promise<readonly LocalWorkspaceContent[]> {
+  await checkLocalApplicationWorkspace(selected);
+  const store = await LocalApplicationStore.open(selected, { readOnly: true });
+  try { return await store.contents(); }
+  finally { store.close(); }
+}
+
+/** What opening these checked collections in the application would do. The application follows the same rule, and asks first. */
+export function localApplicationOpening(saved: readonly LocalWorkspaceContent[]) {
+  const added = FILESYSTEM_COLLECTION_MANIFEST.filter(({ id }) => !saved.some(item => item.id === id))
+    .map(({ id, label, schemaVersion: currentVersion }) => ({ id, label, currentVersion })).filter(narrowsWhenAdded);
+  const earlier = releaseLeftBehind([...saved, ...added]);
+  return { reviewed: openingNeedsReview(saved, added), converts: saved.some(convertsOnOpening), added, earlier: earlier?.id ?? null, wayBack: wayBack(earlier, saved, added) };
 }
 
 /** One explicit folder; database paths and SQL never come from HTTP input. */
@@ -142,14 +200,21 @@ export class LocalApplicationStore {
     this.directory = directory; this.#database = database; this.#identity = identity; this.workspaceId = workspaceId;
   }
 
-  static async open(selected: string, options: Readonly<{ create?: boolean }> = {}): Promise<LocalApplicationStore> {
+  static async open(selected: string, options: Readonly<{ create?: boolean } | { readOnly: true }> = {}): Promise<LocalApplicationStore> {
+    try { return await LocalApplicationStore.#open(selected, { create: 'create' in options && options.create === true, readOnly: 'readOnly' in options }); }
+    catch (cause) { throw openingFailure(cause); }
+  }
+
+  static async #open(selected: string, options: Readonly<{ create: boolean; readOnly: boolean }>): Promise<LocalApplicationStore> {
     const directory = await resolveWorkspaceDirectory(selected);
     if (options.create) {
       try { await mkdir(directory, { mode: 0o700 }); }
-      catch (cause) { if (!(cause instanceof Error && 'code' in cause && cause.code === 'EEXIST')) throw cause; }
+      catch (cause) { if (errorCode(cause) !== 'EEXIST') throw cause; }
     }
-    requirePrivateFile(await lstat(directory, { bigint: true }), true);
     const filename = path.join(directory, LOCAL_WORKSPACE_FILE);
+    // An ordinary folder without a workspace is a wrong path, not a permission problem.
+    if (!options.create) await lstat(filename);
+    requirePrivateFile(await lstat(directory, { bigint: true }), true);
     if (options.create) {
       // Exclusive creation never replaces an existing workspace, including a
       // newer, damaged or empty file left for explicit recovery.
@@ -157,7 +222,7 @@ export class LocalApplicationStore {
       await handle.close();
     } else await inspectWorkspaceHeader(filename);
     const identity = await inspectWorkspaceFiles(directory);
-    const database = new DatabaseSync(filename, { allowExtension: false, defensive: true, timeout: 0 });
+    const database = new DatabaseSync(filename, { allowExtension: false, defensive: true, timeout: 0, readOnly: options.readOnly });
     try {
       database.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY;');
       if (options.create) {
@@ -165,6 +230,9 @@ export class LocalApplicationStore {
         for (const statement of TABLE_DEFINITIONS) database.exec(statement);
         database.prepare('INSERT INTO metadata VALUES (?,?)').run('workspaceId', randomUUID());
         database.exec('COMMIT');
+      }
+      if (options.readOnly && database.prepare('PRAGMA integrity_check(1)').get()?.integrity_check !== 'ok') {
+        throw new LocalWorkspaceError('LOCAL_DATA_DAMAGED', 'The workspace database failed its integrity check. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.');
       }
       // Reject triggers, views, rewritten tables and extra schema before any
       // application query or write can invoke a changed database structure.
@@ -179,7 +247,7 @@ export class LocalApplicationStore {
       if (database.prepare('PRAGMA user_version').get()?.user_version !== LOCAL_WORKSPACE_FORMAT_VERSION
         || database.prepare('PRAGMA application_id').get()?.application_id !== APPLICATION_ID
         || database.prepare('PRAGMA journal_mode').get()?.journal_mode !== 'delete') throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', 'Unsupported workspace file version or journal mode.');
-      database.exec('PRAGMA synchronous=FULL;');
+      if (!options.readOnly) database.exec('PRAGMA synchronous=FULL;');
       const identityRow = database.prepare('SELECT key = ? AS matches, length(CAST(value AS BLOB)) AS bytes FROM metadata LIMIT 2').all('workspaceId');
       if (identityRow.length !== 1 || identityRow[0]?.matches !== 1 || identityRow[0]?.bytes !== 36) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Invalid workspace identity.');
       const workspaceId = localApplicationOperationId(database.prepare('SELECT value FROM metadata WHERE key=?').get('workspaceId')?.value);
@@ -202,13 +270,19 @@ export class LocalApplicationStore {
     await inspectWorkspaceFiles(this.directory, this.#identity);
   }
 
-  #manifest(id: string): LocalDataManifest | undefined {
+  /** Only `manifests` asks for the metadata of a newer section. Reading its records and writing are refused in every case. */
+  #manifest(id: string, newerSection = false): LocalDataManifest | undefined {
     const size = this.#database.prepare('SELECT length(CAST(manifest AS BLOB)) AS bytes FROM collections WHERE id=?').get(id);
     if (!size) return undefined;
     if (!Number.isSafeInteger(size.bytes) || Number(size.bytes) > LOCAL_APPLICATION_MAX_MANIFEST_BYTES) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace manifest exceeds its bounds.');
     const raw = this.#database.prepare('SELECT manifest FROM collections WHERE id=?').get(id)?.manifest;
     if (typeof raw !== 'string') throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace manifest is missing.');
-    const manifest = readLocalApplicationManifest(parseLocalApplicationJson(Buffer.from(raw), LOCAL_APPLICATION_MAX_MANIFEST_BYTES));
+    const saved = parseLocalApplicationJson(Buffer.from(raw), LOCAL_APPLICATION_MAX_MANIFEST_BYTES);
+    const definition = localApplicationCollection(id), version = record(saved, 'Workspace manifest').schemaVersion;
+    if (Number.isSafeInteger(version) && Number(version) > definition.schemaVersion && !(newerSection && isNewerSection(definition, version))) {
+      throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', `${definition.label}: this collection was saved by a newer application. Open the workspace with that version, or use a recovery copy from before the upgrade. Nothing was changed.`);
+    }
+    const manifest = readLocalApplicationManifest(saved, newerSection);
     if (manifest.collection !== id) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace manifest identity does not match.');
     return manifest;
   }
@@ -216,7 +290,15 @@ export class LocalApplicationStore {
   async manifests(ids: readonly string[]): Promise<(LocalDataManifest | undefined)[]> {
     localApplicationCollections(ids); await this.#check();
     this.#database.exec('BEGIN');
-    try { const result = ids.map(id => this.#manifest(id)); this.#database.exec('COMMIT'); return result; }
+    try {
+      const result = ids.map(id => {
+        const manifest = this.#manifest(id, true);
+        if (!manifest) this.#requireUnused(id);
+        return manifest;
+      });
+      this.#database.exec('COMMIT');
+      return result;
+    }
     catch (cause) { this.#database.exec('ROLLBACK'); throw cause; }
   }
 
@@ -238,6 +320,74 @@ export class LocalApplicationStore {
       this.#database.exec('COMMIT');
     } catch (cause) { this.#database.exec('ROLLBACK'); throw cause; }
     return Promise.all(values.map(readLocalApplicationCapture));
+  }
+
+  /**
+   * Verify each collection and each original file in turn, with the readers that open them in the application. Counts and
+   * formats only; no record content is returned.
+   */
+  async contents(): Promise<readonly LocalWorkspaceContent[]> {
+    // Starting the application does not need these readers here, because its own pages load them.
+    const { LOCAL_DATA_DOCUMENT_READERS } = await import('../packages/workspace/local-data-documents.mts');
+    const readers: Readonly<Record<string, LocalDataDocumentReader | undefined>> = LOCAL_DATA_DOCUMENT_READERS;
+    const found: LocalWorkspaceContent[] = [], newer: string[] = [];
+    let known = 0;
+    for (const definition of FILESYSTEM_COLLECTION_MANIFEST) {
+      const { id, label, schemaVersion } = definition;
+      let problem = 'this collection could not be verified';
+      try {
+        // A collection that was never saved has nothing here. One that only lost its metadata is refused.
+        const saved = (await this.manifests([id]))[0];
+        if (!saved) continue;
+        known += this.#count('records', id);
+        if (isNewerSection(definition, saved.schemaVersion)) { newer.push(label); continue; }
+        const capture = (await this.capture([id]))[0]!, { manifest } = capture, reader = readers[id];
+        if (!reader || manifest.legacyKey !== reader.legacyKey || capture.records.some(({ lookupKey }) => lookupKey.trim() !== lookupKey)) {
+          throw new TypeError('Unexpected saved collection metadata.');
+        }
+        rebuildLocalDataDocument({ ...definition, ...reader }, manifest, savedRecords(capture));
+        let files: { checked: number; missing: number } | null = null;
+        if (id === 'cases') {
+          files = { checked: 0, missing: 0 };
+          for (const [key, declaredBytes] of caseFileReferences(capture)) {
+            const [original] = await this.files('cases', [key]);
+            if (original && original.payload.byteLength !== declaredBytes) {
+              problem = 'an original file does not have the length that its Case records';
+              throw new TypeError('Retained file length does not match its Case.');
+            }
+            files[original ? 'checked' : 'missing'] += 1;
+          }
+        }
+        found.push(Object.freeze({ id, label, records: manifest.recordCount, savedVersion: manifest.schemaVersion, currentVersion: schemaVersion, files }));
+      } catch (cause) {
+        if (cause instanceof LocalWorkspaceError && cause.code !== 'LOCAL_DATA_INTEGRITY' && cause.code !== 'LOCAL_DATA_BINARY_INTEGRITY') throw cause;
+        throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', `${label}: ${problem}. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.`, { cause });
+      }
+    }
+    // The database can hold a collection that is not in this version's list. It was not verified, so the check cannot pass.
+    if (this.#count('collections') !== found.length + newer.length) {
+      throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', 'This workspace holds a collection that this version does not recognise. Check it with the application version that saved it.');
+    }
+    if (this.#count('records') !== known) {
+      throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'This workspace holds records that belong to no saved collection. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.');
+    }
+    // Everything else was verified first, so other damage is never reported as only a newer format. The check still cannot pass.
+    if (newer.length) throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', `${newer.join(', ')}: this collection was saved by a newer application, so it was not checked. ${found.length
+      ? 'Every other saved collection was verified, and this version opens them read-only. ' : ''}Use the version that saved it to change this workspace. Nothing was changed.`);
+    return Object.freeze(found);
+  }
+
+  /** An absent collection holds nothing. Records or files without their metadata are damage, not an empty collection. */
+  #requireUnused(id: string): void {
+    if (this.#count('records', id) || id === 'cases' && this.#count('files')) {
+      throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'An absent collection still has retained records or files. Nothing was replaced.');
+    }
+  }
+
+  #count(table: 'records' | 'files' | 'collections', collection?: string): number {
+    const row = collection === undefined ? this.#database.prepare(`SELECT count(*) AS count FROM ${table}`).get()
+      : this.#database.prepare('SELECT count(*) AS count FROM records WHERE collection=?').get(collection);
+    return Number(row?.count ?? 0);
   }
 
   async files(collection: string, keys: readonly string[]): Promise<(LocalDataStoredBinary | undefined)[]> {
@@ -315,11 +465,7 @@ export class LocalApplicationStore {
       for (const [id, expected] of change.expected) {
         localApplicationCollection(id);
         if (!localDataManifestMatches(this.#manifest(id), expected)) throw new LocalWorkspaceError('LOCAL_DATA_CONFLICT', 'The workspace changed in another tab or instance.');
-        if (expected === null) {
-          const records = this.#database.prepare('SELECT count(*) AS count FROM records WHERE collection=?').get(id)?.count;
-          const files = id === 'cases' ? this.#database.prepare('SELECT count(*) AS count FROM files').get()?.count : 0;
-          if (records !== 0 || files !== 0) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'An absent collection still has retained records or files. Nothing was replaced.');
-        }
+        if (expected === null) this.#requireUnused(id);
       }
       if (removals.size) {
         if (!expectedCases || !beforeCases || !localDataManifestMatches(beforeCases.manifest, expectedCases)) {

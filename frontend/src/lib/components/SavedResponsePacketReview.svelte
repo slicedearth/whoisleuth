@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
   import { loadCases } from '#lib/cases.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { caseRecordedDeliveryHref } from '#lib/analysis/case-response-stage.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { captureConsoleReferenceScope } from '#lib/console-workflow-state.ts';
@@ -158,9 +160,10 @@
         {:else}<p>This packet format does not declare a file inventory, so supporting files cannot be checked.</p>{/if}
       </section>
     {/if}
-    <button class="btn" type="button" disabled={findingReceipts} onclick={() => void findReceipts()}>Match against saved delivery receipts</button>
+    {const closed = $derived(closedBrowserLocalCollection('cases'))}
+    {#if !closed}<button class="btn" type="button" disabled={findingReceipts} onclick={() => void findReceipts()}>Match against saved delivery receipts</button>{/if}
     {#if findingReceipts}<p role="status">Checking this workspace’s saved Cases…</p>
-    {:else if receiptError}<p role="alert">Saved Cases could not be read. No receipt check was completed.</p>
+    {:else if receiptError || closed}<p role="alert">Saved Cases could not be read. No receipt check was completed. {unavailableNextStep(['cases'], () => '')}</p>
     {:else if matches?.length === 0}<p role="status">No matching delivery receipt in this workspace.</p>
     {:else if matches}
       <p role="status">Matches {matches.length} saved delivery {matches.length === 1 ? 'receipt' : 'receipts'} in this workspace.</p>

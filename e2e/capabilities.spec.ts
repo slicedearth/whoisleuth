@@ -18,10 +18,11 @@ test('preflight follows the target while ineligible optional drafts stay off the
   await page.goto('/lookup');
   await page.locator('#query').fill('portal.example.test');
   await page.getByRole('radio', { name: /Deep/u }).check();
-  await page.locator('.optional-sources > summary').click();
+  const options = page.getByRole('button', { name: /^Optional sources/u });
+  await options.click();
   const archived = page.getByRole('checkbox', { name: /Search archived URLscan verdicts/u });
   await expect(archived).toBeEnabled(); await archived.check();
-  await page.locator('.collection-preflight > summary').click();
+  await page.getByRole('button', { name: 'Request plan', exact: true }).click();
   const sources = page.getByRole('list', { name: 'Planned source families', exact: true });
   await expect(sources.locator('[data-source="external_intelligence"]')).toHaveAttribute('data-state', 'included');
   for (const [target, expected] of [
@@ -31,14 +32,18 @@ test('preflight follows the target while ineligible optional drafts stay off the
   ] as const) {
     await page.locator('#query').fill(target);
     await expect.poll(() => sources.locator('[data-source]').evaluateAll(rows => rows.map(row => row.getAttribute('data-source')))).toEqual([...expected]);
+    await options.click();
     await expect(archived).toBeChecked(); await expect(archived).toBeDisabled();
+    await page.getByRole('button', { name: 'Request plan', exact: true }).click();
     await page.getByRole('radio', { name: /Fast/u }).check();
     await expect(sources.getByRole('listitem')).toHaveCount(1);
     await expect(sources.locator('[data-source="rdap"]')).toBeVisible();
     await page.getByRole('radio', { name: /Deep/u }).check();
   }
   await page.locator('#query').fill('portal.example.test');
+  await options.click();
   await expect(archived).toBeEnabled(); await expect(archived).toBeChecked();
+  await page.getByRole('button', { name: 'Request plan', exact: true }).click();
   await expect(sources.locator('[data-source="external_intelligence"]')).toHaveAttribute('data-state', 'included');
   for (const width of [320, 390, 1280, 1920]) {
     await page.setViewportSize({ width, height: 844 });
@@ -65,7 +70,7 @@ test('preflight distinguishes missing configuration from disabled dependent sour
   await page.goto('/lookup');
   await page.locator('#query').fill('portal.example.test');
   await page.getByRole('radio', { name: /Deep/u }).check();
-  await page.locator('.collection-preflight > summary').click();
+  await page.getByRole('button', { name: 'Request plan', exact: true }).click();
   const sources = page.getByRole('list', { name: 'Planned source families', exact: true });
   for (const id of ['rdap', 'dns_intelligence', 'website_probe', 'tls_intelligence', 'registrar_rdap', 'network_context', 'malware_host_intelligence']) {
     await expect(sources.locator(`[data-source="${id}"]`)).toHaveAttribute('data-state', 'disabled');
@@ -84,7 +89,7 @@ test('an incomplete capability report and an unsupported target cannot imply an 
   await page.goto('/lookup');
   await page.locator('#query').fill('AS64496');
   await page.getByRole('radio', { name: /Deep/u }).check();
-  await page.locator('.collection-preflight > summary').click();
+  await page.getByRole('button', { name: 'Request plan', exact: true }).click();
   const sources = page.getByRole('list', { name: 'Planned source families', exact: true });
   await expect(sources.getByRole('listitem')).toHaveCount(2);
   await expect(sources.locator('[data-state="unavailable"]')).toHaveCount(2);
@@ -206,9 +211,11 @@ test('malformed or unsupported capability reports degrade conservatively', async
     body: JSON.stringify({ version: 99, authoritative: true, features: [{ id: 'lookup', status: 'supported' }] }),
   }));
   await page.goto('/lookup');
+  await openConsoleSettings(page);
   const status = page.getByRole('note', { name: 'Backend', exact: true });
   await expect(status).toBeVisible();
   await expect(status).toContainText('Unavailable');
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'Lookup' })).toBeVisible();
 });
 
@@ -220,12 +227,12 @@ test('the serverless runtime is visible alongside the console task and workspace
   }));
   await page.goto('/lookup');
 
-  const context = page.getByRole('region', { name: 'Current investigation context' });
-  const status = context.getByRole('note', { name: 'Backend', exact: true });
+  const settings = await openConsoleSettings(page);
+  const status = settings.getByRole('note', { name: 'Backend', exact: true });
   await expect(status).toBeVisible();
   await expect(status).toContainText('Netlify');
-  const settings = await openConsoleSettings(page);
-  await expect(settings.getByText('Netlify', { exact: true })).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Close workspace' }).click();
+  await expect(settings).toBeHidden();
   await expectNoHorizontalOverflow(page);
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCSS('white-space', 'nowrap');
   await expect(page.getByRole('link', { name: 'Privacy' })).toHaveCount(1);

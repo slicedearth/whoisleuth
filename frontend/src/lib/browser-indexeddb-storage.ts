@@ -235,13 +235,18 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
     }
   }
 
-  async commit(change: LocalDataStorageCommit, verified: readonly CapturedLocalDataCollection[] = []): Promise<void> {
+  /**
+   * A conversion also depends on text outside this database. `requireUnchangedSource` throws when that text is no longer the
+   * text that was read. It runs once the last write is held, while the transaction can still be abandoned as a whole.
+   */
+  async commit(change: LocalDataStorageCommit, verified: readonly CapturedLocalDataCollection[] = [], requireUnchangedSource?: () => void): Promise<void> {
     this.#assertWritable();
     const database = await this.#database();
     const creating = [...change.expected].filter(([, manifest]) => manifest === null).map(([collection]) => collection);
     const transaction = database.transaction([LOCAL_DATA_RECORD_STORE, LOCAL_DATA_MANIFEST_STORE,
       ...(change.binaries.length || creating.length ? [LOCAL_DATA_BINARY_STORE] : [])], 'readwrite');
     const done = transactionComplete(transaction, 'Saving browser-local data', this.timeoutMs);
+    let changedSource: unknown = null;
     try {
       const records = transaction.objectStore(LOCAL_DATA_RECORD_STORE);
       const manifests = transaction.objectStore(LOCAL_DATA_MANIFEST_STORE);
@@ -255,17 +260,9 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
           throw new BrowserLocalDataError('LOCAL_DATA_CONFLICT', `${this.#definition(collection).label} changed in another tab.`);
         }
       }
-      for (const collection of creating) {
-        const range = IDBKeyRange.bound([collection], [collection, []]);
-        const counts = await Promise.all([
-          requestResult(records.count(range), 'Checking retained records before collection creation', this.timeoutMs),
-          requestResult(transaction.objectStore(LOCAL_DATA_BINARY_STORE).count(range), 'Checking retained files before collection creation', this.timeoutMs),
-        ]);
-        if (counts.some(count => count !== 0)) {
-          throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'The missing collection still has retained records or files. Nothing was replaced; restore from a verified backup or recover its missing metadata.');
-        }
-      }
+      for (const collection of creating) await this.#requireUnused(transaction, collection);
       this.#assertWritable();
+      let last: IDBRequest | null = null;
       for (const next of change.collections) {
         const { manifest } = next;
         const expected = change.expected.get(manifest.collection);
@@ -274,17 +271,21 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
         if (!delta) records.delete(IDBKeyRange.bound([manifest.collection], [manifest.collection, []]));
         else if (delta.remove) records.delete(delta.remove);
         for (const record of delta?.writes ?? next.records) records.put(record);
-        manifests.put(manifest);
+        last = manifests.put(manifest);
       }
       for (const binary of change.binaries) {
         const files = transaction.objectStore(LOCAL_DATA_BINARY_STORE);
         for (const key of binary.remove) files.delete([binary.collection, key]);
         for (const record of binary.writes) files.put(record);
       }
+      if (last && requireUnchangedSource) last.onsuccess = () => {
+        try { requireUnchangedSource(); } catch (cause) { changedSource = cause; transaction.abort(); }
+      };
       await done;
     } catch (cause) {
       try { transaction.abort(); } catch { /* the transaction may already be terminal */ }
       await done.catch(() => undefined);
+      if (changedSource instanceof BrowserLocalDataError) throw changedSource;
       if (cause instanceof BrowserLocalDataError && cause.code === 'LOCAL_DATA_TIMEOUT') {
         throw new UnacknowledgedIndexedDbCommit(cause.code, cause.message, { cause });
       }
@@ -293,6 +294,32 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
         throw new BrowserLocalDataError('LOCAL_DATA_QUOTA', 'Could not save browser-local data because this origin is out of storage space.', { cause });
       }
       throw new BrowserLocalDataError('LOCAL_DATA_WRITE_FAILED', 'Could not save browser-local data. Browser storage may be unavailable.', { cause });
+    }
+  }
+
+  /** Refuse collections without metadata that still hold records or files. A commit checks this again before it writes. */
+  async requireUnused(collections: readonly string[]): Promise<void> {
+    const transaction = (await this.#database()).transaction([LOCAL_DATA_RECORD_STORE, LOCAL_DATA_BINARY_STORE], 'readonly');
+    const done = transactionComplete(transaction, 'Checking absent collections', this.timeoutMs);
+    try {
+      for (const collection of collections) await this.#requireUnused(transaction, collection);
+      await done;
+    } catch (cause) {
+      try { transaction.abort(); } catch { /* the transaction may already be terminal */ }
+      await done.catch(() => undefined);
+      if (cause instanceof BrowserLocalDataError) throw cause;
+      throw new BrowserLocalDataError('LOCAL_DATA_READ_FAILED', 'Browser-local data could not be checked before opening. Nothing was changed.', { cause });
+    }
+  }
+
+  async #requireUnused(transaction: IDBTransaction, collection: string): Promise<void> {
+    const range = IDBKeyRange.bound([collection], [collection, []]);
+    const counts = await Promise.all([
+      requestResult(transaction.objectStore(LOCAL_DATA_RECORD_STORE).count(range), 'Checking retained records before collection creation', this.timeoutMs),
+      requestResult(transaction.objectStore(LOCAL_DATA_BINARY_STORE).count(range), 'Checking retained files before collection creation', this.timeoutMs),
+    ]);
+    if (counts.some(count => count !== 0)) {
+      throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'The missing collection still has retained records or files. Nothing was replaced; restore from a verified backup or recover its missing metadata.');
     }
   }
 

@@ -4,7 +4,7 @@ import {
   resolveArtifactCanonicalization,
   type ArtifactCanonicalization,
 } from './artifact-integrity.mts';
-import { normalizeDomain } from './domain-name.mts';
+import { normalizeEvidenceHostname } from './domain-name.mts';
 import { normalizeExplicitIsoTimestamp, normalizeLegacyIsoTimestamp } from './observation.mts';
 import { MAX_POSTURE_CHECK_RECORDS } from './domain-posture-context.mts';
 import {
@@ -32,7 +32,6 @@ import {
   MAX_DOMAIN_CONTROL_CAA_PRESENTATION_LENGTH,
   MAX_DOMAIN_CONTROL_CAA_TAG_LENGTH,
   MAX_DOMAIN_CONTROL_CAA_VALUE_LENGTH,
-  MAX_DOMAIN_CONTROL_DOMAIN_LENGTH,
   MAX_DOMAIN_CONTROL_DS_ALGORITHM,
   MAX_DOMAIN_CONTROL_DS_DIGEST_LENGTH,
   MAX_DOMAIN_CONTROL_DS_DIGEST_TYPE,
@@ -217,7 +216,8 @@ function recordText(value: unknown, maximum = MAX_DOMAIN_CONTROL_MX_TEXT_LENGTH)
   if (typeof value !== 'string'
     || value.length > maximum * DOMAIN_CONTROL_TEXT_INPUT_BOUND_FACTOR
     || /[\u0000-\u001f\u007f]/u.test(value)) return '';
-  return value.replace(/\s+/gu, ' ').trim().slice(0, maximum).trim();
+  const text = value.replace(/\s+/gu, ' ').trim();
+  return text.length <= maximum ? text : '';
 }
 
 function recordInteger(value: unknown, maximum: number): number | null {
@@ -235,12 +235,12 @@ function recordInteger(value: unknown, maximum: number): number | null {
 
 function domainControlName(value: unknown): string {
   return typeof value === 'string' && value.length <= MAX_DOMAIN_CONTROL_NAME_INPUT_LENGTH
-    ? normalizeDomain(value)
+    ? normalizeEvidenceHostname(value.trim(), true)
     : '';
 }
 
 function exchange(value: unknown): string {
-  const candidate = recordText(value, MAX_DOMAIN_CONTROL_DOMAIN_LENGTH).toLowerCase();
+  const candidate = recordText(value, MAX_DOMAIN_CONTROL_NAME_INPUT_LENGTH).toLowerCase();
   if (candidate === '.') return '.';
   return domainControlName(candidate);
 }
@@ -357,6 +357,14 @@ export function normalizeResolverCaaRecord(input: unknown, maximum = MAX_DOMAIN_
 }
 
 function caaValue(value: unknown, tag: string): string {
+  if (typeof value !== 'string' || value.length > MAX_DOMAIN_CONTROL_CAA_VALUE_LENGTH) return '';
+  const normalised = normaliseCaaValue(value, tag);
+  // Escaping and parameter spacing can expand an otherwise bounded value.
+  return normalised.length <= MAX_DOMAIN_CONTROL_CAA_VALUE_LENGTH
+    && normaliseCaaValue(normalised, tag) === normalised ? normalised : '';
+}
+
+function normaliseCaaValue(value: string, tag: string): string {
   const candidate = recordText(value, MAX_DOMAIN_CONTROL_CAA_VALUE_LENGTH)
     .replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/u, '$1$2').trim();
   if (!candidate) return '';
@@ -685,7 +693,7 @@ function text(value: unknown, maximum = MAX_DOMAIN_CONTROL_TEXT_LENGTH): string 
 }
 
 function timestamp(value: unknown, legacy = false): string | null {
-  const candidate = text(value, MAX_DOMAIN_CONTROL_TIMESTAMP_LENGTH);
+  const candidate = recordText(value, MAX_DOMAIN_CONTROL_TIMESTAMP_LENGTH);
   return candidate
     ? normalizeExplicitIsoTimestamp(candidate) ?? (legacy ? normalizeLegacyIsoTimestamp(candidate) : null)
     : null;
@@ -713,11 +721,21 @@ function digest(value: unknown): string | null {
   return SPKI_DIGEST_PATTERN.test(candidate) ? candidate : null;
 }
 
+export function domainControlIssuer(value: unknown, maximum = MAX_DOMAIN_CONTROL_TEXT_LENGTH): string | null {
+  const issuer = recordText(value, maximum).toLowerCase();
+  return issuer && issuer.length <= maximum ? issuer : null;
+}
+
 function normalizeEntry(value: unknown, legacyRecords: boolean, includeModes: boolean): DomainControlPassportEntry | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const source = value as Record<string, unknown>;
   const domain = domainControlName(source.domain);
   if (!domain) return null;
+  const tlsIssuer = domainControlIssuer(source.tlsIssuer);
+  if (source.tlsIssuer != null && !tlsIssuer && (typeof source.tlsIssuer !== 'string'
+    || source.tlsIssuer.length > MAX_DOMAIN_CONTROL_TEXT_LENGTH * DOMAIN_CONTROL_TEXT_INPUT_BOUND_FACTOR || source.tlsIssuer.trim())) {
+    throw new TypeError('Domain control TLS issuer is invalid or too long.');
+  }
   const tlsSpkiSha256 = digest(source.tlsSpkiSha256);
   if (source.tlsSpkiSha256 !== undefined && source.tlsSpkiSha256 !== null
     && (typeof source.tlsSpkiSha256 !== 'string' || source.tlsSpkiSha256.trim())
@@ -734,7 +752,7 @@ function normalizeEntry(value: unknown, legacyRecords: boolean, includeModes: bo
     domain,
     ...records,
     ...(includeModes ? { recordModes: normalizeDomainControlRecordModes(source.recordModes, records) } : {}),
-    tlsIssuer: text(source.tlsIssuer, MAX_DOMAIN_CONTROL_TEXT_LENGTH)?.toLowerCase() ?? null,
+    tlsIssuer,
     tlsSpkiSha256,
     registrarLock: source.registrarLock === 'required' || source.registrarLock === 'not_required'
       ? source.registrarLock

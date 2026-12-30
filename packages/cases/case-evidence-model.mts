@@ -3,7 +3,7 @@
 
 import { httpSummaryFieldIsObserved, normalizeHttpSummary } from './http-summary.mts';
 import { normalizeOpportunityModelVersion } from '../analysis/opportunity-scoring.mts';
-import { normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
+import { normalizeRetainedScore, normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
 import { latestObservationCohort } from '../evidence/latest-observations.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { registrarComparisonKey } from '../evidence/registration-object-scope.mts';
@@ -49,11 +49,8 @@ function evidenceString(value: unknown, max: number = MAX_EVIDENCE_STRING_LENGTH
   return text || null;
 }
 
-function clampScore(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, Math.min(100, Math.round(value)))
-    : null;
-}
+/** Whether a score was supplied that no model can give. Its factors stay readable, but its model cannot vouch for them. */
+const unusableScore = (value: unknown): boolean => value !== undefined && value !== null && normalizeRetainedScore(value) === null;
 
 function boolOrNull(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
@@ -322,10 +319,10 @@ function buildSnapshot(
     ...(collectionReceipt ? { collectionReceipt } : {}),
     availability: evidenceString(record.availability),
     confidence: evidenceString(record.confidence),
-    riskModelVersion: normalizeRiskModelVersion(record.riskModelVersion),
-    riskScore: clampScore(record.riskScore),
-    opportunityModelVersion: normalizeOpportunityModelVersion(record.opportunityModelVersion),
-    opportunityScore: clampScore(record.opportunityScore),
+    riskModelVersion: unusableScore(record.riskScore) ? null : normalizeRiskModelVersion(record.riskModelVersion),
+    riskScore: normalizeRetainedScore(record.riskScore),
+    opportunityModelVersion: unusableScore(record.opportunityScore) ? null : normalizeOpportunityModelVersion(record.opportunityModelVersion),
+    opportunityScore: normalizeRetainedScore(record.opportunityScore),
     riskFactors: normalizeFactors(record.riskFactors, legacyOrder),
     opportunityFactors: normalizeFactors(record.opportunityFactors, legacyOrder),
     registrar: evidenceString(record.registrar),
@@ -855,8 +852,8 @@ function compareField(
 ): { before: unknown; after: unknown; tone: string } | null {
   switch (spec.type) {
     case 'score': {
-      const b = clampScore(before);
-      const a = clampScore(after);
+      const b = normalizeRetainedScore(before);
+      const a = normalizeRetainedScore(after);
       if (b === a) return null;
       let tone = 'neutral';
       if (spec.direction === 'risk') {
@@ -1004,6 +1001,8 @@ function compareEvidence(
     if (enforceCollectionQuality && (!collectionFieldComparable(spec.field, previous)
       || !collectionFieldComparable(spec.field, current))) continue;
     const result = compareField(spec, previous[spec.field], current[spec.field], registrarKey);
+    // A score that one side does not have did not change. A published report keeps the comparison that it was written with.
+    if (spec.type === 'score' && registrarKey === registrarComparisonKey && (result?.before === null || result?.after === null)) continue;
     if (result) {
       changes.push({ field: spec.field, label: spec.label, before: result.before, after: result.after, tone: result.tone });
       if (changes.length >= MAX_EVIDENCE_CHANGES) break;

@@ -113,7 +113,7 @@ import {
 import {
   buildWatchlistExport,
   WATCHLIST_SCHEMA,
-  WATCHLIST_SCHEMA_VERSION,
+  WATCHLIST_EXCHANGE_VERSION,
 } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import {
   buildCliBulkDocument,
@@ -150,6 +150,7 @@ import {
   MAX_MAIL_TRANSPORT_INPUT_BYTES,
 } from '../lib/smtp-transport-review.mts';
 import { DOCTOR_SCHEMA, DOCTOR_VERSION } from '../cli/doctor.mts';
+import { CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_REPORT_VERSION } from '../packages/contracts/cli-doctor.mts';
 import { CLI_COMMAND_CATALOGUE_SCHEMA, CLI_COMMAND_CATALOGUE_VERSION } from '../cli/command-catalogue.mts';
 import { CLI_LOOKUP_PLAN_SCHEMA, CLI_LOOKUP_PLAN_VERSION } from '../cli/lookup-plan.mts';
 import {
@@ -157,6 +158,7 @@ import {
   CLI_WORKFLOW_RECIPE_CATALOGUE_VERSION,
 } from '../cli/investigation-plan.mts';
 import { CLI_LOOKUP_TIMELINE_SCHEMA, CLI_LOOKUP_TIMELINE_VERSION } from '../cli/lookup-timeline.mts';
+import { CLI_FIELD_HISTORY_SCHEMA, CLI_FIELD_HISTORY_VERSION } from '../cli/field-history.mts';
 import { CLI_MAIL_REVIEW_SCHEMA, CLI_MAIL_REVIEW_VERSION } from '../cli/mail-review.mts';
 import { CLI_PAGE_COMPARE_SCHEMA, CLI_PAGE_COMPARE_VERSION } from '../cli/page-compare.mts';
 import {
@@ -338,10 +340,12 @@ describe('schema compatibility inventory', () => {
     assert.ok(Buffer.byteLength(JSON.stringify(CAPABILITY_MANIFEST), 'utf8') <= MAX_CAPABILITY_MANIFEST_BYTES);
     for (const [id, schema, version] of [
       ['cli.doctor', DOCTOR_SCHEMA, DOCTOR_VERSION],
+      ['cli.upgrade-report', CLI_UPGRADE_REPORT_SCHEMA, CLI_UPGRADE_REPORT_VERSION],
       ['cli.command-catalogue', CLI_COMMAND_CATALOGUE_SCHEMA, CLI_COMMAND_CATALOGUE_VERSION],
       ['cli.workflow-recipe-catalogue', CLI_WORKFLOW_RECIPE_CATALOGUE_SCHEMA, CLI_WORKFLOW_RECIPE_CATALOGUE_VERSION],
       ['cli.lookup-plan', CLI_LOOKUP_PLAN_SCHEMA, CLI_LOOKUP_PLAN_VERSION],
       ['cli.lookup-timeline', CLI_LOOKUP_TIMELINE_SCHEMA, CLI_LOOKUP_TIMELINE_VERSION],
+      ['cli.field-history', CLI_FIELD_HISTORY_SCHEMA, CLI_FIELD_HISTORY_VERSION],
       ['cli.mail-review', CLI_MAIL_REVIEW_SCHEMA, CLI_MAIL_REVIEW_VERSION],
       ['cli.mail-header-review', CLI_MAIL_HEADER_REVIEW_SCHEMA, CLI_MAIL_HEADER_REVIEW_VERSION],
       ['cli.page-compare', CLI_PAGE_COMPARE_SCHEMA, CLI_PAGE_COMPARE_VERSION],
@@ -816,7 +820,7 @@ describe('schema compatibility inventory', () => {
         buildCampaignTemporalReview([], []),
         NOW,
       ), CAMPAIGN_TEMPORAL_REVIEW_SCHEMA, CAMPAIGN_TEMPORAL_REVIEW_VERSION],
-      ['export.watchlists', buildWatchlistExport({}, NOW), WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION],
+      ['export.watchlists', buildWatchlistExport({}, NOW), WATCHLIST_SCHEMA, WATCHLIST_EXCHANGE_VERSION],
       ['export.shortlist', buildShortlistExport([], NOW), SHORTLIST_SCHEMA, SHORTLIST_SCHEMA_VERSION],
       ['export.detection-rules', buildDetectionRuleExport([], NOW), DETECTION_RULE_SCHEMA, DETECTION_RULE_SCHEMA_VERSION],
       ['export.relationship-observations', buildRelationshipObservationExport([], NOW), RELATIONSHIP_OBSERVATION_SCHEMA, RELATIONSHIP_OBSERVATION_SCHEMA_VERSION],

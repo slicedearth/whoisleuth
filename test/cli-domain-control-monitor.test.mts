@@ -6,6 +6,7 @@ import { runDomainControlMonitor } from '../cli/domain-control-monitor.mts';
 import { buildInvestigationPlan } from '../cli/investigation-plan.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
+import { formatJsonDocument } from '../cli/formatters/json.mts';
 import type { ClassifiedQuery } from '../lib/classify.mts';
 import { buildDomainControlManifest, DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA } from '../lib/domain-control-manifest.mts';
 import {
@@ -169,6 +170,64 @@ describe('CLI one-shot domain control monitor', () => {
       .find((profile) => profile.id === edge?.privacyProfileId);
     assert.equal(privacy?.sharingReview, 'required');
     assert.equal(privacy?.excludedCategories.includes('raw-upstream-payloads'), true);
+  });
+
+  test('resumes from a checkpoint whose CAA policy names no issuer', async () => {
+    const source = JSON.stringify(buildDomainControlManifest({
+      schema: DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA, version: 2, expiresAt: '2026-09-05T04:00:00.000Z',
+      entries: [{ domain: 'alpha.test', caa: ['0 issue ";"'] }],
+    }, NOW));
+    const run = (previous: string | null, now: string) => runDomainControlMonitor(source, previous, {
+      executeLookup: async () => {
+        const answer = result('alpha.test');
+        return { ...answer, availability: { ...answer.availability, dns: { ...answer.availability.dns, observedAt: now,
+          records: { ...answer.availability.dns.records, caa: [{ critical: 0, tag: 'issue', value: ';' }] } } } };
+      }, now: () => now, limit: 1, concurrency: 1,
+    });
+    const first = await run(null, NOW);
+    assert.equal(first.review.domains[0]?.comparisons.find((item) => item.field === 'caa')?.state, 'aligned');
+    const second = await run(formatJsonDocument(first), '2026-08-06T04:00:00.000Z');
+    assert.equal(second.flightRecorder.observationCount, 2);
+    assert.equal(second.flightRecorder.summary.unexpectedChanges, 0);
+  });
+
+  test('limits reopenable JSON by its final escaped bytes, on one line where indentation does not fit', () => {
+    const document = { text: 'é\u2028'.repeat(20), list: [1, 2, 3] };
+    const indented = formatJsonDocument(document), compact = `${JSON.stringify(document).replaceAll('\u2028', '\\u2028')}\n`;
+    const bytes = Buffer.byteLength(indented), compactBytes = Buffer.byteLength(compact);
+    assert.ok(compactBytes < bytes);
+    assert.equal(formatJsonDocument(document, bytes), indented);
+    assert.equal(formatJsonDocument(document, bytes - 1), compact);
+    assert.equal(formatJsonDocument(document, compactBytes), compact);
+    assert.equal(formatJsonDocument(document, compactBytes - 1), null);
+    assert.deepEqual(JSON.parse(compact), document);
+  });
+
+  test('writes a large checkpoint that the next run can read', async () => {
+    const host = (index: number) => `${String(index).padStart(2, '0')}${'a'.repeat(61)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(50)}.test`;
+    const list = (value: (index: number) => string) => Array.from({ length: 64 }, (_, index) => value(index));
+    const records = {
+      nameservers: list(host), ds: list((index) => `${index} 13 2 ${'ab'.repeat(512)}`), mx: list((index) => `${index} ${host(index)}`),
+      caa: list((index) => `0 issue ca.example; account=${String(index).padStart(2, '0')}${'é'.repeat(474)}`),
+    };
+    const source = JSON.stringify(buildDomainControlManifest({
+      schema: DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA, version: 2, expiresAt: '2026-09-05T04:00:00.000Z',
+      entries: Array.from({ length: 100 }, (_, index) => ({ domain: `domain${index}.test`, ...records })),
+    }, NOW));
+    const collect = async (previous: string | null, now: string) => {
+      let stdout = '', stderr = '';
+      const code = await runCli(['monitor-once', '--limit', '1', '--concurrency', '1', ...(previous ? ['--previous', 'earlier.json'] : []), '--json'], {
+        stdout: { write(value) { stdout += value; } }, stderr: { write(value) { stderr += value; } }, now: () => now,
+        readArtifactInput: async () => source, readDiffInput: async () => previous!,
+        runUnifiedLookup: async (classified) => result(classified.registrableDomain!),
+      });
+      assert.equal(code, EXIT_CODES.SUCCESS, stderr);
+      return stdout;
+    };
+    const first = await collect(null, NOW);
+    assert.ok(Buffer.byteLength(JSON.stringify(JSON.parse(first), null, 2)) > MAX_DOMAIN_CONTROL_MONITOR_INPUT_BYTES, 'indented, this checkpoint is too large to read');
+    const second = JSON.parse(await collect(first, '2026-08-06T04:00:00.000Z'));
+    assert.equal(second.flightRecorder.observationCount, 2);
   });
 
   test('rejects unsupported child monitoring targets before any collection starts', async () => {

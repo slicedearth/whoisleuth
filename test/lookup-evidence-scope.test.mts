@@ -143,6 +143,22 @@ describe('retained Lookup source scope', () => {
     assert.equal(row(buildLookupEvidenceScope(original), 'dns', 'AAAA outcome'), 'DNS answer incomplete');
   });
 
+  test('does not state the outcome of a query that contradicts its records, for any record type', () => {
+    const none = { status: 'not_found', detail: 'no_data' }, found = { status: 'success', detail: 'records' };
+    const inconsistent = 'DNS answer and outcome are inconsistent or unreadable', spf = ['v=spf1 -all'];
+    for (const [records, query, expected] of [
+      [spf, none, inconsistent], [spf, { status: 'not_found' }, inconsistent], [[], found, inconsistent], [spf, { ...found, detail: 'timeout' }, inconsistent],
+      [spf, found, 'Records returned'], [[], none, 'No data for this record type (NODATA)'], [spf, { ...found, truncated: true }, 'Records returned'],
+      [spf, { status: 'success' }, 'Exact outcome not retained'], [spf, undefined, 'Exact outcome not retained'],
+    ] as const) {
+      const original = fixture(), dns = rec(original.availability.dns);
+      Object.assign(rec(dns.records), { spf: records });
+      Object.assign(rec(dns.diagnostics), { spf: query });
+      assert.equal(row(buildLookupEvidenceScope(original), 'dns', 'TXT (SPF) outcome'), expected, JSON.stringify([records, query]));
+      assert.equal(row(buildLookupEvidenceScope(original), 'dns', 'MX outcome'), 'DNS query timed out');
+    }
+  });
+
   test('does not collapse empty answers, missing names, legacy negatives and missing diagnostics', () => {
     const original = fixture();
     const diagnostics = rec(rec(original.availability.dns).diagnostics);

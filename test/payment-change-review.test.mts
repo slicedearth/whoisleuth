@@ -10,6 +10,17 @@ const data = (value: string | Uint8Array, kind: PaymentInputFormat = 'text') => 
 const invoice = 'BSB: 000-000\nAccount number: 123456789\nPhone: +61 2 5550 0101';
 const row = (report: Awaited<ReturnType<typeof compareSelectedPaymentInputs>>, id: string) => report.comparisons.find(item => item.id === id)!;
 
+test('escaped text in comments cannot turn a changed reply route into the same domain', async () => {
+  const mail = (address: string) => data('Reply-To: ' + address + '\r\n\r\nBody', 'email');
+  const earlier = mail('user@work.example.test');
+  for (const suffix of ['', '(comment)', '(\\.\\t\\e\\s\\t)', '(note(\\)\\.)test)']) {
+    const comparison = await compareSelectedPaymentInputs(earlier, mail('user@work.example' + suffix), reviewedAt);
+    assert.equal(row(comparison, 'replyTo').state, 'changed', suffix);
+  }
+  const quoted = mail('"user\\"name"@work.example.test');
+  assert.equal(row(await compareSelectedPaymentInputs(earlier, quoted, reviewedAt), 'replyTo').state, 'same');
+});
+
 test('locates changed payment evidence in a real PDF and outer email without returning private values', async () => {
   const pdf = data(selectedPdfFixture(false, invoice.split('\n')), 'pdf');
   const mail = data('Reply-To: private@reply.example\r\nContent-Type: text/html\r\n\r\n<div>BSB: 000-000</div><div>Account number: 987654321</div><p>Phone: +61 2 5550 0101</p><script>BSB: 010-999</script>', 'email');

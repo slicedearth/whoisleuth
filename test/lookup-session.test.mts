@@ -66,6 +66,42 @@ test('URL reconciliation invalidates a different request and cannot relabel comp
   assert.equal(h.state.lastUrl, '/lookup?q=other.test&depth=fast&task=incident');
 });
 
+test('a Case link belongs to its target until another link or choice replaces it', () => {
+  const at = (h: ReturnType<typeof harness>, link: string) => h.session.reconcileUrl(new URL(link, 'https://console.test'));
+  const named = (link: string, target = 'example.test') => {
+    const h = harness();
+    at(h, link);
+    h.session.bindLinkedCase(target);
+    h.state.observation.target = target;
+    return h.session.linkedCaseId;
+  };
+  assert.equal(named('/lookup?q=example.test&case=case-1'), 'case-1');
+  assert.equal(named('/lookup?q=https%3A%2F%2FEXAMPLE.test%2Fpath&case=case-1'), 'case-1');
+  assert.equal(named('/lookup?case=case-1'), 'case-1', 'a link without a target');
+  for (const link of ['/lookup?q=example.test&case=', '/lookup?q=example.test&case=invalid%20reference']) assert.equal(named(link), '', link);
+  for (const link of ['/lookup', '/lookup?q=example.test', '/lookup?q=other.test&case=case-1']) assert.equal(named(link), null, link);
+  assert.equal(named('/lookup?q=example.test&case=case-1', 'other.test'), null);
+
+  const h = harness();
+  h.session.restore(saved(), 'general', new URL('https://console.test/lookup?q=example.test&case=missing'));
+  // Running again with another depth removes the launch link from the address, not from this result.
+  at(h, '/lookup');
+  const snapshot = h.session.snapshot();
+  h.session.clearCompleted();
+  h.state.observation.target = 'example.test';
+  assert.equal(h.session.linkedCaseId, 'missing');
+  // A kept or revisited result still knows which Case was named for it.
+  const restored = harness();
+  restored.session.restore(snapshot, 'general', new URL('https://console.test/lookup'));
+  assert.equal(restored.session.linkedCaseId, 'missing');
+  restored.session.chooseCase('case-2');
+  assert.deepEqual([restored.session.linkedCaseId, h.session.linkedCaseId], ['case-2', 'missing']);
+  at(h, '/lookup?q=example.test');
+  assert.equal(h.session.linkedCaseId, null);
+  h.session.chooseCase('case-2');
+  assert.equal(h.session.linkedCaseId, null, 'a choice without a link leaves nothing to carry');
+});
+
 test('editing an idle draft preserves observation identity while editing a pending request cancels it', () => {
   const h = harness();
   h.session.restore(saved(), 'general', new URL('https://console.test/lookup'));

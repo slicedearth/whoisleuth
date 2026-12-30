@@ -40,6 +40,36 @@ export type VerificationRule = Readonly<{
   browserRequired: boolean;
 }>;
 
+/** Code that a user, a server or a command runs, as opposed to its tests and maintainer tools. */
+export function isProductionSource(file: string): boolean {
+  return (file === 'server.mts' || /^(?:bin|cli|lib|packages|frontend\/src|netlify\/functions)\//u.test(file))
+    && /\.(?:[cm]?ts|svelte)$/u.test(file) && !/\.d\.[cm]?ts$/u.test(file);
+}
+
+/**
+ * Tests that scan source files from disk, which no import can reveal. Each one is added to the unit checks for the
+ * files that it reads. It is not an impact rule, so it cannot change which owner, route or browser check is selected.
+ */
+export const SOURCE_CONTRACT_TESTS: readonly Readonly<{ test: string; reads: (changedPath: string) => boolean }>[] = Object.freeze([
+  Object.freeze({
+    test: 'test/css-custom-properties.test.mts',
+    reads: (value: string) => /^frontend\/src\/.+\.(?:css|svelte)$/u.test(value),
+  }),
+  Object.freeze({ test: 'test/raw-evidence-reads.test.mts', reads: isProductionSource }),
+]);
+
+/**
+ * Local suites that no portable or hosted lane runs, by the files that they are built from. A portable test can use one of
+ * those files too. Its selection stays as it is and cannot stand in for the suite, so a plan names the suite separately.
+ */
+export const OPT_IN_LOCAL_CHECKS = Object.freeze([
+  Object.freeze({
+    id: 'visual references',
+    suite: /^e2e\/(?:interface-lab|interface-reading|lookup-design-fixtures|reading-geometry|visual-checks|visual\.config)\.ts$/u,
+    command: 'npx --no-install playwright test --config=e2e/visual.config.ts',
+  }),
+]);
+
 const unit = (...values: string[]) => Object.freeze(values);
 const browser = (...values: string[]) => Object.freeze(values);
 const specialised = (...values: SpecialisedCheck[]) => Object.freeze(values);
@@ -294,6 +324,7 @@ export function createVerificationRules(
         'test/cli-command-registry.test.mts',
         'test/cli-process.test.mts',
         'test/cli-investigation-run.test.mts',
+        'test/cli-public-contract.test.mts',
       ),
       focusedBrowser: browser(),
       specialised: specialised(
@@ -564,9 +595,11 @@ export function createVerificationRules(
         'test/browser-local-data-provider.test.mts',
         'test/browser-local-data-service.test.mts',
         'test/workspace-import-failure.test.mts',
+        'test/workspace-newer-section.test.mts',
         'test/workspace-rollback.test.mts',
+        'test/workspace-upgrade.test.mts',
       ),
-      focusedBrowser: browser('e2e/local-data-platform.spec.ts', 'e2e/watchlist-storage.spec.ts'),
+      focusedBrowser: browser('e2e/local-data-platform.spec.ts', 'e2e/watchlist-storage.spec.ts', 'e2e/workspace-upgrade.spec.ts'),
       specialised: specialised('privacy-catalogue', 'schema-inventory'),
       browserRequired: true,
     }),
@@ -607,7 +640,7 @@ export function createVerificationRules(
       id: 'verification-tooling',
       area: 'maintainer verification tooling',
       priority: 30,
-      matches: (value: string) => value.startsWith('tools/'),
+      matches: (value: string) => value.startsWith('tools/') || value === 'fixtures/dnssec-chain-example.mts',
       focusedUnit: unit('test/ci-workflow.test.mts', 'test/verification-architecture.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('architecture', 'workflow-closure'),
@@ -620,10 +653,12 @@ export function createVerificationRules(
       impactOnly: true,
       matches: (value: string) =>
         /^tools\/cli-[a-z-]+-package-check\.mts$/u.test(value) || [
+          'tools/cli-public-contract.mts', 'tools/cli-contract-runs.mts', 'tools/cli-output-paths.mts',
+          'tools/cli-behaviour-contract.mts', 'tools/cli-behaviour-collectors.mts', 'tools/cli-behaviour-inputs.mts', 'fixtures/dnssec-chain-example.mts',
           'tools/cli-package.mts', 'tools/cli-package-contract.mts', 'tools/cli-footprint.mts',
           'tools/cli-archive-difference.mts', 'tools/installed-dependency-evidence.mts', 'tools/optional-package.mts',
         ].includes(value),
-      focusedUnit: unit('test/cli-package.test.mts', 'test/cli-footprint.test.mts'),
+      focusedUnit: unit('test/cli-package.test.mts', 'test/cli-footprint.test.mts', 'test/cli-installed-checks.test.mts', 'test/cli-public-contract.test.mts', 'test/cli-behaviour-contract.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('cli-package'),
       browserRequired: false,
@@ -646,7 +681,7 @@ export function createVerificationRules(
       id: 'verification-timing-data',
       area: 'browser scheduling measurements',
       priority: 40,
-      matches: (value: string) => value === VERIFICATION_TIMING_PROFILE_PATH,
+      matches: (value: string) => value === VERIFICATION_TIMING_PROFILE_PATH || value === 'fixtures/browser-shard-weights.json',
       focusedUnit: unit('test/verification-architecture.test.mts', 'test/verification-timing-profile.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('browser-timing-plan', 'analyst-journey-assurance'),
@@ -705,6 +740,7 @@ export function createVerificationRules(
         value === 'tools/frontend-build-integrity.mts' ||
         value === 'tools/frontend-loading-report.mts' ||
         value.startsWith('tools/playwright-') ||
+        value === 'tools/scheduled-browser-shard.mts' ||
         value === 'tools/verification-artifact-status.mts',
       focusedUnit: unit(
         'test/ci-workflow.test.mts',

@@ -50,7 +50,7 @@ export async function createDocumentIntake(bytes: Uint8Array, kind: 'pdf' | 'doc
     finish(): MessageIntakeResult {
       const result = links.result();
       for (const limitation of result.limitations) partial(limitation);
-      if (result.bounded) partial('Further extracted links exceed the review bound.');
+      if (result.bounded) partial('Link extraction reached its review bound; further links may be omitted.');
       const indicatorResult = indicators.result();
       if (indicatorResult.indicatorCoverage.state === 'partial') partial('Further indicator extraction exceeds the review bound.');
       return { targets: result.targets, report: { ...base, ...indicatorResult, links: result.links,

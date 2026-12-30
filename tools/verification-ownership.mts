@@ -15,7 +15,7 @@ import { browserRouteReferences, browserTestsForRoutes, browserWorkerReferences 
 import { CLI_SOURCE_EXECUTABLE } from './cli-source-executable.mts';
 import { LOCAL_APPLICATION_SOURCE_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE } from './local-application-process.mts';
 import type { ICruiseResult, IOptions } from 'dependency-cruiser';
-import { createVerificationRules, selectBrowserSpecs, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
+import { createVerificationRules, selectBrowserSpecs, SOURCE_CONTRACT_TESTS, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
 import { cliSourceExecutableEdges, localApplicationExecutableEdges, indexRuntimeConsumers, describeRuntimeImportGaps, type RuntimeImportEdge } from './runtime-test-consumers.mts';
 import { privacyCatalogueWordingPaths } from './verification-catalogue-impact.mts';
 import { SHARED_DOMAIN_FACADES } from './verification-facade-contracts.mts';
@@ -165,6 +165,7 @@ function exactFocusedChecks(changedPath: string): readonly string[] {
     `test/${basename}-contract.test.mts`,
     `test/${basename}-model.test.mts`,
     ...(FACADE_CONTRACT_SOURCES.has(changedPath) ? ['test/shared-domain-facades.test.mts'] : []),
+    ...SOURCE_CONTRACT_TESTS.filter(contract => contract.reads(changedPath)).map(contract => contract.test),
   ].filter(existingTestFile));
 }
 
@@ -527,6 +528,11 @@ export function checkVerificationOwnershipMap() {
   for (const rule of RULES.filter((candidate) => candidate.impactOnly)) {
     if (!inventory.some((file) => rule.matches(file))) {
       throw new TypeError(`Verification impact rule ${rule.id} does not match the maintained inventory.`);
+    }
+  }
+  for (const contract of SOURCE_CONTRACT_TESTS) {
+    if (!inventory.includes(contract.test) || !inventory.some(contract.reads)) {
+      throw new TypeError(`Source contract ${contract.test} is missing or reads no maintained file.`);
     }
   }
   const browserRequiredSupportPaths = inventory.filter((file) => (

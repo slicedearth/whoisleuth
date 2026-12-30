@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { loadCases, type CaseRecord } from '#lib/cases.ts';
-  import { subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { closedBrowserLocalCollection, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import {
     readConsoleReferenceView, subscribeConsoleReferenceView, readSelectedConsoleCase, subscribeSelectedConsoleCase,
     consoleFavouriteDestinations, consoleFavouriteKey, addConsoleFavourite, removeConsoleFavourite, clearConsoleFavourites,
@@ -79,7 +80,7 @@
   <p class="favourites-lifetime">These links last only in this tab. Reloading, locking, signing out or leaving the Console clears them; saved evidence stays unchanged.</p>
   <p class="favourites-count">{view.favourites.length} of {MAX_CONSOLE_FAVOURITES} shortcuts</p>
   {#if phase === 'loading'}<p role="status">Reading retained Case references…</p>{/if}
-  {#if phase === 'unavailable'}<p role="alert">Cases could not be read. Existing references remain; no replacement was selected.</p><button class="btn" type="button" onclick={() => void refresh()}>Retry favourite Case read</button>{/if}
+  {#if phase === 'unavailable'}<p role="alert">Cases could not be read. Existing references remain; no replacement was selected. {unavailableNextStep(['cases'], () => '')}</p>{#if !closedBrowserLocalCollection('cases')}<button class="btn" type="button" onclick={() => void refresh()}>Retry favourite Case read</button>{/if}{/if}
   {#if rows.length}
     <nav aria-label="Favourite destinations"><ul>
       {#each rows as row (row.key)}

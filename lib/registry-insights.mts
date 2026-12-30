@@ -6,7 +6,7 @@
 // contact data or a registration condition is absent.
 
 import { compareRegistrySources } from './registry-comparison.mts';
-import { hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
+import { contactDestinationKey, hasMultipleRegistrars, type RegistrationContactTimes } from '../packages/evidence/registration-nameservers.mts';
 import { inspectRdapCapabilities } from './rdap-capabilities.mts';
 import { isRecord, recordOrEmpty } from './json-record.mts';
 import { MAX_RDAP_REDACTIONS, MAX_RDAP_STATUSES } from './rdap-types.mts';
@@ -346,6 +346,105 @@ function contactRoute(
   }));
 }
 
+type ContactRoute = ReturnType<typeof contactRoute>[number];
+
+/** A route with the RDAP role that lists it, and the time of its own answer when that was qualified. Never stored. */
+export type PublishedContactRoute = ContactRoute & Readonly<{ role: 'abuse' | 'registrar'; observedAt?: string }>;
+
+function distinctRoutes<Route extends ContactRoute>(routes: readonly Route[]): Route[] {
+  const unique = new Map<string, Route>();
+  for (const route of routes) {
+    const key = `${route.kind}\u0000${route.channel}\u0000${route.contact.toLowerCase()}`;
+    if (!unique.has(key)) unique.set(key, route);
+    if (unique.size >= MAX_REGISTRY_ABUSE_ROUTES) break;
+  }
+  return [...unique.values()];
+}
+
+type ContactDestination = Pick<ContactRoute, 'channel' | 'contact'>;
+
+/** A contact in one answer. A null kind marks one that the answer ties to neither its publisher nor its only registrar. */
+type ListedContact = Readonly<{ kind: 'registry' | 'registrar' | null; role: PublishedContactRoute['role']; source: string; contact: UnknownRecord }>;
+
+/** Every address that a contact lists, not only the first of each. */
+function contactDestinations({ email, emails, phone, phones }: UnknownRecord): ContactDestination[] {
+  const listed = (channel: ContactRoute['channel'], maximum: number, first: unknown, rest: unknown) =>
+    [first, ...(Array.isArray(rest) ? rest : [])].map(value => ({ channel, contact: text(value, maximum) })).filter(item => item.contact);
+  return [...listed('email', 320, email, emails), ...listed('phone', 80, phone, phones)];
+}
+
+function rdapContacts(publication: UnknownRecord, publisher: 'registry' | 'registrar', service: string): ListedContact[] {
+  const abuse = record(publication.entitiesByRole).abuse;
+  const registrar: 'registrar' | null = hasMultipleRegistrars(publication) ? null : 'registrar';
+  return [
+    ...(Array.isArray(abuse) && abuse.length ? abuse : [publication.abuse]).map(record).map((contact): ListedContact => ({
+      kind: contact.abuseContactOf === 'publisher' ? publisher : contact.abuseContactOf === 'registrar' ? registrar : null,
+      role: 'abuse', source: `${service} abuse entity`, contact,
+    })),
+    ...(registrar ? [{ kind: registrar, role: 'registrar' as const, source: `${service} registrar entity`, contact: record(publication.registrar) }] : []),
+  ];
+}
+
+/**
+ * The contacts that each registration answer ties to a recipient role, attributed to the answer that published them. The
+ * publisher does not decide the role: a registry can list its registrar's abuse desk, and either answer can list one that
+ * belongs to neither. Given the contact times, an answer without one is left out first, so it can neither hide nor contest
+ * a valid contact. WHOIS joins several servers' answers, so its contacts always need one.
+ *
+ * An address listed for both the registry and the registrar, or in the same answer for another party, does not establish who
+ * receives a report. It is withheld for each of them, without limiting the other addresses of the same contact.
+ */
+export function publishedContactRoutes(
+  publications: Readonly<{ rdap?: unknown; registrarRdap?: unknown; whois?: unknown }>,
+  times?: RegistrationContactTimes,
+): Readonly<{ routes: PublishedContactRoute[]; registryContacts: ContactDestination[] }> {
+  const whois = record(publications.whois);
+  const registry = times?.rdap === null ? [] : rdapContacts(record(publications.rdap), 'registry', 'Registry RDAP');
+  const referral = times?.registrarRdap === null ? [] : rdapContacts(record(publications.registrarRdap), 'registrar', 'Registrar RDAP');
+  const directory = (contact: UnknownRecord, observedAt: string | null | undefined): ListedContact[] =>
+    observedAt ? [{ kind: 'registrar', role: 'abuse', source: 'WHOIS registrar abuse fields', contact }] : [];
+  const email = directory({ email: whois.abuseEmail }, times?.whois.email), phone = directory({ phone: whois.abusePhone }, times?.whois.phone);
+  const listedFor = (kind: ListedContact['kind'], contacts: readonly ListedContact[]) =>
+    contacts.filter(item => item.kind === kind).flatMap(({ contact }) => contactDestinations(contact));
+  const answers = [...registry, ...referral, ...email, ...phone];
+  const held = { registry: listedFor('registry', answers), registrar: listedFor('registrar', answers) };
+  // The first contact for this recipient that has an address of its own.
+  const offered = (answer: readonly ListedContact[], kind: 'registry' | 'registrar', role: ListedContact['role'], observedAt?: string | null) => {
+    const contested = new Set([...held[kind === 'registry' ? 'registrar' : 'registry'], ...listedFor(null, answer)]
+      .map(item => contactDestinationKey(item.channel, item.contact)));
+    for (const item of answer) {
+      if (item.kind !== kind || item.role !== role) continue;
+      const routes = contactRoute(kind, item.contact, item.source).filter(route => !contested.has(contactDestinationKey(route.channel, route.contact)));
+      if (routes.length) return routes.map((route): PublishedContactRoute => ({ ...route, role, ...(observedAt ? { observedAt } : {}) }));
+    }
+    return [];
+  };
+  return {
+    routes: distinctRoutes([
+      ...offered(registry, 'registry', 'abuse', times?.rdap),
+      ...offered(registry, 'registrar', 'registrar', times?.rdap),
+      ...offered(referral, 'registrar', 'abuse', times?.registrarRdap),
+      ...offered(referral, 'registrar', 'registrar', times?.registrarRdap),
+      ...offered(email, 'registrar', 'abuse', times?.whois.email),
+      ...offered(phone, 'registrar', 'abuse', times?.whois.phone),
+      // The registrar's own answers lead. The registry's copy still names the registrar's desk when they supply none.
+      ...offered(registry, 'registrar', 'abuse', times?.rdap),
+    ]),
+    registryContacts: held.registry,
+  };
+}
+
+/** Routes as earlier versions derived them, by publisher alone. Used only to verify a historical export. */
+function historicalContactRoutes(rdap: UnknownRecord, registrarRdap: UnknownRecord, whois: UnknownRecord): ContactRoute[] {
+  return distinctRoutes([
+    ...contactRoute('registry', rdap.abuse, 'Registry RDAP abuse entity'),
+    ...contactRoute('registrar', hasMultipleRegistrars(rdap) ? null : rdap.registrar, 'Registry RDAP registrar entity'),
+    ...contactRoute('registrar', registrarRdap.abuse, 'Registrar RDAP abuse entity'),
+    ...contactRoute('registrar', hasMultipleRegistrars(registrarRdap) ? null : registrarRdap.registrar, 'Registrar RDAP registrar entity'),
+    ...contactRoute('registrar', { email: whois.abuseEmail, phone: whois.abusePhone }, 'WHOIS registrar abuse fields'),
+  ]);
+}
+
 export function buildRegistryInsights(input: {
   generatedAt?: unknown;
   rdapParsed?: unknown;
@@ -357,6 +456,7 @@ export function buildRegistryInsights(input: {
   registrarRdapParsed?: unknown;
   registrarRdapStatus?: unknown;
   registrarRdapFetchedAt?: unknown;
+  contactTimes?: RegistrationContactTimes;
 }, options: Readonly<{ rdapCapabilityCatalogReviewedAt?: string; version?: RegistryInsightsVersion; legacyComparison?: boolean }> = {}) {
   const version = options.version ?? REGISTRY_INSIGHTS_VERSION;
   if (!isSupportedRegistryInsightsVersion(version)) throw new TypeError('Unsupported registry insight version.');
@@ -410,19 +510,6 @@ export function buildRegistryInsights(input: {
   const lifecycleSource = lifecycleCandidates.find((candidate) => candidate.statuses.length)
     ?? lifecycleCandidates[0]
     ?? { source: null, statuses: [], state: 'unavailable' as const };
-  const routes = [
-    ...contactRoute('registry', rdap.abuse, 'Registry RDAP abuse entity'),
-    ...contactRoute('registrar', hasMultipleRegistrars(rdap) ? null : rdap.registrar, 'Registry RDAP registrar entity'),
-    ...contactRoute('registrar', registrarRdap.abuse, 'Registrar RDAP abuse entity'),
-    ...contactRoute('registrar', hasMultipleRegistrars(registrarRdap) ? null : registrarRdap.registrar, 'Registrar RDAP registrar entity'),
-    ...contactRoute('registrar', { email: whois.abuseEmail, phone: whois.abusePhone }, 'WHOIS registrar abuse fields'),
-  ];
-  const uniqueRoutes = new Map<string, typeof routes[number]>();
-  for (const route of routes) {
-    const key = `${route.kind}\u0000${route.channel}\u0000${route.contact.toLowerCase()}`;
-    if (!uniqueRoutes.has(key)) uniqueRoutes.set(key, route);
-    if (uniqueRoutes.size >= MAX_REGISTRY_ABUSE_ROUTES) break;
-  }
 
   return {
     version,
@@ -454,6 +541,9 @@ export function buildRegistryInsights(input: {
       registry: inspectRdapCapabilities(input.rdapParsed, input.rdapStatus, options.rdapCapabilityCatalogReviewedAt),
       registrar: inspectRdapCapabilities(input.registrarRdapParsed, input.registrarRdapStatus, options.rdapCapabilityCatalogReviewedAt),
     },
-    abuseRouting: [...uniqueRoutes.values()],
+    abuseRouting: version === REGISTRY_INSIGHTS_VERSION
+      ? publishedContactRoutes({ rdap, registrarRdap, whois }, input.contactTimes).routes
+        .map(({ kind, contact, channel, source, limitations }) => ({ kind, contact, channel, source, limitations }))
+      : historicalContactRoutes(rdap, registrarRdap, whois),
   };
 }

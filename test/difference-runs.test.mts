@@ -14,6 +14,14 @@ test('magnification describes one substitution in plain hostnames, not other edi
   ] as const) assert.equal(hostnameSubstitution(left, right), null);
 });
 
+test('a hostname highlights the differing payload without marking its encoding prefix', () => {
+  const name = 'www.xn--bcher-kva.example';
+  const parts = differenceRuns(name, 'www.bcher.example', true);
+  assert.equal(parts.map(part => part.text).join(''), name);
+  assert.equal(parts.filter(part => part.changed).map(part => part.text).join(''), '-kva');
+  assert.equal(differenceRuns(name, 'www.bcher.example').some(part => part.changed && part.text.includes('xn--')), true);
+});
+
 test('comparison marks separate edits without breaking graphemes or inventing removed text', () => {
   const edits = (value: string, other: string) => differenceRuns(value, other)
     .filter(part => part.changed).map(part => part.text);

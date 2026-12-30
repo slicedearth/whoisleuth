@@ -180,7 +180,7 @@ for (const width of [1280, 390]) for (const intent of ['unchanged', 'guide', 'wh
     const resultHeading = page.getByRole('heading', { name: 'portal.test', exact: true });
     let retainedResultTop = 0;
     try {
-      await expect(page.getByRole('heading', { name: 'Registered', exact: true })).toBeVisible();
+      await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
       await expect.poll(() => release !== null).toBe(true);
       await expect(page.getByRole('button', { name: 'Looking up…', exact: true })).toBeDisabled();
       if (intent === 'guide') {
@@ -242,7 +242,7 @@ async function runLookupStep(page: import('@playwright/test').Page, label: strin
   await expect(page.getByRole('radio', { name: /Deep/ })).toBeChecked();
   await expect(page.locator('#query')).toHaveValue(expectedDomain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
   await markReviewed(page, label);
 }
 
@@ -577,7 +577,7 @@ test('brand sweep carries the official domain and selected candidates across eve
   await expect(page.locator('#discovery-seed')).toHaveValue('example.test');
   await page.getByRole('button', { name: 'Generate candidates' }).click();
   await expect(page.locator('.candidate').first()).toBeVisible();
-  const candidates = (await page.locator('.candidate strong').evaluateAll((elements) => (
+  const candidates = (await page.locator('.candidate .candidate-name strong').evaluateAll((elements) => (
     elements.slice(0, 2).map((element) => element.textContent?.trim() || '')
   ))).filter(Boolean);
   expect(candidates).toHaveLength(2);

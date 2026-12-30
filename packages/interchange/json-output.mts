@@ -1,3 +1,5 @@
+import { utf8ByteLength } from '../analysis/bounded-text.mts';
+
 const TERMINAL_UNSAFE_JSON_RE = /[\u007f-\u009f\u2028\u2029]|\p{Default_Ignorable_Code_Point}/gu;
 
 function jsonUnicodeEscape(value: string): string {
@@ -14,6 +16,12 @@ export function terminalSafeJson(value: unknown, space?: number): string {
   return JSON.stringify(value, null, space).replace(TERMINAL_UNSAFE_JSON_RE, jsonUnicodeEscape);
 }
 
-export function formatJsonDocument(document: unknown): string {
-  return `${terminalSafeJson(document, 2)}\n`;
+/** Indented JSON. With a byte limit: one line where only that fits its final escaped text, and null where neither does. */
+export function formatJsonDocument(document: unknown): string;
+export function formatJsonDocument(document: unknown, maximumBytes: number): string | null;
+export function formatJsonDocument(document: unknown, maximumBytes = Number.POSITIVE_INFINITY): string | null {
+  const indented = `${terminalSafeJson(document, 2)}\n`;
+  if (maximumBytes === Number.POSITIVE_INFINITY || utf8ByteLength(indented, maximumBytes) <= maximumBytes) return indented;
+  const compact = `${terminalSafeJson(document)}\n`;
+  return utf8ByteLength(compact, maximumBytes) <= maximumBytes ? compact : null;
 }

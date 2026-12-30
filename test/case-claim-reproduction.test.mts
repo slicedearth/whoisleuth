@@ -6,6 +6,7 @@ import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { prepareCaseReviewHandoff } from '../frontend/src/lib/case-review-package.ts';
 import { runInvestigationPackageOperation } from '../frontend/src/lib/investigation-package-worker-model.ts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
+import { lookupTlsLeafObservation } from '../packages/evidence/tls-leaf-observation.mts';
 import { reproduceCaseClaim, redactCaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
 import { MAX_CASE_CLAIM_GROUP } from '../packages/cases/case-claim-reproduction.mts';
 import { reproduceCaseClaimGroup } from '../lib/case-claim-evidence.mts';
@@ -402,12 +403,35 @@ test('a TLS leaf certificate SHA-256 claim is reproduced only from the same leaf
 test('a TLS sniHost never restores an observation scope that the Lookup envelope does not establish', async () => {
   const pinned = tlsRecheck({});
   const matching = await tlsClaimCase(pinned, null);
-  // The writer keeps this envelope, whose availability domain contradicts the query; the TLS host still names the claimed host.
-  const contradictory = matching.evidenceFor(pinned, { domain: 'other.test' });
-  const evidence = await readCaseClaimEvidence(contradictory, { digestSha256: await sha256ArtifactBytes(contradictory), byteLength: contradictory.byteLength });
-  assert.equal(evidence.state, 'lookup_evidence');
-  assert.deepEqual(evidence.state === 'lookup_evidence' && [evidence.tls?.hostname, evidence.tls?.complete, evidence.tls?.fingerprintSha256], [null, false, null]);
-  assert.deepEqual(await claimReport(await tlsClaimCase(pinned, contradictory), true, ['a'.repeat(64), 'other.test']), ['cannot_reproduce', 'different_host']);
+  // One retained export. Only its availability domain varies; the TLS host always names the claimed host.
+  const retained = (domain: string | null) => {
+    const document = JSON.parse(new TextDecoder().decode(matching.original));
+    document.analysis.availability.domain = domain;
+    return { bytes: encoder.encode(JSON.stringify(document)), leaf: lookupTlsLeafObservation(document.analysis.availability, DOMAIN) };
+  };
+  const scope = (tls: ReturnType<typeof lookupTlsLeafObservation> | null) => [tls?.hostname, tls?.complete, tls?.fingerprintSha256];
+  const report = async (bytes: Uint8Array) => claimReport(await tlsClaimCase(pinned, bytes), true, ['a'.repeat(64), 'other.test']);
+
+  const control = retained(DOMAIN);
+  assert.deepEqual(control.bytes, matching.original);
+  assert.deepEqual(scope(control.leaf), [DOMAIN, true, 'a'.repeat(64)]);
+  assert.deepEqual(await report(control.bytes), ['reproduced', 'values_match']);
+
+  // An availability domain that contradicts the query is refused by the writer, and by the reader of a file that already holds one.
+  const contradictory = retained('other.test');
+  assert.throws(() => matching.evidenceFor(pinned, { domain: 'other.test' }), /observation hostname must match its submitted registration context/u);
+  assert.deepEqual(await evidence(contradictory.bytes), { state: 'unrelated' });
+  assert.deepEqual(scope(contradictory.leaf), [null, false, null]);
+  assert.deepEqual(await report(contradictory.bytes), ['cannot_reproduce', 'evidence_unrelated']);
+
+  // An unrecorded domain contradicts nothing, so both accept it, but it establishes no scope for the TLS host to restore.
+  const unrecorded = retained(null);
+  assert.deepEqual(unrecorded.bytes, matching.evidenceFor(pinned, { domain: null }));
+  const read = await evidence(unrecorded.bytes);
+  assert.equal(read.state, 'lookup_evidence');
+  assert.deepEqual(read.state === 'lookup_evidence' && scope(read.tls ?? null), [null, false, null]);
+  assert.deepEqual(scope(unrecorded.leaf), [null, false, null]);
+  assert.deepEqual(await report(unrecorded.bytes), ['cannot_reproduce', 'different_host']);
 });
 
 test('a TLS claim must hold one leaf SHA-256, never a SHA-1 or a value from the wrong field', async () => {

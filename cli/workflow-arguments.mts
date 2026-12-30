@@ -8,7 +8,8 @@ import type { WorkflowArtifactBinding } from '../packages/contracts/investigatio
 import type { CliFailPolicy } from './fail-policy-options.mts';
 import { commandDefaultNumber } from './command-reference.mts';
 import { WORKFLOW_COMMAND_DEFINITIONS } from './workflow-command-definitions.mts';
-import { normalizeDomainFeedSelection, type DomainFeedSelection } from '../packages/monitoring/domain-feed-selection.mts';
+import { DOMAIN_FEED_LIMITS, domainFeedHostProblem, normalizeDomainFeedSelection, type DomainFeedSelection } from '../packages/monitoring/domain-feed-selection.mts';
+import { brandKeywordTermProblem } from '../packages/workspace/brand-keyword-campaign.mts';
 import {
   terminalOptions,
   jsonOutput,
@@ -35,6 +36,12 @@ function parseMonitorTickArguments(parsed: ParsedCommandArguments<MonitorTickArg
     ...(parsed.hasOption('--events') ? { events: true as const } : {}), ...terminalOptions(parsed) };
 }
 
+type MonitorReviewArguments = { action: 'monitor-review'; stateSource: string; domains: readonly string[]; acknowledge: string | null; output: 'terminal' | 'json' } & TerminalOptions;
+function parseMonitorReviewArguments(parsed: ParsedCommandArguments<MonitorReviewArguments['action']>): MonitorReviewArguments {
+  return { action: 'monitor-review', stateSource: parsed.positionalValue('state')!, domains: Object.freeze(parsed.optionValues('--select')),
+    acknowledge: parsed.optionValue('--acknowledge'), output: jsonOutput(parsed), ...terminalOptions(parsed) };
+}
+
 function parseDomainFeedSelectors(values: readonly string[]): DomainFeedSelection {
   const hosts: string[] = [], terms: string[] = [], negativeTerms: string[] = [];
   for (const value of values) {
@@ -43,9 +50,13 @@ function parseDomainFeedSelectors(values: readonly string[]): DomainFeedSelectio
     else if (value.startsWith('exclude:')) negativeTerms.push(value.slice(8));
     else throw new CliUsageError('--select requires host:<plain-hostname>, term:<literal-text> or exclude:<literal-text>.');
   }
-  const selection = normalizeDomainFeedSelection({ hosts, terms, ...(negativeTerms.length ? { negativeTerms } : {}) });
-  if (!selection.hosts.length && !selection.terms.length) throw new CliUsageError('Select at least one exact host or literal term.');
-  return selection;
+  // Report each refused value as wrong input here. Any other failure below stays a startup fault.
+  const problem = hosts.map(domainFeedHostProblem).find(Boolean)
+    ?? (Math.max(terms.length, negativeTerms.length) > DOMAIN_FEED_LIMITS.terms ? `Use at most ${DOMAIN_FEED_LIMITS.terms} literal terms in each selection.` : null)
+    ?? [...terms, ...negativeTerms].map(brandKeywordTermProblem).find(Boolean);
+  if (problem) throw new CliUsageError(problem);
+  if (!hosts.length && !terms.length) throw new CliUsageError('Select at least one exact host or literal term.');
+  return normalizeDomainFeedSelection({ hosts, terms, ...(negativeTerms.length ? { negativeTerms } : {}) });
 }
 
 type DomainFeedArguments = { action: 'domain-feed'; operation: 'review' | 'watch-input'; feedId: string; source: string; contextSource: string | null;
@@ -179,6 +190,7 @@ function parseWorkflowRunArguments(parsed: ParsedCommandArguments<WorkflowRunArg
 
 export const WORKFLOW_ARGUMENT_PARSERS = Object.freeze({
   'monitor-tick': parseMonitorTickArguments,
+  'monitor-review': parseMonitorReviewArguments,
   'domain-feed': parseDomainFeedArguments,
   'watchlist-review': parseWatchlistReviewArguments,
   'monitor-once': parseMonitorOnceArguments,

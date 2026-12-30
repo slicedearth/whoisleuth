@@ -113,6 +113,7 @@
   const relationshipMap = $derived.by(() => {
     const nodes = new Map<string, ForceGraphNodeInput>();
     const links: ForceGraphLinkInput[] = [];
+    const domainIds = new Map<string, string>();
     for (const [groupIndex, group] of groups.entries()) {
       const relationshipId = `relationship-${groupIndex}`;
       nodes.set(relationshipId, {
@@ -122,7 +123,9 @@
         detail: group.value || group.method,
       });
       for (const [domainIndex, domain] of group.domains.entries()) {
-        const domainId = `domain-${domain.toLowerCase()}`;
+        const key = domain.toLowerCase();
+        const domainId = domainIds.get(key) ?? `domain-${domainIds.size}`;
+        domainIds.set(key, domainId);
         nodes.set(domainId, { id: domainId, label: domain, kind: 'domain' });
         links.push({
           id: `${relationshipId}-${domainIndex}`,

@@ -10,9 +10,14 @@ function selectedPageContext(left: LookupEvidenceReplay, right: LookupEvidenceRe
   return left.webObservationMode === 'selected_url' || right.webObservationMode === 'selected_url';
 }
 
+/** Null means that a domain export does not establish which host was examined. Its registration is not a substitute. */
+function observedHost(replay: LookupEvidenceReplay): string | null {
+  return replay.observationHostname === null && replay.caseDomain ? null
+    : replay.observationHostname ?? replay.caseDomain ?? replay.target;
+}
+
 function sameObservationTarget(left: LookupEvidenceReplay, right: LookupEvidenceReplay): boolean {
-  return sameCanonicalText(left.observationHostname ?? left.caseDomain ?? left.target,
-    right.observationHostname ?? right.caseDomain ?? right.target);
+  return sameCanonicalText(observedHost(left), observedHost(right));
 }
 
 export type LookupEvidenceReplayDiffRow = Readonly<{
@@ -100,9 +105,9 @@ function appendMetadataRows(
   const id = key === 'pagePublicationMetadata' ? 'publication' : 'delivery';
   if (!sameObservationTarget(left, right) || selectedPageContext(left, right)) {
     rows.push({ id: `metadata:${id}`, label, kind: 'collection_quality_difference',
-      left: left.observationHostname ?? left.caseDomain ?? left.target,
-      right: right.observationHostname ?? right.caseDomain ?? right.target,
-      explanation: 'These observations have different hostnames or a selected URL whose complete identity is not retained; their values are not evidence of change at one target.' });
+      left: observedHost(left) ?? 'not recorded',
+      right: observedHost(right) ?? 'not recorded',
+      explanation: 'These observations have different or unrecorded hostnames, or a selected URL whose complete identity is not retained; their values are not evidence of change at one target.' });
     return;
   }
   if (left.schemaVersion !== right.schemaVersion && (!before || !after)) {
@@ -158,11 +163,13 @@ export function buildLookupEvidenceReplayDiff(
   }
   const rows: LookupEvidenceReplayDiffRow[] = [];
   const observationTargetChanged = !sameObservationTarget(left, right);
+  const sameRegistration = Boolean(left.caseDomain && right.caseDomain && sameCanonicalText(left.caseDomain, right.caseDomain));
   if (observationTargetChanged) rows.push({
     id: 'collection:hostname', label: 'DNS, TLS and web observation hostname', kind: 'collection_quality_difference',
-    left: left.observationHostname ?? left.caseDomain ?? left.target,
-    right: right.observationHostname ?? right.caseDomain ?? right.target,
-    explanation: 'Registration identity is unchanged, but supporting observations examined different hostnames.',
+    left: observedHost(left) ?? 'not recorded',
+    right: observedHost(right) ?? 'not recorded',
+    explanation: observedHost(left) && observedHost(right) ? 'Supporting observations examined different hostnames.'
+      : 'At least one export does not establish which hostname its supporting observations examined.',
   });
   const sourceIds = [...new Set([...left.sources.map((item) => item.id), ...right.sources.map((item) => item.id)])].sort();
   for (const id of sourceIds) {
@@ -185,6 +192,14 @@ export function buildLookupEvidenceReplayDiff(
     const before = left.facts.find((item) => item.id === id);
     const after = right.facts.find((item) => item.id === id);
     const label = before?.label ?? after?.label ?? id;
+    if (id.startsWith('registration.') && !sameRegistration) {
+      rows.push({
+        id: `fact:${id}`, label, kind: 'collection_quality_difference',
+        left: before?.value ?? 'not recorded', right: after?.value ?? 'not recorded',
+        explanation: 'The two observations do not identify the same registration. These values cannot be compared.',
+      });
+      continue;
+    }
     if (id === 'registration.nameservers') {
       const previous = left.publishedNameservers;
       const current = right.publishedNameservers;
@@ -230,7 +245,7 @@ export function buildLookupEvidenceReplayDiff(
           : 'The bounded normalised value differs between two retained observations.'
         : kind === 'collection_quality_difference'
           ? scopeChanged
-            ? 'The hostname differs or a selected URL has no retained complete target identity; this is not reported as change at one target.'
+            ? 'The hostname differs or is not recorded, or a selected URL has no retained complete target identity; this is not reported as change at one target.'
             : sourceChanged
             ? 'The retained source attribution changed, so the values are not represented as a target change even when they differ.'
             : dnsFamily

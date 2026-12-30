@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS } from './playwright-execution-contract.mts';
@@ -13,6 +13,9 @@ export type BrowserLane = 'functional' | 'performance' | 'critical';
 
 /** Device descriptors used by the cross-browser configuration. */
 export const CROSS_BROWSER_DEVICES = Object.freeze(['Desktop Firefox', 'Desktop Safari'] as const);
+
+/** Marks the behaviours that every cross-browser engine has to run. */
+export const CROSS_BROWSER_CRITICAL_TAG = '@cross-browser-critical';
 
 /** Specifications that launch the explicit full Chromium channel themselves. */
 export const FULL_CHROMIUM_SPECS = Object.freeze(['e2e/browser-companion.spec.ts', 'e2e/native-tab-boundary.spec.ts'] as const);
@@ -39,19 +42,41 @@ function specMatches(selected: readonly string[], spec: string): boolean {
   });
 }
 
+type BrowserDevices = Readonly<Record<string, { defaultBrowserType: string }>>;
+
+/** Device descriptors of the installation pinned by a checkout. */
+function pinnedDevices(root: string): BrowserDevices {
+  return (createRequire(path.join(root, 'package.json'))('playwright-core') as { devices: BrowserDevices }).devices;
+}
+
+/** Engines of the cross-browser configuration, which names one project after each. */
+function crossBrowserEngines(devices: BrowserDevices): readonly ('firefox' | 'webkit')[] {
+  return CROSS_BROWSER_DEVICES.map((name) => {
+    const type = devices[name]?.defaultBrowserType;
+    if (type !== 'firefox' && type !== 'webkit') throw new TypeError(`Cross-browser device ${name} does not name a managed engine.`);
+    return type;
+  });
+}
+
+/**
+ * Every specification with a critical behaviour, for each engine that has to run it. It is read from the
+ * specifications rather than the configuration, so a tagged file that the configuration leaves out is missed work.
+ */
+export function criticalBrowserInventory(root: string): Readonly<Record<string, readonly string[]>> {
+  const specs = readdirSync(path.join(root, 'e2e')).filter((file) => file.endsWith('.spec.ts')
+    && readFileSync(path.join(root, 'e2e', file), 'utf8').includes(CROSS_BROWSER_CRITICAL_TAG)).map((file) => `e2e/${file}`).sort();
+  return Object.freeze(Object.fromEntries(crossBrowserEngines(pinnedDevices(root)).map((engine) => [engine, specs])));
+}
+
 /**
  * Executables for one lane. `specs` is the exact selection, or 'all' when the
  * lane runs every specification it owns. Every lane includes the setup project,
  * which runs on the managed headless shell.
  */
-export function requiredBrowsers(lane: BrowserLane, specs: readonly string[] | 'all', devices: Readonly<Record<string, { defaultBrowserType: string }>>): readonly ManagedBrowser[] {
+export function requiredBrowsers(lane: BrowserLane, specs: readonly string[] | 'all', devices: BrowserDevices): readonly ManagedBrowser[] {
   const required = new Set<ManagedBrowser>(['chromium-headless-shell']);
   if (lane === 'critical') {
-    for (const name of CROSS_BROWSER_DEVICES) {
-      const type = devices[name]?.defaultBrowserType;
-      if (type !== 'firefox' && type !== 'webkit') throw new TypeError(`Cross-browser device ${name} does not name a managed engine.`);
-      required.add(type);
-    }
+    for (const engine of crossBrowserEngines(devices)) required.add(engine);
   } else {
     const owned = lane === 'performance' ? PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS : null;
     const selection = specs === 'all' ? (owned ?? FULL_CHROMIUM_SPECS) : specs;
@@ -62,7 +87,7 @@ export function requiredBrowsers(lane: BrowserLane, specs: readonly string[] | '
   return Object.freeze([...required]);
 }
 
-export function requiredBrowsersForLanes(lanes: readonly Readonly<{ lane: BrowserLane; specs: readonly string[] | 'all' }>[], devices: Readonly<Record<string, { defaultBrowserType: string }>>): readonly ManagedBrowser[] {
+export function requiredBrowsersForLanes(lanes: readonly Readonly<{ lane: BrowserLane; specs: readonly string[] | 'all' }>[], devices: BrowserDevices): readonly ManagedBrowser[] {
   const all = new Set<ManagedBrowser>();
   for (const { lane, specs } of lanes) for (const browser of requiredBrowsers(lane, specs, devices)) all.add(browser);
   return Object.freeze([...all]);
@@ -135,7 +160,6 @@ export function browserPreflightError(missing: readonly MissingBrowser[]): Error
 /** Resolve the pinned installation from the given checkout and check the selected lanes. */
 export function assertRequiredBrowsersInstalled(root: string, lanes: readonly Readonly<{ lane: BrowserLane; specs: readonly string[] | 'all' }>[]): readonly ManagedBrowser[] {
   const require = createRequire(path.join(root, 'package.json'));
-  const core = require('playwright-core') as { devices: Record<string, { defaultBrowserType: string }> };
   const bundle = require('playwright-core/lib/coreBundle') as { registry?: { registry?: { findExecutable?: unknown }; browserDirectoryToMarkerFilePath?: unknown } };
   const resolved = bundle.registry?.registry, markerFile = bundle.registry?.browserDirectoryToMarkerFilePath;
   if (typeof resolved?.findExecutable !== 'function' || typeof markerFile !== 'function') throw new TypeError('The pinned Playwright browser registry is unavailable.');
@@ -143,7 +167,7 @@ export function assertRequiredBrowsersInstalled(root: string, lanes: readonly Re
     findExecutable: (name) => (resolved.findExecutable as (name: string) => RegistryExecutableLike | undefined).call(resolved, name),
     markerFile: (directory) => (markerFile as (directory: string) => string)(directory),
   };
-  const required = requiredBrowsersForLanes(lanes, core.devices);
+  const required = requiredBrowsersForLanes(lanes, pinnedDevices(root));
   const error = browserPreflightError(missingBrowsers(required, locateManagedBrowsers(registry, required)));
   if (error) throw error;
   return required;

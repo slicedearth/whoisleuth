@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ResourceLink from './ResourceLink.svelte';
   import { evidenceStatusTone } from '#lib/analysis/evidence-status-tone.ts';
   import type { CredentialFormAttribution } from '../../../../packages/evidence/credential-form-attribution.mts';
   type CategoryCounts = {
@@ -142,13 +143,14 @@
       {:else}
         <p class="card-note">This observation has no per-form detail, so it is unclear which form handles a password.</p>
       {/if}
-      <p class="card-note">Destinations come from captured HTML, including submit-button overrides—not observed submissions.</p>
+      <p class="card-note">Destinations declared in HTML. No forms submitted.</p>
     </section>
-    <details class="profile-notes">
-      <summary>Collection scope and interpretation</summary>
-      <p class="card-note">External destinations can be legitimate identity, payment or form providers. An external password-form destination raises Risk but is not a phishing verdict. Cleartext HTTP overlaps origin counts.</p>
-      {#if limitations.length}<ul>{#each limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}
-    </details>
+    {#if limitations.length}
+      <div class="profile-notes">
+        <ul>{#each limitations as limitation}<li>{limitation}</li>{/each}</ul>
+      </div>
+    {/if}
+    <ResourceLink topic="forms" />
   </div>
 </details>
 
@@ -172,7 +174,6 @@
   .destination-list{list-style:none;padding:0;display:grid;gap:6px}
   .destination-list li{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:var(--text-xs)}
   .destination-list code{min-width:0;overflow-wrap:anywhere}
-  .profile-notes summary{cursor:pointer}
   .profile-notes ul{color:var(--muted);font-size:var(--text-xs);line-height:1.55;padding-left:20px}
   .card-note{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   @media(max-width:780px){.profile-grid{grid-template-columns:1fr}}

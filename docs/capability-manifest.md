@@ -63,7 +63,7 @@ This catalogue describes existing execution, disclosure, retention and assurance
 
 ## CLI operation catalogue
 
-The public command catalogue keeps its version 1 offline/network label for all 64 installed CLI operations. These operation records retain the more precise plane, activation, credential, export and scoring contract.
+The public command catalogue keeps its version 1 offline/network label for all 65 installed CLI operations. These operation records retain the more precise plane, activation, credential, export and scoring contract.
 
 | Operation | Capability family | Legacy collection | Trigger | Planes | Network | Disclosure | Recipients | Credentials | Retention | Export | Scoring | Authorisation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -116,6 +116,7 @@ The public command catalogue keeps its version 1 offline/network label for all 6
 | `command.cli.domain-control` | `portable_evidence` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | deliberate bounded | none | explicit action |
 | `command.cli.monitor-once` | `lookup` | network | explicit cli command | local cli network | bounded passive | normalised target<br>registry query<br>whois query<br>dns question<br>public ip address<br>homepage request<br>tls handshake | registry service<br>dns resolver<br>target public service | none | local output deliberate | local output | none | explicit action |
 | `command.cli.monitor-tick` | `lookup` | network | explicit cli command | local cli offline<br>local cli network | conditional bounded passive | normalised target<br>registry query<br>whois query<br>dns question<br>homepage request<br>tls handshake | registry service<br>dns resolver<br>target public service | none | local output deliberate | local output | none | explicit network approval |
+| `command.cli.monitor-review` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.assurance` | `portable_evidence` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | deliberate bounded | none | explicit action |
 | `command.cli.change-packet` | `portable_evidence` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | deliberate bounded | none | explicit action |
 | `command.cli.sharing-review` | `portable_evidence` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | deliberate bounded | none | explicit action |
@@ -290,6 +291,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.domain-control` | none | bounded portable document | none | bounded atomic | explicit per source | complete<br>partial | None |
 | `command.cli.monitor-once` | collector specific | collector specific | command bounded | queue stops admission | explicit per item | complete<br>partial | None |
 | `command.cli.monitor-tick` | collector specific | collector specific | command bounded | queue stops admission | explicit per item | complete<br>partial | None |
+| `command.cli.monitor-review` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
 | `command.cli.assurance` | none | bounded portable document | none | bounded atomic | explicit per source | complete<br>partial | None |
 | `command.cli.change-packet` | none | bounded portable document | none | bounded atomic | explicit document | complete<br>partial<br>blocked | None |
 | `command.cli.sharing-review` | none | bounded portable document | none | bounded atomic | explicit document | complete<br>partial<br>blocked | None |
@@ -305,6 +307,54 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.timeline` | none | bounded local input | none | bounded atomic | explicit per source | complete<br>partial | None |
 | `command.cli.prior-registration` | none | bounded local input | none | bounded atomic | explicit per source | complete<br>partial | None |
 | `command.cli.export` | none | bounded portable document | none | bounded atomic | all or nothing | complete | None |
+
+## Browser and command-line workflows
+
+Each command has one primary task. A related entry point does not guarantee identical inputs, options, requests or output. Use the operation records above for the exact execution boundary.
+
+| Task | Browser entry | CLI commands | Difference |
+| --- | --- | --- | --- |
+| Check a target | `/lookup` | `lookup`, `http`, `tls` | The console groups results by target; the CLI also exposes individual checks. |
+| Inspect infrastructure | `/lookup` | `posture`, `resolver-compare`, `peeringdb-context`, `archive-history`, `dnssec-validate` | Related evidence can appear in Lookup. Standalone requests and offline verification are command-specific. |
+| Authorised mail transport | No direct entry | `mail-transport` | Explicit protocol checks require a local operator. Reading mail evidence is separate. |
+| Compare or inspect retained files | `/lookup` | `compare`, `page-compare`, `diff`, `view`, `brief`, `prior-registration`, `review-evidence` | The console shows supported local previews; file formats, filters and terminal output differ. |
+| Read a message, link or report | `/lookup`, `/link-inspector` | `mail-review`, `mail-headers`, `verify-dkim`, `intake` | Public inspection is limited to pasted links and text. File tools use the console or local CLI. |
+| Triage a list | `/bulk` | `bulk` | Interactive review and saved sessions are browser features. File input and scripted output use the CLI. |
+| Review candidate names | `/discover` | `discover`, `discover-scan` | Generation and collection are separate; running a scan is an explicit choice. |
+| Review brands | `/brands` | `lookalike-calibrate` | Saved profiles remain in the workspace. File-based calibration does not update them. |
+| Inspect registration support | `/registry-support` | `registry-support`, `registry-cohort`, `registrar-route` | Interactive support tables and local routing or cohort reports use different selections. |
+| Maintain source editions | No direct entry | `registry-doctor`, `registry-scaffold`, `sources`, `source-report`, `risk-calibrate` | Local files, source maintenance and evaluation datasets are not edited by the site. |
+| Review Cases and handoffs | `/cases` | `case`, `case-pack`, `sharing-review`, `change-packet` | Commands operate on supplied copies, not a live browser Case. Linked handoff downloads are browser-only. |
+| Inspect an archive or original | `/dashboard`, `/cases` | `verify-artifact`, `inspect-archive` | Local command verification is not an import. The browser previews selected records before recovery. |
+| Exchange evidence | `/cases`, `/lookup` | `export`, `manifest`, `indicator-set`, `interchange-report`, `oam-export`, `map-observations` | These commands offer additional conversions; a browser download is not a general interchange reader. |
+| Sign or verify a file signature | No direct entry | `sign-artifact`, `verify-signature` | Signing material and detached signature checks stay with the local operator. |
+| Review a change or assurance plan | `/brands`, `/monitor?view=timeline` | `domain-control`, `assurance`, `reconcile`, `timeline` | Stored history is workspace-specific. File-based reconciliation cannot alter a workspace. |
+| Review certificates | `/monitor?view=certificates`, `/lookup` | `ct-search`, `ct-intake`, `certificate-editions` | A search, an imported observation and a comparison of retained editions are distinct operations. |
+| Plan and run repeated checks | `/monitor?view=watchlists` | `monitor-once`, `monitor-tick`, `monitor-review`, `watchlist-review`, `domain-feed` | The console can simulate a plan. A simulation does not start a local run or configure a schedule. |
+| Review saved work | `/monitor`, `/monitor?view=campaigns`, `/monitor?view=relationships`, `/monitor?view=rules` | No direct entry | The review inbox, campaign graph and interactive rule replay require workspace context. |
+| Run local workflows | No direct entry | `workflow-plan`, `workflow-run`, `mcp` | Local process control and automation do not run in the hosted browser. |
+| Review examples and interpretation | `/resources`, `/examples`, `/coverage`, `/methodology` | No direct entry | Interactive examples and reference navigation are published resources, not installed commands. |
+| Find command help | `/cli`, `/cli/commands` | `commands`, `manual` | The public reference describes the site version; installed help describes your copy. |
+| Check an installation | No direct entry | `completion`, `doctor` | Shell setup and runtime checks depend on the local installation. |
+
+## Lookup evidence handoffs
+
+Scope: registration, address and mail projections in the cross-consumer checks. A field outside a row is not promised in that projection. An observation time belongs to its source; a receipt time is never a substitute.
+
+| Projection | Fields | Time retained | Limited evidence | Selection | Why |
+| --- | --- | --- | --- | --- | --- |
+| Lookup page | registrar, created, expires, nameservers | per source | marked | publication | Registration key facts attribute a publication. Resolver results have a separate evidence view. |
+| Case snapshot | registrar, created, expires, nameservers, mx, spf, dmarc | observed check only; dated mail only | found records only | qualified | A compact history point keeps mail flags and one check time, not the detailed address answers or per-source clocks. |
+| Case checkpoints | registrar, created, expires, nameservers, a, aaaa, mx, spf, dmarc | per source; dated only | marked | publication | Selected facts keep their own time and limits. An undated fact cannot support a dated checkpoint. |
+| Case recheck from a saved Lookup | registrar, created, expires, nameservers, a, aaaa, mx, spf, dmarc | per source; dated only | marked | publication | A recheck requires an observation clock. The file’s save time cannot replace it. |
+| Case recheck from an export | registrar, created, expires, nameservers, a, aaaa | per source; dated only | marked | publication | The portable recheck reader does not admit mail flags from the separate claim projection. |
+| export replay | registrar, created, expires, nameservers, a, aaaa | per source | marked | publication | Replay lists the recorded facts, not the separate mail claims or a compact check time. |
+| command-line brief | registrar, created, expires, nameservers, mx, spf, dmarc | per source | marked | qualified | The summary retains source-qualified registration and mail facts, not address lists. |
+| Bulk row | registrar, created, expires, nameservers, a, aaaa, mx, spf, dmarc | no field clock; dated mail only | marked | qualified | A compact row has source and query states but no individual publication clocks. |
+| saved Bulk session | registrar, created, expires, nameservers, a, aaaa, mx, spf, dmarc | no field clock; dated mail only | marked | qualified | The saved summary drops per-query diagnostics. Empty address lists cannot establish absence. |
+| Monitor from Lookup | registrar, created, expires, nameservers, mx, spf, dmarc | observed check only | withheld | qualified | The list keeps dated checks, not address sets or a limit per value. Limited values cannot form baselines. |
+| Monitor from Bulk | registrar, created, expires, nameservers, mx, spf, dmarc | receipt check only | withheld | qualified | The row supplies only receipt time. No address sets or limited values enter the change baseline. |
+| scheduled Monitor check | registrar, created, expires, nameservers, mx, spf, dmarc | observed check only | withheld | qualified | The schedule records its check and selected publication. It drops address lists and cannot store per-value limits. |
 
 ## Privacy limitations
 
@@ -456,6 +506,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 ### Saved watchlists and monitoring views
 
 - Saved monitoring state is not refreshed automatically unless a separately configured worker is used.
+- A recorded change, its earlier value and up to four later values stay in the watchlist until they are reviewed or the domain or list is removed. A review states only that someone looked at the change.
 
 ### Bounded local CLI review and derivation
 
@@ -487,6 +538,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 ### Optional scheduled monitoring worker
 
 - The worker retains only the documented compact encrypted projection and is not general evidence custody.
+- Recorded changes stay in that projection until they are reviewed or the domain or list is removed. One shared review applies to everyone signed in to the deployment and does not name its author.
 - Disabling collection does not delete retained ciphertext; deletion remains deliberate.
 - An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle.
 
@@ -548,6 +600,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.domain-control` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.monitor-once` | The one-shot monitor reads selected local control state and performs only the bounded scheduled review collection.<br>Its checkpoint and review evidence do not calculate Risk or Opportunity scores. |
 | `command.cli.monitor-tick` | A selected private local file retains compact evidence, quota counters and the existing dispatcher cursor; no hosted schedule is enabled.<br>The plan selects collection purpose and cadence independently from review priority. No Brand-based risk score is calculated. |
+| `command.cli.monitor-review` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.assurance` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.change-packet` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.sharing-review` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |

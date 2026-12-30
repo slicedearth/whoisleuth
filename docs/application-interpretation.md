@@ -64,6 +64,12 @@ Risk is versioned, explainable triage. A low score does not mean a domain is saf
 and missing evidence never counts in a domain's favour. Each score shows its
 contributing factors, uncertainty and changes.
 
+Two saved scores are compared only when the same recorded model gave both. A score
+without a recorded model can still be shown. A saved value outside 0 to 100 is not a
+score, so it is left out instead of being moved to the nearest limit. A missing score
+stays missing. The one exception is an old Monitor row that recorded neither a score
+nor a model: Monitor works out a score to show, but never compares it.
+
 Opportunity appears only in acquisition review and says nothing about whether a
 domain is available, affordable or transferable.
 

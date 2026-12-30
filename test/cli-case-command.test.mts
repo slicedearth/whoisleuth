@@ -343,3 +343,22 @@ test('case show lists a recorded popularity rank as analyst context, not evidenc
   assert.match(result.stdout, new RegExp(`^Analyst context ${NOW.replaceAll('.', '\\.')} · ranked #42 in a selected popularity list · sha256:e{64}$`, 'mu'));
   assert.doesNotMatch(result.stdout, /^Pin .*popularity/mu);
 });
+
+test('case show tells identically labelled pins apart by their exact object and marks an unbound pin', async context => {
+  const root = await directory(context), file = join(root, 'cases.json');
+  const prefix = `https://reported.example/${'shared-path/'.repeat(30)}`;
+  let record = createCase({ domain: 'reported.example' }, NOW);
+  const change = (patch: Parameters<typeof updateCase>[2]) => { record = updateCase([record], record.id, patch, NOW).record; };
+  for (const name of ['one', 'two', 'three', 'four']) change({ incidentTarget: `${prefix}${name}` });
+  const pin = { label: 'Reported page', value: 'Observed', source: 'Manual review', sourceState: 'reviewed', observedAt: NOW, completeness: 'complete' };
+  for (const target of record.workflowMetadata!.incidentTargets) change({ evidencePin: { ...pin, responseObject: { kind: 'page', identifier: target.url, incidentTargetId: target.id } } });
+  change({ evidencePin: pin });
+  await writeFile(file, JSON.stringify(buildCaseExport([record], NOW)), { mode: 0o600 });
+  const shown = await invoke(['case', 'show', file]);
+  assert.equal(shown.code, EXIT_CODES.SUCCESS, shown.stderr);
+  const objects = [...shown.stdout.matchAll(/^Pin \S+ · Reported page\n {2}Object: (.+)$/gmu)].map(match => match[1]);
+  assert.deepEqual(objects.sort(), [...['one', 'two', 'three', 'four'].map(name => `page: ${prefix}${name}`), 'unknown binding'].sort());
+  assert.equal(shown.stdout.match(/^ {2}Independent check: No independent check recorded$/gmu)?.length, 4);
+  const json = await invoke(['case', 'show', file, '--json']);
+  assert.deepEqual(JSON.parse(json.stdout).cases[0].evidencePins, JSON.parse(JSON.stringify(record.evidencePins)));
+});

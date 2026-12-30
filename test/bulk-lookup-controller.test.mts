@@ -14,6 +14,13 @@ import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-
 import { bulkCaseInput } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
 import { classifyQuery } from '../lib/classify.mts';
 import { createLookupHttpResponse } from '../lib/lookup-response-contract.mts';
+import { BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
+import { BulkMonitorActions } from '../frontend/src/lib/controllers/bulk-monitor-actions.ts';
+import { previewWatchlistUpdate, saveReviewedWatchlistUpdate, saveSingleDomainWatchlist } from '../frontend/src/lib/watchlists.ts';
+import { createScheduledWatchlist } from '../packages/monitoring/scheduled-monitor-model.mts';
+import { projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
+import { conditionEvidence, confirmableWatchConditions, reviewWatchCondition } from '../packages/workspace/watch-condition-review.mts';
+import { watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { buildComparisonLedgerDetails, buildComparisonLedgerIndex } from '../frontend/src/lib/analysis/comparison-ledger.ts';
 import { createCase } from '../packages/cases/case-model.mts';
@@ -24,7 +31,7 @@ import { buildStixIndicatorExport } from '../packages/interchange/stix-indicator
 import { buildBulkReviewManifest } from '../packages/investigation/bulk-review-export.mts';
 import { normalizeBulkSessionResult } from '../packages/workspace/bulk-session-model.mts';
 import {
-  applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, planWatchlistUpdate,
+  applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore, planWatchlistUpdate, serializeWatchlistStore,
 } from '../packages/workspace/watchlist-store.mts';
 
 function compactResponse(domain = 'example.test') {
@@ -244,6 +251,93 @@ describe('Live Bulk check times', () => {
     }
   });
 
+  it('saves a receipt to Monitor for ordering only, and never as an observation or a confirmation', async t => {
+    const ready = { sourceState: 'ready', activeProfileId: null, profileUpdatedAt: null, limitation: '' } as const;
+    const covered = { availability: { observedAt: T1 }, diagnostics: { rdap: { status: 'success', fetchedAt: T1 }, availability: { status: 'complete' } } };
+    const form = async (domain: string, registrar: string, received: string, supplied: string | null) => {
+      const found = await live(domain, registrar, received, { ...covered, ...(supplied ? { observedAt: supplied } : {}) });
+      return { ...found, saved: { ...found.saved, profileContext: ready } };
+    };
+    // Only the database is replaced. The Bulk action, both browser save functions and the stored format are the real ones.
+    let lists: Store = {};
+    for (const [name, value] of Object.entries({ indexedDB: { open: () => assert.fail('No real database is opened.') }, localStorage: { getItem: () => null, setItem: () => assert.fail('No legacy write is expected.') } })) {
+      const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+      Object.defineProperty(globalThis, name, { configurable: true, value });
+      t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else Reflect.deleteProperty(globalThis, name); });
+    }
+    t.mock.method(BrowserLocalDataProvider.prototype, 'initialize', async () => ({ state: 'ready', migratedCollections: [] }));
+    t.mock.method(BrowserLocalDataProvider.prototype, 'read', async () => structuredClone(lists));
+    t.mock.method(BrowserLocalDataProvider.prototype, 'update', async (_definition: unknown, update: (current: Store) => Promise<{ document: Store; result: unknown }>) => {
+      const { document, result } = await update(structuredClone(lists));
+      lists = normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(document))).watchlists;
+      return result;
+    });
+    const inbox = (lists: Store, now: string) => projectWatchlistReviews(lists, now).rows.map(item => item.item);
+    for (const scope of ['row', 'selected', 'all'] as const) for (const supplied of [false, true]) {
+      const label = `${scope} ${supplied ? 'with' : 'without'} an observation time`;
+      const actions = new BulkMonitorActions({ previewSnapshot: previewWatchlistUpdate, saveSnapshot: saveReviewedWatchlistUpdate, saveSingle: saveSingleDomainWatchlist });
+      lists = {};
+      const put = async (registrar: string, received: string) => {
+        const rows = await Promise.all((scope === 'row' ? ['a.example'] : ['a.example', 'b.example']).map(domain =>
+          form(domain, domain === 'a.example' ? registrar : 'First', received, supplied ? received : null)));
+        const submitted = await actions.submit({ rows, name: 'Review', mode: 'fast', profileReady: true, scope });
+        return scope === 'row' ? submitted : actions.confirm();
+      };
+      await put('First', T1);
+      await put('Second', T2);
+      const saved = () => lists.Review!.results.find(item => item.domain === 'a.example')!;
+      assert.deepEqual([saved().registrarName, saved().observedAt, saved().observedAtBasis], ['Second', T2, supplied ? undefined : 'receipt'], label);
+      const [found] = inbox(lists, T4);
+      assert.ok(found, label);
+      const step = watchlistOutstanding(lists.Review!).members[0]!.changes[0]!.steps[0]!;
+      assert.deepEqual([step.at, step.recordedBy], supplied ? [T2, undefined] : [null, T2], label);
+      assert.equal(lists.Review!.history.at(-1)!.changes[0]!.observedAt, supplied ? T2 : null, label);
+      assert.deepEqual([found.observedAt, found.completeness, found.age === 'unknown'], supplied ? [T2, 'complete', false] : ['', 'partial', true], label);
+
+      // A later answer with the same value confirms it only when the answer says when it was observed.
+      await put('Second', T3);
+      const [later] = inbox(lists, T4);
+      assert.equal(/Still the same/u.test(later!.detail), supplied, label);
+      assert.equal(/could not confirm/u.test(later!.detail), !supplied, label);
+      const evidence = conditionEvidence(lists.Review!)('a.example');
+      assert.equal(confirmableWatchConditions(evidence).some(item => item.condition), supplied, `${label}: a watch condition needs an observation time`);
+      const same = { id: 'registrar', confirmedAt: T1, source: 'rdap', value: 'Second' } as const;
+      assert.equal(reviewWatchCondition(same, evidence, null).state, supplied ? 'holds' : 'unchecked', label);
+      assert.equal(reviewWatchCondition({ ...same, value: 'First' }, evidence, null).state, supplied ? 'broken' : 'unchecked', `${label}: only a dated answer shows that a value changed`);
+
+      // The receipt still orders the checks, so a reopened older answer cannot replace this one.
+      const before = JSON.stringify(lists);
+      const old = await put('First', T1);
+      assert.match(old!.status, /newer check/u, label);
+      assert.equal(JSON.stringify(lists), before, label);
+      // Copies keep the marker, and a list format without it cannot carry it.
+      const file = JSON.parse(JSON.stringify(buildWatchlistExport(lists, T4)));
+      assert.deepEqual(mergeWatchlistStores({}, file).watchlists.Review!.results, lists.Review!.results, label);
+      if (!supplied) assert.throws(() => mergeWatchlistStores({}, { ...file, version: 7, watchlists: { Review: { results: lists.Review!.results } } }), /receipt time requires Watchlist schema 8/u, label);
+      const hosted = createScheduledWatchlist({ name: 'Review', entry: lists.Review!, now: T4 }).entry.results.find(item => item.domain === 'a.example')!;
+      assert.deepEqual([hosted.observedAt, hosted.observedAtBasis], [supplied ? T3 : undefined, undefined], `${label}: a receipt time stays in this workspace`);
+
+      // An earlier version stored the same answer without the marker. Either copy still counts as a receipt.
+      const unmarked = structuredClone(lists);
+      for (const row of unmarked.Review!.results) delete row.observedAtBasis;
+      const imported = buildWatchlistExport({ Review: { ...unmarked.Review!, updatedAt: T4 } }, T4);
+      const marks = (value: Store) => value.Review!.results.map(row => row.observedAtBasis);
+      assert.deepEqual(marks(mergeWatchlistStores(lists, imported).watchlists), marks(lists), `${label}: import`);
+      lists = unmarked;
+      await put('Second', T3);
+      assert.deepEqual(marks(lists), lists.Review!.results.map(() => supplied ? undefined : 'receipt'), `${label}: saved again`);
+    }
+  });
+
+  async function checkIndicatorTimes(candidate: { domain: string }, expected: string | null) {
+    const misp = JSON.parse(buildMispIndicatorExport([candidate], { generatedAt: T4 }).content).Event.Attribute[0];
+    assert.deepEqual([misp.first_seen ?? null, misp.last_seen ?? null], [expected, expected]);
+    const stix = JSON.parse(buildStixIndicatorExport([candidate], { generatedAt: T4 }).content).objects as Array<Record<string, unknown>>;
+    assert.deepEqual(stix.filter(item => item.type === 'observed-data').map(item => item.first_observed), expected ? [expected] : []);
+    const { manifest } = await buildManagedIndicatorRevision({ name: 'Reviewed', basis: 'Reviewed fixture', rows: [candidate], selectedDomains: [candidate.domain], expiresAt: '2026-08-18T08:00:00.000Z' }, T4);
+    assert.equal(manifest.entries[0]!.observation.observedAt, expected);
+  }
+
   it('presents a receipt as an observation nowhere outside this session, and keeps every supplied time', async () => {
     const view: Parameters<typeof buildBulkReviewManifest>[0]['view'] = { primaryFilter: 'all', mutationFilter: '', signalFilters: [], sourceFilter: '', lifecycleFilter: '', ageFilter: '', mailFilter: '',
       registrarFilter: '', caseDispositionFilter: '', reviewStateFilter: '', groupBy: '', sortKey: 'risk', sortDirection: -1 };
@@ -271,12 +365,44 @@ describe('Live Bulk check times', () => {
       assert.deepEqual(times('Availability'), [T1, T1, T3], 'a source keeps its own time');
 
       const candidate = { ...row, analystDisposition: 'suspicious' };
-      const misp = JSON.parse(buildMispIndicatorExport([candidate], { generatedAt: T4 }).content).Event.Attribute[0];
-      assert.deepEqual([misp.first_seen ?? null, misp.last_seen ?? null], [expected, expected]);
-      const stix = JSON.parse(buildStixIndicatorExport([candidate], { generatedAt: T4 }).content).objects as Array<Record<string, unknown>>;
-      assert.deepEqual(stix.filter(item => item.type === 'observed-data').map(item => item.first_observed), expected ? [expected] : []);
-      const { manifest } = await buildManagedIndicatorRevision({ name: 'Reviewed', basis: 'Reviewed fixture', rows: [candidate], selectedDomains: [row.domain], expiresAt: '2026-08-18T08:00:00.000Z' }, T4);
-      assert.equal(manifest.entries[0]!.observation.observedAt, expected);
+      await checkIndicatorTimes(candidate, expected);
+    }
+  });
+
+  it('withholds an unknown clock basis through Bulk, Monitor and their handoffs without discarding source times', async () => {
+    const scan = await live('a.example', 'First', T3, { diagnostics: { rdap: { status: 'success', fetchedAt: T1 } } });
+    const result = toBulkSessionResult(scan);
+    const original = save({}, [scan]).watchlists;
+    const entry = original.Review!;
+    for (const observedAtBasis of ['server', false, null]) {
+      const raw = { ...result, observedAtBasis };
+      assert.equal(suppliedObservationTime(raw), null);
+      const reopened = fromBulkSessionResult(normalizeBulkSessionResult(raw)!);
+      assert.equal(reopened.saved.observedAt, null);
+      assert.equal(reopened.sourceCoverage.find(item => item.source === 'rdap')?.observedAt, T1);
+      assert.equal(buildBulkRetryPlan([raw], 'fast', Date.parse(T4)).freshness.unknown, 1);
+      assert.equal(save({}, [reopened]).watchlists.Review!.results[0]!.observedAt, undefined);
+      assert.throws(() => save(original, [reopened]), /observation time is unavailable/u);
+
+      const copy = { ...entry, results: [{ ...entry.results[0], observedAtBasis }] };
+      const file = { ...buildWatchlistExport(original, T4), watchlists: { Review: copy } };
+      const imported = mergeWatchlistStores({}, file).watchlists.Review!;
+      assert.equal(imported.results[0]!.observedAt, undefined);
+      assert.equal(imported.results[0]!.registrarName, 'First');
+      assert.equal(createScheduledWatchlist({ name: 'Review', entry: imported, now: T4 }).entry.results[0]!.observedAt, undefined);
+    }
+  });
+
+  it('only dates indicator exports when flat and nested copies of the check agree', async () => {
+    const found = await live('a.example', 'First', T3, { observedAt: T2 });
+    const candidate = { ...found, risk: 85, analystDisposition: 'suspicious' };
+    const observation = { observedAt: T2 };
+    await checkIndicatorTimes({ ...candidate, ...observation }, T2);
+    for (const other of [{ ...observation, observedAtBasis: 'other' }, { ...observation, observedAtBasis: 'receipt' }, { observedAt: T1 }]) {
+      for (const [outer, inner] of [[observation, other], [other, observation]] as const) {
+        const mixed = { ...candidate, ...outer, saved: { ...candidate.saved, ...inner } };
+        await checkIndicatorTimes(mixed, null);
+      }
     }
   });
 

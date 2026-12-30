@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { PublicGuideGoal } from '#lib/public-guide.ts';
-  import IntelligenceIcon from './IntelligenceIcon.svelte';
   import InvestigationSketch from './InvestigationSketch.svelte';
   import DomainReading from './DomainReading.svelte';
   import { SYNTHETIC_BRAND as brand } from '#lib/synthetic-brand.ts';
@@ -67,9 +66,9 @@
   </ol>
   <div class="path-actions">
     {#if !linkSteps}
-      <a href={`/resources#${goal.id}`} aria-label={`Read the guide: ${goal.title}`}>Read the guide <IntelligenceIcon name="arrow-right" size={16} /></a>
+      <a href={`/resources#${goal.id}`} aria-label={`Read the guide: ${goal.title}`}>Read the guide</a>
     {/if}
-    <a href={goal.example.href}>{goal.example.label} <IntelligenceIcon name="arrow-right" size={16} /></a>
+    <a href={goal.example.href}>{goal.example.label}</a>
   </div>
 {/snippet}
 
@@ -137,7 +136,7 @@
   a{scroll-margin-block:12px}
   li a:hover,li a:focus-visible{color:var(--text);text-decoration-thickness:2px}
   .path-actions{display:flex;flex-wrap:wrap;gap:0 20px;margin-top:auto;padding-top:16px}
-  .path-actions a{display:inline-flex;min-height:44px;align-items:center;gap:6px;color:var(--accent);font:650 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
+  .path-actions a{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:.2em;color:var(--accent);font:650 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
   .path-actions a:hover,.path-actions a:focus-visible{color:var(--text)}
   .guide{align-items:start}
   .guide article{padding:0;background:var(--panel);border-radius:var(--radius-md)}

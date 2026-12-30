@@ -5,6 +5,7 @@ import { caseDispositionSupportsDefensiveResponse } from '../cases/case-record-d
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { suppliedObservationTime } from '../evidence/observation.mts';
 import { parseBoundedJson } from '../analysis/bounded-json.mts';
+import { normalizeRetainedScore } from '../analysis/risk-scoring.mts';
 import { array, exact, text } from '../evidence/artifact-structure.mts';
 import {
   DEFENSIVE_INDICATOR_EXPORT_VERSION,
@@ -50,6 +51,7 @@ export type DefensiveIndicatorExclusionReason =
   | 'profile_context_unavailable'
   | 'not_eligible'
   | 'unreviewed_disposition'
+  | 'conflicting_observations'
   | 'official_domain'
   | 'allowlisted_domain'
   | 'common_infrastructure';
@@ -80,8 +82,17 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function riskScore(record: Record<string, unknown>): number | null {
-  const value = record.risk ?? record.riskScore;
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  // A null risk was withheld, so another copy of the score cannot stand in for it.
+  const value = record.risk === undefined ? record.riskScore : record.risk;
+  return typeof value === 'number' && normalizeRetainedScore(value) !== null ? value : null;
+}
+
+/** A row can be flat or carry its check under saved. Neither copy can override a conflicting or unusable clock. */
+function indicatorTime(source: Record<string, unknown>, saved: Record<string, unknown>) {
+  const hasClock = (row: Record<string, unknown>) => row.observedAt !== undefined || row.observedAtBasis !== undefined;
+  if (!hasClock(source)) return suppliedObservationTime(saved);
+  const observedAt = suppliedObservationTime(source);
+  return hasClock(saved) && suppliedObservationTime(saved) !== observedAt ? null : observedAt;
 }
 
 /** Source metadata shared by interchange writers; neither the export time nor a response receipt is evidence time. */
@@ -92,10 +103,10 @@ export function defensiveIndicatorProvenance(value: unknown) {
   const version = source.riskModelVersion ?? saved.riskModelVersion;
   const depth = source.scanDepth ?? saved.scanDepth;
   return Object.freeze({
-    riskScore: score === null ? null : Math.max(0, Math.min(100, Math.round(score))),
+    riskScore: normalizeRetainedScore(score),
     riskModelVersion: typeof version === 'number' && Number.isSafeInteger(version) && version > 0 && version <= 1_000 ? version : null,
     scanDepth: depth === 'fast' || depth === 'deep' ? depth : 'unknown',
-    observedAt: suppliedObservationTime(source) || suppliedObservationTime(saved),
+    observedAt: indicatorTime(source, saved),
   });
 }
 
@@ -133,6 +144,25 @@ export function isDefensiveIndicatorCandidate(value: unknown): boolean {
   return Boolean(normalizeDomain(record.domain)) && (riskScore(record) ?? -1) >= MINIMUM_RISK_SCORE;
 }
 
+// Collapse equivalent rows only. Never choose provenance or eligibility by input order.
+function indicatorRows(records: unknown[]) {
+  const rows = new Map<string, Record<string, unknown> | null>();
+  const identity = (source: Record<string, unknown>) => JSON.stringify([
+    isDefensiveIndicatorCandidate(source), hasReadyProfileContext(source),
+    typeof source.availability === 'string' ? source.availability : null,
+    source.commonInfrastructure === true, analystDisposition(source), defensiveIndicatorProvenance(source),
+  ]);
+  for (const item of records.slice(0, MAX_DEFENSIVE_INDICATOR_INPUTS)) {
+    const source = plainRecord(item);
+    const domain = normalizeDomain(source?.domain);
+    if (!source || !domain) continue;
+    const previous = rows.get(domain);
+    if (previous === undefined) rows.set(domain, source);
+    else if (previous && identity(previous) !== identity(source)) rows.set(domain, null);
+  }
+  return rows;
+}
+
 export function collectDefensiveIndicatorCandidates(
   records: unknown,
   limit: number = MAX_DEFENSIVE_INDICATORS,
@@ -145,16 +175,11 @@ export function collectDefensiveIndicatorCandidates(
   const retainedLimit = Number.isSafeInteger(limit) && limit > 0
     ? Math.min(limit, MAX_DEFENSIVE_INDICATORS)
     : MAX_DEFENSIVE_INDICATORS;
-  const byDomain = new Map<string, Record<string, unknown>>();
-  for (const item of records.slice(0, MAX_DEFENSIVE_INDICATOR_INPUTS)) {
-    if (!isDefensiveIndicatorCandidate(item)) continue;
-    const record = plainRecord(item);
-    const domain = normalizeDomain(record?.domain);
-    if (record && domain && !byDomain.has(domain)) byDomain.set(domain, record);
+  const candidates: DefensiveIndicatorEntry[] = [];
+  for (const [domain, source] of indicatorRows(records)) {
+    if (source && isDefensiveIndicatorCandidate(source)) candidates.push({ domain, source });
   }
-  const candidates = [...byDomain.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([domain, source]) => ({ domain, source }));
+  candidates.sort((left, right) => left.domain.localeCompare(right.domain));
   const entries = candidates.slice(0, retainedLimit);
   return {
     entries,
@@ -190,12 +215,13 @@ export function prepareDefensiveIndicatorExport(
     }
   };
 
-  for (const item of records.slice(0, MAX_DEFENSIVE_INDICATOR_INPUTS)) {
-    const source = plainRecord(item);
-    const domain = normalizeDomain(source?.domain);
-    if (!source || !domain) continue;
+  for (const [domain, source] of indicatorRows(records)) {
     if (explicitSelection && !selected.has(domain)) {
       exclude(domain, 'not_selected');
+      continue;
+    }
+    if (!source) {
+      exclude(domain, 'conflicting_observations');
       continue;
     }
     if (!hasReadyProfileContext(source)) {
@@ -223,7 +249,7 @@ export function prepareDefensiveIndicatorExport(
       exclude(domain, 'unreviewed_disposition');
       continue;
     }
-    if (!accepted.has(domain)) accepted.set(domain, source);
+    accepted.set(domain, source);
   }
 
   const scopeOverlaps: DefensiveRuleOverlap[] = [];

@@ -278,7 +278,7 @@
       </aside>
     {/if}
   </form>
-  {#if rules.length && draftPreview && caseSourceState === 'ready' && !refreshRequired}
+  {#if draftPreview && caseSourceState === 'ready' && !refreshRequired}
     {#key JSON.stringify([rules,draftPreview.candidate])}<IncidentReplay {rules} candidate={draftPreview.candidate} />{/key}
   {/if}
 </section>

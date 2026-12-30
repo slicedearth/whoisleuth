@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getContext, onDestroy, untrack } from 'svelte';
-  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { evidenceDate, formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { CAPABILITY_CONTEXT, disabledCapability, type CapabilityGetter } from '#lib/capabilities.ts';
   import { LARGE_JSON_RESPONSE_BYTES, requestJsonCapped } from '#lib/bounded-json-response.ts';
   import { normalizeCtResponse, type CtProvenance } from '#lib/analysis/ct-results.ts';
@@ -37,7 +37,7 @@
     const reason = item.dateUnusable ? EVIDENCE_INELIGIBLE_LABELS.value_unusable
       : !eligibility.eligible ? EVIDENCE_INELIGIBLE_LABELS[eligibility.reason]
       : !date ? EVIDENCE_INELIGIBLE_LABELS.value_unusable : 'another observation was selected for comparison';
-    return [[`${item.source}\n${item.value}`, { key: `${item.source}\n${item.value}`, source: item.source, value: item.value,
+    return [[`${item.source}\n${item.value}`, { key: `${item.source}\n${item.value}`, source: item.source, value: item.value, date: evidenceDate(item.value),
       dateOnlyOrderUnknown: item.dateOnlyOrderUnknown, reason, agrees }] as const];
   })).values()]);
 
@@ -116,7 +116,7 @@
           <small>
             {#if item.agrees}{item.source} reports the same date.
             {:else if item.dateOnlyOrderUnknown}{item.source} reported {item.value}. {DATE_ONLY_ORDER_UNKNOWN}
-            {:else}{item.source} reported {item.value}; not used because {item.reason}.{/if}
+            {:else}{item.source} reported {#if item.date}<time datetime={item.date.datetime} title={item.value}>{item.date.readable}</time>{:else}{item.value}{/if}; not used because {item.reason}.{/if}
           </small>
         {/each}
       </dd>

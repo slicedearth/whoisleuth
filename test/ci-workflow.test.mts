@@ -22,6 +22,7 @@ import {
   resetPerformanceSampleState,
   resolvePlaywrightExecutionContract,
 } from '../tools/playwright-execution-contract.mts';
+import { shardCounts } from '../tools/scheduled-browser-shard.mts';
 import { buildBalancedBrowserShardPlan, readVerificationTestInventory, readVerificationTimingProfile, VERIFICATION_BROWSER_SHARD_COUNT } from '../tools/verification-timing-profile.mts';
 import {
   CI_BROWSER_HEALTH_SCRIPTS,
@@ -57,6 +58,7 @@ import {
   unitTestExecutableEnvironment,
 } from '../tools/toolchain-compatibility.mts';
 import { runFunctionalRuns, localBrowserJobs } from '../tools/playwright-balanced-suite.mts';
+import { criticalBrowserInventory } from '../tools/playwright-browser-requirements.mts';
 import { captureVisualEvidenceEnabled, browserBuildAssetPath } from '../tools/playwright-execution-contract.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 import { assertAppliedBrowserSafety } from '../tools/analyst-journey-assurance.mts';
@@ -95,14 +97,14 @@ const FRONTEND_PACKAGE_MANIFEST = JSON.parse(fs.readFileSync(
 type WorkflowFixture = {
   on: Record<string, unknown>;
   permissions: Record<string, string>;
-  concurrency?: { 'cancel-in-progress'?: boolean };
+  concurrency?: { group?: string; 'cancel-in-progress'?: boolean | string };
   jobs: Record<string, {
     'runs-on'?: string;
     if?: string;
     needs?: string[];
     permissions?: Record<string, string>;
     env?: Record<string, string>;
-    strategy?: { 'fail-fast'?: boolean; matrix?: { include?: { browser: string; timeout_minutes: number }[] } };
+    strategy?: { 'fail-fast'?: boolean; matrix?: { sample?: number[]; shard?: number[]; include?: { browser: string; shard: number; timeout_minutes: number }[] } };
     'timeout-minutes'?: number | string;
     'continue-on-error'?: boolean;
     steps: Array<{
@@ -157,12 +159,18 @@ function workflowCommands(workflow: WorkflowFixture): string {
   return workflowSteps(workflow).flatMap(step => step.run ? [step.run] : []).join('\n');
 }
 
-function scheduledWorkflow(source: string, cron: string): WorkflowFixture {
+function scheduledWorkflow(source: string, cron: string, onPullRequest = true): WorkflowFixture {
   const workflow = parse(source) as WorkflowFixture;
-  assert.deepEqual(Object.keys(workflow.on).sort(), ['schedule', 'workflow_dispatch']);
+  const triggers = ['schedule', 'workflow_dispatch'];
+  if (onPullRequest) {
+    triggers.unshift('pull_request');
+    assert.equal(workflow.on.pull_request, null);
+    assert.equal(workflow.concurrency?.group, '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}');
+  }
+  assert.deepEqual(Object.keys(workflow.on).sort(), triggers);
   assert.deepEqual(workflow.on.schedule, [{ cron }]);
   assert.deepEqual(workflow.permissions, { contents: 'read' });
-  assert.equal(workflow.concurrency?.['cancel-in-progress'], false);
+  assert.equal(workflow.concurrency?.['cancel-in-progress'], onPullRequest ? "${{ github.event_name == 'pull_request' }}" : false);
   for (const [jobId, job] of Object.entries(workflow.jobs)) {
     const timeout = job['timeout-minutes'];
     let timeouts = [timeout];
@@ -643,7 +651,7 @@ describe('continuous integration workflow', () => {
   });
 
   test('keeps the live production audit outside required per-push verification', () => {
-    const workflow = scheduledWorkflow(PRODUCTION_DEPENDENCY_AUDIT_WORKFLOW, '29 3 * * 2');
+    const workflow = scheduledWorkflow(PRODUCTION_DEPENDENCY_AUDIT_WORKFLOW, '29 3 * * 2', false);
     assert.match(workflowCommands(workflow), /^npm run dependencies:audit$/mu);
     assert.doesNotMatch(workflowCommands(workflow), /npm (?:ci|install)/u);
     const actions = pinnedActions(PRODUCTION_DEPENDENCY_AUDIT_WORKFLOW);
@@ -773,7 +781,7 @@ describe('continuous integration workflow', () => {
     });
     assert.ifError(child.error);
     assert.equal(child.status, 0, child.stderr);
-    type Suite = { suites?: Suite[]; specs?: { title: string; tags: string[]; tests: { projectName: string; expectedStatus: string }[] }[] };
+    type Suite = { suites?: Suite[]; specs?: { title: string; file: string; tags: string[]; tests: { projectName: string; expectedStatus: string }[] }[] };
     const report = JSON.parse(child.stdout) as { suites: Suite[]; errors: unknown[] };
     assert.deepEqual(report.errors, []);
     const specifications = (suites: Suite[]): NonNullable<Suite['specs']> => suites.flatMap(suite => [
@@ -799,7 +807,11 @@ describe('continuous integration workflow', () => {
 
   test('discovers critical storage and native navigation behaviours in both secondary engines', () => {
     const specs = browserInventory('--config=e2e/cross-browser.config.ts', '--grep=@cross-browser-critical');
+    const declared = criticalBrowserInventory(path.join(__dirname, '..'));
     for (const engine of ['firefox', 'webkit']) {
+      // The runner requires exactly the files that this selection runs, for each engine.
+      const selected = specs.filter(spec => spec.tests.some(test => test.projectName === engine)).map(spec => `e2e/${spec.file}`);
+      assert.deepEqual([...new Set(selected)].sort(), declared[engine]);
       for (const behaviour of [
         /drafts recover.*clear atomically/u,
         /cancellation.*manual lock/u,
@@ -807,6 +819,12 @@ describe('continuous integration workflow', () => {
         /encrypted.*backup round trip/u,
         /open-in-new-tab activation/u,
         /committed restore.*not a second restore/u,
+        /worker that is still loading ends/u,
+        /review inbox can be left/u,
+        /Bulk result list follows its size/u,
+        /Lookup result index follows its size/u,
+        /link into a long list/u,
+        /changing to another list/u,
       ]) {
         assert.ok(specs.some(spec => behaviour.test(spec.title)
           && spec.tests.some(test => test.projectName === engine && test.expectedStatus === 'passed')),
@@ -1088,8 +1106,15 @@ describe('continuous integration workflow', () => {
   });
 
   test('repeats timing-sensitive browser workflows without retries on a bounded schedule', () => {
-    scheduledWorkflow(STRESS_WORKFLOW, '17 3 * * 1');
-    // Native shell integration checks the executed commands and stress arguments.
+    const workflow = scheduledWorkflow(STRESS_WORKFLOW, '17 3 * * 1');
+    const job = fixtureJob(workflow, 'repeat');
+    assert.equal(job.strategy?.['fail-fast'], false);
+    assert.equal(job.env?.STRESS_SHARD, '${{ matrix.shard }}');
+    const shards = requiredValue(job.strategy?.matrix?.shard);
+    assert.deepEqual([...shards].sort(), Array.from({ length: shardCounts.stress }, (_, n) => n + 1));
+    const names = job.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => String(step.with?.name));
+    const uploads = shards.flatMap(n => names.map(name => name.replaceAll('${{ matrix.shard }}', String(n))));
+    assert.equal(new Set(uploads).size, 2 * shards.length);
   });
 
   test('runs expanded property checks and duration profiling on a bounded schedule', () => {
@@ -1097,7 +1122,26 @@ describe('continuous integration workflow', () => {
     const properties = requiredValue(workflowSteps(workflow).find(step => step.env?.WHOISLEUTH_FAST_CHECK_RUN_MULTIPLIER));
     assert.equal(properties.env?.WHOISLEUTH_FAST_CHECK_RUN_MULTIPLIER, '10');
     assert.equal(properties.env?.WHOISLEUTH_FAST_CHECK_SEED, '${{ github.run_number }}');
-    const candidate = requiredValue(workflowSteps(workflow).find(step => step.env?.PROFILE_PROVENANCE));
+    const sample = fixtureJob(workflow, 'sample');
+    assert.equal(sample.strategy?.['fail-fast'], false);
+    const samples = requiredValue(sample.strategy?.matrix?.sample);
+    assert.deepEqual([...samples].sort(), [1, 2, 3]);
+    const producer = requiredValue(sample.steps.find(step => step.run?.includes('npm run test:profile')));
+    assert.equal(producer.env?.WHOISLEUTH_CI_PROFILE_SAMPLE, '${{ matrix.sample }}');
+    const retained = requiredValue(sample.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')));
+    assert.equal(retained.with?.['if-no-files-found'], 'error');
+    const profile = fixtureJob(workflow, 'profile');
+    assert.deepEqual(profile.needs, ['sample']);
+    const download = requiredValue(profile.steps.find(step => step.uses?.startsWith('actions/download-artifact@')));
+    assert.equal(download.with?.['merge-multiple'], true);
+    assert.equal(download.with?.path, '${{ runner.temp }}');
+    assert.equal(download.with?.pattern, 'test-duration-sample-*');
+    for (const n of samples) {
+      const resolve = (value: unknown) => String(value).replaceAll('${{ matrix.sample }}', String(n));
+      assert.equal(resolve(retained.with?.name), 'test-duration-sample-' + n);
+      assert.equal(resolve(retained.with?.path), '${{ runner.temp }}/test-duration-report-' + n + '.txt');
+    }
+    const candidate = requiredValue(profile.steps.find(step => step.env?.PROFILE_PROVENANCE));
     assert.equal(candidate.env?.PROFILE_PROVENANCE, 'unit-ci-${{ github.run_id }}-${{ github.run_attempt }}');
     const uploads = workflowSteps(workflow).filter(step => step.uses?.startsWith('actions/upload-artifact@'));
     assert.ok(uploads.length > 0);
@@ -1115,22 +1159,26 @@ describe('continuous integration workflow', () => {
     assert.ok(verified > edgeSteps.indexOf('npm run build') && edgeSteps.includes('npm run build')
       && verified < edgeSteps.indexOf('npm run test:e2e:edge'));
     const browserJob = requiredValue(Object.values(workflow.jobs).find(job =>
-      job.steps.some(step => step.run?.startsWith('npm run test:e2e:cross-browser'))));
+      job.steps.some(step => step.run?.startsWith('node tools/scheduled-browser-shard.mts'))));
     assert.equal(browserJob.env?.WHOISLEUTH_E2E_USE_BUILD, '1');
     assert.equal(browserJob.strategy?.['fail-fast'], false);
     assert.equal(browserJob.env?.WHOISLEUTH_CROSS_BROWSER_PROJECT, '${{ matrix.browser }}');
-    const engines = requiredValue(browserJob.strategy?.matrix?.include).map(lane => lane.browser).sort();
-    assert.deepEqual(engines, ['firefox', 'webkit']);
+    assert.equal(browserJob.env?.CROSS_BROWSER_SHARD, '${{ matrix.shard }}');
+    const lanes = requiredValue(browserJob.strategy?.matrix?.include);
+    const ids = lanes.map(lane => lane.browser + ':' + lane.shard);
+    assert.deepEqual(ids.sort(), ['firefox', 'webkit'].flatMap(engine =>
+      Array.from({ length: engine === 'firefox' ? shardCounts.firefox : shardCounts.webkit }, (_, i) => engine + ':' + (i + 1))));
     const label = requiredValue(browserJob.env?.WHOISLEUTH_PLAYWRIGHT_RUN_LABEL);
     const upload = requiredValue(browserJob.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')));
     for (const template of [label, String(upload.with?.name)]) {
-      assert.equal(new Set(engines.map(engine => template.replaceAll('${{ matrix.browser }}', engine))).size, engines.length,
-        'each engine must retain separately identifiable evidence');
+      const names = lanes.map(({ browser, shard }) => template.replaceAll('${{ matrix.browser }}', browser)
+        .replaceAll('${{ matrix.shard }}', String(shard)));
+      assert.equal(new Set(names).size, lanes.length, 'each shard must retain separately identifiable evidence');
     }
     const commands = browserJob.steps.flatMap(step => step.run ? [step.run] : []);
-    const suite = commands.findIndex(command => command.startsWith('npm run test:e2e:cross-browser'));
+    const suite = commands.findIndex(command => command.startsWith('node tools/scheduled-browser-shard.mts'));
     const build = commands.indexOf('npm run verification:ci -- --group=browser-build');
-    const browsers = commands.indexOf('npm run test:e2e:critical:install');
+    const browsers = commands.indexOf('npm run test:e2e:install -- "$WHOISLEUTH_CROSS_BROWSER_PROJECT"');
     assert.ok(build >= 0 && build < suite, 'verify the production build before browser execution');
     assert.ok(browsers >= 0 && browsers < suite, 'install the declared engines before browser execution');
   });

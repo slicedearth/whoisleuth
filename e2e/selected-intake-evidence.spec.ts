@@ -28,7 +28,7 @@ test('a saved market-specific Brand reference qualifies the requested action wit
   await page.getByRole('button', { name: 'Save profile', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Brand Profile action status' })).toContainText('Saved "Example service"');
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Text to review').fill('Sign in to restore service after the outage.');
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();

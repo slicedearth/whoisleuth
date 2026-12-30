@@ -22,15 +22,21 @@ import {
   MAX_SCHEDULED_MONITOR_STATIC_BYTES,
   MAX_SCHEDULED_MONITOR_STORE_BYTES,
   normalizeScheduledMonitorState,
-  scheduledMonitorPublicState,
+  normalizeScheduledMonitorStateWithRecovery,
+  pruneScheduledMonitorHistoryToStaticBudget,
 } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import { ScheduledMonitorRepository } from '../lib/scheduled-monitor-repository.mts';
 import { MAX_CYCLE_LOOKUPS, runScheduledMonitorCycle } from '../lib/scheduled-monitor-cycle.mts';
 import { createScheduledMonitorManager } from '../lib/scheduled-monitor-management.mts';
 import { fetchScheduledMonitoring, mutateScheduledMonitoring } from '../frontend/src/lib/scheduled-monitoring.ts';
+import { unwrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
+import { scheduledMonitorPublicState } from '../packages/monitoring/scheduled-monitor-protocol.mts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
-import { applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, planHostedWatchlistRestore, planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
-import { appendWatchlistScan, keepsStoredMember, MAX_WATCHLIST_HISTORY_EVENTS, normalizeWatchlistEntry, projectWatchlistDomainHistory } from '../packages/workspace/watchlist-history.mts';
+import { applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, planHostedWatchlistRestore, planWatchlistUpdate, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
+import { appendWatchlistScan, keepsStoredMember, MAX_WATCHLIST_HISTORY_EVENTS, normalizeWatchlistEntry, projectWatchlistDomainHistory, watchlistOutstanding, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
+import { outstandingForReview, outstandingReviewToken } from '../packages/workspace/watchlist-outstanding.mts';
+import { MAX_SCHEDULED_MONITOR_OUTSTANDING_BYTES } from '../packages/contracts/monitoring-portability.mts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { buildAnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
 import { buildComparisonLedgerDetails, buildComparisonLedgerIndex } from '../frontend/src/lib/analysis/comparison-ledger.ts';
@@ -46,6 +52,7 @@ import type {
 import type { VersionedTextStore } from '../lib/scheduled-monitor-repository.mts';
 
 const START = Date.parse('2026-07-16T08:00:00.000Z');
+const watched = (collection: WatchlistCollection) => ({ collection, reviews: projectWatchlistReviews(collection, new Date(START).toISOString()) });
 
 type WatchlistFixtureOptions = Readonly<{
   id?: string;
@@ -259,6 +266,18 @@ test('a limited scheduled publication cannot supply a baseline registrar or dele
   assert.deepEqual(result.nameservers, []);
 });
 
+test('a scheduled Deep check takes no mail flag or score from DNS answers without a usable time', () => {
+  const query = { status: 'success', detail: 'records' };
+  const read = (clock: Readonly<Record<string, unknown>>) => scheduledLookupResult({ domain: 'alpha.example' }, { availability: {
+    state: 'registered', hasMx: true, hasSpf: true, hasDmarc: true,
+    dns: { source: 'dns', truncated: false, diagnostics: { mx: query, spf: query, dmarc: query },
+      records: { mx: [{ priority: 10, exchange: 'mx.alpha.example' }], spf: ['v=spf1 -all'], dmarc: ['v=DMARC1; p=none'] }, ...clock },
+  } }, 'deep');
+  const kept = ({ hasMx, hasSpf, hasDmarc, riskScore }: ReturnType<typeof read>) => [hasMx, hasSpf, hasDmarc, riskScore];
+  assert.deepEqual(kept(read({ status: 'success', complete: true, observedAt: '2026-10-01T00:00:00.000Z' })), [true, true, true, null]);
+  assert.deepEqual(kept(read({ status: 'partial', complete: false, observedAt: null })), [null, null, null, null]);
+});
+
 test('a scheduled registration is qualified by the source that supplied it, and a switch of source raises no alert', async () => {
   const response = (source: string | undefined, registrar: string, states: Readonly<{ rdap: string; whois: string }>) => ({
     availability: { state: 'registered', ...(source ? { source } : {}), registrar: { name: registrar }, nameservers: ['ns.' + registrar.toLowerCase() + '.example'] },
@@ -395,9 +414,9 @@ test('a scheduled run counts and dates only the members it accepted', async () =
   assert.deepEqual([limited.map(item => item.completeness), index.omissions.duplicateRecords], [['partial'], 0]);
   assert.deepEqual(buildComparisonLedgerDetails({ watchlists }, { itemIds: limited.map(item => item.id) }).rows.map(row => [row.entityId, row.completeness]), [['beta.example', 'partial']]);
 
-  const inbox = (saved: typeof watchlists) => required(buildAnalystReviewInbox({ watchlists: saved }, at(0)).items.find(item => item.kind === 'watchlist_change'));
+  const inbox = (saved: typeof watchlists) => required(buildAnalystReviewInbox({ watchlists: watched(saved) }, at(0)).items.find(item => item.kind === 'watchlist_change'));
   assert.deepEqual([inbox(watchlists).completeness, inbox(watchlists).observedAt], ['partial', at(-4)]);
-  assert.match(inbox(watchlists).detail, /^1 of 2 /u);
+  assert.match(inbox(watchlists).detail, /^Registration: 1 of 2 conclusive/u);
 
   // An identical answer is a repeat, not a retained member. It adds no event and leaves the clock alone.
   const repeated = await run(['First', -2], ['Second', -4]);
@@ -457,8 +476,18 @@ test('a run and its history tell an exact repeat from a conflict at the same tim
     const event = required(record.entry.history.at(-1));
     assert.deepEqual([event.conclusiveCount, event.resultCount, event.changes.map(change => change.domain === tied)], [kept ? 1 : 2, 2, [false]], label);
     const watchlists = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', record.entry));
-    assert.equal(required(buildAnalystReviewInbox({ watchlists }, at(0)).items.find(item => item.kind === 'watchlist_change')).completeness, status, label);
-    assert.equal(required(buildComparisonLedgerIndex({ watchlists }).items.find(item => item.later.observedAt === event.checkedAt)).completeness, status, label);
+    const changes = buildAnalystReviewInbox({ watchlists: watched(watchlists) }, at(0)).items.filter(item => item.kind === 'watchlist_change');
+    const member = required(changes.find(item => item.watchlistReview));
+    assert.equal(member.caseDomain, domains.find(domain => domain !== tied), label);
+    assert.equal(member.completeness, 'complete', label);
+    assert.equal(changes.find(item => !item.caseDomain)?.completeness, kept || mode === 'deep' ? 'partial' : undefined, label);
+    const check = required(buildComparisonLedgerIndex({ watchlists }).items.find(item => item.later.observedAt === event.checkedAt));
+    // The missing favicon limits each accepted Deep comparison, independently of a successful run.
+    assert.equal(check.completeness, mode === 'deep' ? 'partial' : status, label);
+    if (mode === 'deep') {
+      assert.equal(event.webComparisonLimitedCount, kept ? 1 : 2, label);
+      assert.match(check.limitations.join(' '), /Web comparison: [12] limited/u, label);
+    }
   }
 });
 
@@ -468,7 +497,7 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
   type Page = 'complete' | 'partial';
   type Answer = readonly [registrar: string, minutes: number, page: Page] | null;
   const response = ([name, minutes, page]: NonNullable<Answer>) => ({ observedAt: at(minutes), availability: { state: 'registered', source: 'rdap', registrar: { name },
-    webCollectionQuality: capturedWebCollectionQuality(page, 'not_collected'), hasMx: true, hasPasswordField: false },
+    webCollectionQuality: capturedWebCollectionQuality(page, 'complete'), hasMx: true, hasPasswordField: false },
     diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } } });
   const domains = ['alpha.example', 'beta.example'] as const;
   const answers = new Map<string, Answer>();
@@ -490,7 +519,7 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
     h.advance(day * 60_000);
     const event = required(entry.history.at(-1));
     const watchlists = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', entry));
-    const inbox = required(buildAnalystReviewInbox({ watchlists }, at(0)).items.find(item => item.kind === 'watchlist_change'));
+    const inbox = required(buildAnalystReviewInbox({ watchlists: watched(watchlists) }, at(0)).items.find(item => item.kind === 'watchlist_change'));
     return { entry, event, status, limited: Number(lastError?.split(' ')[0] ?? 0), detail: inbox.detail, readers: [
       inbox.completeness,
       required(buildRetainedEvidenceTimeline({ watchlists }).items.find(item => item.observedAt === event.checkedAt)).completeness,
@@ -500,11 +529,12 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
 
   // One page was only partly collected. Its registration is still known, so the registrar and its change are kept.
   const mixed = await run(['Second', -2, 'partial'], ['Second', -1, 'complete']);
-  assert.deepEqual([mixed.status, mixed.limited, mixed.event.conclusiveCount, mixed.event.resultCount], ['partial', 1, 1, 2]);
+  assert.deepEqual([mixed.status, mixed.limited, mixed.event.conclusiveCount, mixed.event.resultCount], ['partial', 1, 2, 2]);
   assert.deepEqual(mixed.event.changes.map(change => [change.domain, change.field, change.after]), domains.map(domain => [domain, 'registrarName', 'Second']));
   assert.deepEqual(mixed.entry.results.map(row => [row.availability, row.registrarName]), domains.map(() => ['registered', 'Second']));
+  assert.equal(mixed.event.webComparisonLimitedCount, 1);
   assert.deepEqual(mixed.readers, ['partial', 'partial', 'partial']);
-  assert.match(mixed.detail, /^1 of 2 /u);
+  assert.match(mixed.detail, /^Registration: 2 of 2 conclusive/u);
 
   // Repeating the same limited answers adds no event and leaves the earlier one as it was.
   const repeated = await run(['Second', -2, 'partial'], ['Second', -1, 'complete']);
@@ -514,10 +544,11 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
   const stale = await run(['Stale', -5, 'partial'], ['Third', 2 * day, 'complete']);
   assert.deepEqual([stale.limited, stale.event.conclusiveCount], [1, 1]);
   const failed = await run(null, ['Fourth', 3 * day, 'partial']);
-  assert.deepEqual([failed.limited, failed.event.conclusiveCount, failed.event.changes.map(change => change.after)], [2, 0, ['Fourth']]);
+  assert.deepEqual([failed.limited, failed.event.conclusiveCount, failed.event.changes.map(change => change.after)], [2, 1, ['Fourth']]);
 
   const complete = await run(['Fifth', 4 * day, 'complete'], ['Fifth', 4 * day, 'complete']);
   assert.deepEqual([complete.status, complete.limited, complete.event.conclusiveCount, complete.event.resultCount], ['complete', 0, 2, 2]);
+  assert.equal(complete.event.webComparisonLimitedCount, 0);
   assert.deepEqual(complete.readers, ['complete', 'complete', 'complete']);
   assert.deepEqual(complete.entry.history.slice(0, mixed.entry.history.length), mixed.entry.history);
 
@@ -572,7 +603,7 @@ test('member times and WHOIS sources survive the hosted API, store, worker, brow
   const h = await harness({ lookup: async domain => answers[domain] });
   const manager = createScheduledMonitorManager({ repository: h.repository, now: () => START, randomUUID: () => 'watchlist-00000001' });
   const api: typeof fetch = async (_input, options) => new Response(JSON.stringify(options?.body
-    ? await manager.execute(JSON.parse(String(options.body))) : await manager.read()), { headers: { 'content-type': 'application/json' } });
+    ? await manager.execute(unwrapScheduledMonitorCommand(JSON.parse(String(options.body)))) : await manager.read()), { headers: { 'content-type': 'application/json' } });
   type Collection = Parameters<typeof planWatchlistUpdate>[0];
   const row = { scanDepth: 'fast' as const, availability: 'registered', registrarName: 'One', nameservers: ['ns.one.example'], registrationSource: 'whois' as const };
   const save = (current: Collection, rows: Parameters<typeof planWatchlistUpdate>[2]) =>
@@ -720,10 +751,10 @@ test('scheduled runs alert only for comparable nameserver changes after persiste
     const summaries: number[] = [];
     let nameservers = initial;
     const h = await harness({
-      lookup: async () => ({ availability: { state: 'registered', nameservers } }),
+      lookup: async () => ({ availability: { state: 'registered', source: 'rdap', nameservers } }),
       onRunCompleted: summary => { summaries.push(summary.changes); },
     });
-    const first = scheduledLookupResult({ domain }, { availability: { state: 'registered', nameservers } });
+    const first = scheduledLookupResult({ domain }, { availability: { state: 'registered', source: 'rdap', nameservers } });
     assert.equal(first.nameservers.length, 12);
     await h.seed([createScheduledWatchlist({
       id: 'watchlist-00000001', name: 'Priority domains', intervalHours: 24,
@@ -1116,4 +1147,141 @@ test('constructor rejects incomplete execution contracts and invalid generated i
   });
   await h.seed([scheduledWatchlist()]);
   await assert.rejects(invalid.tick(), /identifier source returned an invalid value/i);
+});
+
+test('hosted Fast changes outlast event rollover, and one shared review covers only what was shown', async () => {
+  const names = ['alpha.example', 'beta.example'];
+  let registrar = 'First Registrar', failing = false;
+  const h = await harness({ lookup: async () => {
+    if (failing) throw new Error('Synthetic outage');
+    return { availability: { state: 'registered', source: 'rdap', registrar: { name: registrar }, nameservers: ['ns1.example'] }, diagnostics: { rdap: { status: 'success' } } };
+  } });
+  const manager = createScheduledMonitorManager({ repository: h.repository, now: () => START, randomUUID: () => 'watchlist-00000001' });
+  const api: typeof fetch = async (_input, options) => {
+    try {
+      return new Response(JSON.stringify(options?.body ? await manager.execute(unwrapScheduledMonitorCommand(JSON.parse(String(options.body)))) : await manager.read()), { headers: { 'content-type': 'application/json' } });
+    } catch (error) {
+      return new Response(JSON.stringify({ error: (error as Error).message, errorCode: (error as { code: string }).code }), { status: 409, headers: { 'content-type': 'application/json' } });
+    }
+  };
+  await mutateScheduledMonitoring({ action: 'create', name: 'Review', entry: { ...fixtureEntry(names), domainMetadata: [] } as never, intervalHours: 24 }, api);
+  const cycle = async () => {
+    h.advance(24 * 60 * 60 * 1000);
+    assert.equal(await h.dispatcher.tick(), 'queued');
+    for (const _name of names) await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+  };
+  const list = async () => required((await fetchScheduledMonitoring(api)).state.watchlists[0]);
+  const waiting = async () => watchlistOutstanding((await list()).entry).members.flatMap(member => outstandingForReview(member, null) ?? []);
+  const fields = async () => (await waiting()).map(view => [view.domain, view.changes.map(change => [change.field, change.source, change.before, ...change.steps.map(step => step.value)])]);
+  await cycle();
+  registrar = 'Second Registrar';
+  await cycle();
+  const changed = [['registrarName', 'rdap', 'First Registrar', 'Second Registrar']];
+  for (let run = 3; run <= 9; run++) await cycle();
+  assert.deepEqual((await list()).entry.history.map(event => event.changeCount), [0, 0, 0, 0, 0, 0]);
+  assert.equal((await list()).prunedHistoryEvents, 0);
+  const all = await fields();
+  assert.deepEqual(all.map(([domain, changes]) => [domain, (changes as unknown[]).at(-1)]), names.map(domain => [domain, changed[0]]));
+
+  const shown = await waiting(), reviews = shown.map(view => ({ domain: view.domain, token: outstandingReviewToken(view) }));
+  failing = true;
+  await cycle();
+  assert.deepEqual(await fields(), all, 'an outage neither clears nor adds work');
+  failing = false; registrar = 'First Registrar';
+  await cycle();
+  // The review names the changes that were on screen, so the later reversal stays.
+  assert.equal((await mutateScheduledMonitoring({ action: 'review', id: 'watchlist-00000001', reviews }, api)).action, 'reviewed');
+  assert.deepEqual((await fields()).map(([, changes]) => changes), names.map(() => [['registrarName', 'rdap', 'Second Registrar', 'First Registrar']]));
+  const before = h.rawStore.value;
+  for (const invalid of [reviews, [{ domain: 'alpha.example', token: '1.' + '0'.repeat(24) }], [{ domain: 'absent.example', token: reviews[0]!.token }]]) {
+    await assert.rejects(mutateScheduledMonitoring({ action: 'review', id: 'watchlist-00000001', reviews: invalid }, api), /no review was recorded/u);
+  }
+  assert.equal(h.rawStore.value, before, 'a refused review writes nothing');
+
+  // A run in progress keeps its place while someone records a review.
+  h.advance(24 * 60 * 60 * 1000);
+  await h.dispatcher.tick();
+  await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+  await mutateScheduledMonitoring({ action: 'review', id: 'watchlist-00000001', reviews: (await waiting()).map(view => ({ domain: view.domain, token: outstandingReviewToken(view) })) }, api);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+  assert.deepEqual(await waiting(), []);
+
+  // New evidence for the same list keeps the work of the domains that remain.
+  registrar = 'Third Registrar';
+  await cycle();
+  assert.equal((await waiting()).length, 2);
+  const reviewed = required((await fetchScheduledMonitoring(api)).state.watchlists[0]).contentToken;
+  await mutateScheduledMonitoring({ action: 'update', id: 'watchlist-00000001', expectedContent: reviewed, entry: { ...fixtureEntry(['beta.example', 'gamma.example']), domainMetadata: [] } as never }, api);
+  assert.deepEqual((await waiting()).map(view => view.domain), ['beta.example']);
+});
+
+test('an uploaded list sends none of its own waiting changes, reviews or Brand details', async () => {
+  const row = { domain: 'alpha.example', availability: 'registered', registrationSource: 'rdap', scanDepth: 'fast' };
+  const saved = appendWatchlistScan(appendWatchlistScan(null, [{ ...row, registrarName: 'First Registrar' }],
+    { checkedAt: new Date(START - 2000).toISOString() }).entry, [{ ...row, registrarName: 'Second Registrar' }],
+  { checkedAt: new Date(START - 1000).toISOString() }).entry;
+  assert.equal(watchlistOutstanding(saved).members.length, 1);
+  let body = '';
+  const api: typeof fetch = async (_input, options) => { body = String(options?.body); return new Response('{}', { headers: { 'content-type': 'application/json' } }); };
+  await assert.rejects(mutateScheduledMonitoring({ action: 'create', name: 'Review', entry: saved, intervalHours: 24 }, api));
+  assert.doesNotMatch(body, /outstanding|reviews|domainMetadata/u);
+  const created = createScheduledWatchlist({ name: 'Review', entry: saved, id: 'watchlist-00000001', now: new Date(START).toISOString() });
+  assert.deepEqual(created.entry.outstanding, { from: null, earlier: 'known', members: [] });
+});
+
+test('a full store prunes history first, then shortens changes, and never loses which domains changed', () => {
+  const title = 'Account notice for a sample page with a longer heading', at = (check: number) => new Date(START + check * 60_000).toISOString();
+  const lists = Array.from({ length: 3 }, (_, list) => {
+    const names = Array.from({ length: 100 }, (_, index) => `name-${index}.list-${list}.example`);
+    let entry: WatchlistEntry | null = null;
+    for (let check = 0; check < 6; check++) {
+      entry = appendWatchlistScan(entry, names.map(domain => ({ domain, scanDepth: 'deep', availability: 'registered', observedAt: at(check),
+        webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' }, pageTitle: `${check} ${title}`, faviconHash: String(check).repeat(64), hasMx: check % 2 === 1 })), { mode: 'deep', checkedAt: at(check) }).entry;
+    }
+    const { domainMetadata: _browserOnly, ...stored } = required(entry);
+    return { ...scheduledWatchlist({ id: `watchlist-0000000${list}`, name: `List ${list}`, domains: names }), entry: stored };
+  });
+  const oversized = { ...emptyScheduledMonitorState(), watchlists: lists };
+  const { state, pruned } = pruneScheduledMonitorHistoryToStaticBudget(oversized);
+  const outstanding = state.watchlists.map(list => required(list.entry.outstanding));
+  assert.ok(pruned > 0);
+  assert.ok(Buffer.byteLength(JSON.stringify({ ...state, activeRun: null })) <= MAX_SCHEDULED_MONITOR_STATIC_BYTES);
+  assert.ok(outstanding.reduce((total, value) => total + Buffer.byteLength(JSON.stringify(value)), 0) <= MAX_SCHEDULED_MONITOR_OUTSTANDING_BYTES);
+  const views = outstanding.flatMap(value => value.members.map(member => required(outstandingForReview(member, null))));
+  assert.equal(views.length, 300);
+  assert.ok(views.every(view => view.count === 15 && view.lastAt === at(5) && view.fields.length === 3));
+  assert.ok(views.some(view => view.shortened));
+  assert.deepEqual(normalizeScheduledMonitorStateWithRecovery(JSON.parse(JSON.stringify(state))), { state, recovery: null });
+
+  // An older list has only its history, so its changes are recorded before the first event goes.
+  const older = { ...oversized, watchlists: lists.map(list => ({ ...list, entry: { ...list.entry, outstanding: undefined } })) };
+  const recovered = pruneScheduledMonitorHistoryToStaticBudget(JSON.parse(JSON.stringify(older)));
+  for (const list of recovered.state.watchlists) {
+    if (!list.prunedHistoryEvents) continue;
+    assert.equal(required(list.entry.outstanding).earlier, 'unknown');
+    assert.equal(required(list.entry.outstanding).members.length, 100);
+  }
+});
+
+test('an unreadable record of waiting changes keeps the evidence and reports the recovery', () => {
+  const list = scheduledWatchlist();
+  const damaged = { ...emptyScheduledMonitorState(), watchlists: [{ ...list, entry: { ...list.entry, outstanding: { from: null, earlier: 'known', members: 'damaged' } } }] };
+  const { state, recovery } = normalizeScheduledMonitorStateWithRecovery(damaged);
+  assert.equal(recovery?.categories.normalisedWatchlists, 1);
+  assert.deepEqual([state.watchlists[0]?.entry.results.length, state.watchlists[0]?.entry.outstanding], [2, { from: state.watchlists[0]?.entry.history[0]?.checkedAt, earlier: 'unknown', members: [] }]);
+});
+
+test('the scheduled change limit clips an event but not the record of which domains changed', () => {
+  const names = Array.from({ length: MAX_SCHEDULED_DOMAINS }, (_, index) => `name-${index}.example`);
+  const rows = (after: boolean) => names.map(domain => ({ domain, scanDepth: 'fast', availability: 'registered', registrationSource: 'rdap', registrarName: after ? 'Second Registrar' : 'First Registrar',
+    nameservers: [after ? 'ns2.example' : 'ns1.example'], expiryDate: after ? '2028-01-01' : '2027-01-01', privacyProtected: after }));
+  const list = scheduledWatchlist({ domains: names });
+  const first = appendWatchlistScan(list.entry, rows(false), { mode: 'fast', checkedAt: new Date(START + 1000).toISOString() }).entry;
+  const second = appendWatchlistScan(first, rows(true).reverse(), { mode: 'fast', checkedAt: new Date(START + 2000).toISOString() });
+  assert.equal(second.changes.length, 400);
+  const { state } = pruneScheduledMonitorHistoryToStaticBudget({ ...emptyScheduledMonitorState(), watchlists: [{ ...list, entry: second.entry }] });
+  const event = required(state.watchlists[0]?.entry.history.at(-1));
+  assert.deepEqual([event.changes.length, event.omittedChanges], [100, 300]);
+  const latest = required(state.watchlists[0]?.entry.outstanding).members.map(member => [member.domain, required(outstandingForReview(member, null)).changes.filter(change => change.steps.at(-1)!.at === null && change.steps.at(-1)!.recordedBy === event.checkedAt).length]);
+  assert.deepEqual(new Map(latest as [string, number][]), new Map(names.map(name => [name, 4])));
 });

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getContext, onDestroy, onMount, tick } from 'svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
+  import BrandScope from '#lib/components/BrandScope.svelte';
   import BrandProfileList from '#lib/components/BrandProfileList.svelte';
   import BrandProfileEditor from '#lib/components/BrandProfileEditor.svelte';
   import BrandAllowlistManager from '#lib/components/BrandAllowlistManager.svelte';
@@ -29,6 +31,7 @@
     type BrandProfile,
     type BrandProfileSaveResult,
   } from '#lib/brand-profiles.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
   import { createPageBaseline } from '#lib/analysis/page-baseline.ts';
   import { loadCases, type CaseRecord } from '#lib/cases.ts';
@@ -133,6 +136,11 @@
     migration: {
       label: 'Plan a DNS migration',
       load: () => import('#lib/components/BrandDnsMigrationAssurance.svelte'),
+      retainDraft: false,
+    },
+    planned: {
+      label: 'Compare a planned change',
+      load: () => import('#lib/components/BrandPlannedChange.svelte'),
       retainDraft: false,
     },
     passport: {
@@ -289,6 +297,8 @@
       },
     }),
   );
+  const assetRowCount = $derived(['ready', 'partial'].includes(brandAssetRegister.state) ? brandAssetRegister.rows.length : null);
+  const assetRowNoun = $derived(assetRowCount === 1 ? 'row' : 'rows');
   const localContextStatus = $derived(
     [
       profileSourceState === 'unavailable' ? 'Saved Brand Profiles could not be read.' : null,
@@ -305,6 +315,8 @@
       .filter(Boolean)
       .join(' '),
   );
+  const startsEmpty = $derived(profileSourceState === 'ready' && !profiles.length && !showForm);
+  const chooseAvailable = $derived(profileSourceState === 'ready' && profiles.length ? chooseProfile : undefined);
   const hasBrandWorkspace = $derived(
     Boolean(
       profiles.length ||
@@ -471,6 +483,7 @@
     if (selected) url.searchParams.set('workbench', selected);
     else url.searchParams.delete('workbench');
     if (selected !== 'baselines') url.searchParams.delete('baseline');
+    if (selected !== 'planned') url.searchParams.delete('change-window');
     if (selected) url.searchParams.delete('view');
     else url.searchParams.set('view', 'tools');
     for (const parameter of ['assetClass', 'assetSource', 'assetEvidence', 'assetPage'])
@@ -603,6 +616,7 @@
       cause instanceof BrowserLocalDataError &&
       (cause.code === 'LOCAL_DATA_QUOTA' ||
         cause.code === 'LOCAL_DATA_WRITE_FAILED' ||
+        cause.code === 'LOCAL_DATA_READ_ONLY' ||
         cause.code === 'LOCAL_DATA_PREPARATION_FAILED')
     )
       return `${fallback} ${cause.message}`;
@@ -1153,22 +1167,62 @@
 </script>
 
 <svelte:head><title>Brands · WHOISleuth</title></svelte:head>
-<PageHeading eyebrow="Assure" title="Brands" description={active ? `Active profile: ${active.name}` : 'Choose a profile to review official domains and trusted services.'}><div class="top-actions toolbar" role="group" aria-label="Profile management"><button id="new-brand-profile" class="primary" onclick={()=>clearForm()} disabled={profileWriteDisabled}>New profile</button>{#if profiles.length}<button class="btn" onclick={download} disabled={profileSourceState!=='ready'}>Export JSON</button>{/if}<label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={profileWriteDisabled}></label></div></PageHeading>
+<PageHeading guide="discover" eyebrow="Assure" title="Brands" description={!active && profiles.length ? 'Choose a profile to review official domains and trusted services.' : ''}>
+
+</PageHeading>
 {#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
 {#if message}<p class="message" role="status" aria-label="Brand Profile action status" aria-live="polite" aria-atomic="true">{message}</p>{/if}
 {#if profileRefreshRequired}<button id="refresh-brand-profiles" class="btn" type="button" onclick={retryProfiles} disabled={profileMutationPending||refreshingProfiles}>Refresh saved profiles</button>{/if}
+{#if active}
+  <section class="brand-key" aria-label="Monitored brand">
+    <strong>{active.name}</strong>
+    <span>Official assets</span>
+    <div>{#each active.officialDomains.slice(0,3) as domain}<bdi>{domain}</bdi>{:else}No official domains recorded{/each}
+    {#if active.officialDomains.length>3}<span>+ {active.officialDomains.length-3} more</span>{/if}</div>
+  </section>
+  <BrandScope profile={active} note="The reviews and tools on this page use only this profile.">{#if profiles.length>1}<button class="btn small" type="button" onclick={chooseProfile}>Change profile</button>{/if}</BrandScope>
+{/if}
 {#if hasBrandWorkspace}
-<div class="brand-views workspace-view-nav" role="tablist" aria-label="Brands views">
+<div class="brand-views workspace-view-nav section-strip" {@attach sectionStrip} role="tablist" aria-label="Brands views">
   {#each BRAND_VIEWS as view}
-    <button id={`brands-tab-${view.id}`} role="tab" aria-selected={brandsView===view.id} aria-controls="brands-view-panel" tabindex={brandsView===view.id?0:-1} onpointerenter={()=>preloadBrandsView(view.id)} onfocus={()=>preloadBrandsView(view.id)} onclick={()=>void selectBrandsView(view.id)} onkeydown={brandsViewKeydown}>{view.label}{#if view.id==='assets'} <span aria-label={brandAssetRegister.state==='unavailable'?'count unavailable':`${brandAssetRegister.rows.length} rows`}>{brandAssetRegister.state==='unavailable'?'—':brandAssetRegister.rows.length}</span>{/if}</button>
+    <button
+      id={`brands-tab-${view.id}`}
+      role="tab"
+      aria-selected={brandsView === view.id}
+      aria-controls="brands-view-panel"
+      tabindex={brandsView === view.id ? 0 : -1}
+      onpointerenter={() => preloadBrandsView(view.id)}
+      onfocus={() => preloadBrandsView(view.id)}
+      onclick={() => void selectBrandsView(view.id)}
+      onkeydown={brandsViewKeydown}
+    >
+      {view.label}
+      {#if view.id === 'assets'}
+        {#if assetRowCount === null}
+          <span aria-hidden="true">—</span>
+          <span class="sr-only">{brandAssetRegister.state === 'loading' ? 'count pending' : 'count unavailable'}</span>
+        {:else if brandAssetRegister.state === 'partial'}
+          <span>{assetRowCount} {assetRowNoun} (partial)</span>
+        {:else}
+          <span>{assetRowCount} <span class="sr-only">{assetRowNoun}</span></span>
+        {/if}
+      {/if}
+    </button>
   {/each}
 </div>
 {/if}
-{#snippet profilesList()}<BrandProfileList {profiles} {activeId} busy={profileWriteDisabled} activationDisabled={profileMutationPending||profileSourceState!=='ready'} focusId={page.url.searchParams.get('profile') || ''} {activate} {edit} {remove} formatDate={baselineDate} />{/snippet}
+  <div class="top-actions toolbar" role="group" aria-label="Profile management">
+    {#if !startsEmpty}
+      <button id="new-brand-profile" class="primary" onclick={()=>clearForm()} disabled={profileWriteDisabled}>New profile</button>
+    {/if}
+    {#if profiles.length}<button class="btn" onclick={download} disabled={profileSourceState!=='ready'}>Export JSON</button>{/if}
+    <label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={profileWriteDisabled}></label>
+  </div>
+{#snippet profilesList()}<BrandProfileList {profiles} {activeId} busy={profileWriteDisabled} activationDisabled={profileMutationPending||profileSourceState!=='ready'} focusId={page.url.searchParams.get('profile') || ''} {activate} {edit} {remove} create={() => clearForm()} formatDate={baselineDate} />{/snippet}
 {#if profileSourceState === 'loading'}
   <section class="profile-source-state card" role="status" aria-busy="true">Loading saved Brand Profiles…</section>
 {:else if profileSourceState === 'unavailable'}
-  <section id="brand-profile-source-state" tabindex="-1" class="profile-source-state unavailable card" role="alert">Saved Brand Profiles could not be loaded. Refresh to try again. Your open drafts are still here.</section>
+  <section id="brand-profile-source-state" tabindex="-1" class="profile-source-state unavailable card" role="alert">Saved Brand Profiles could not be loaded. {unavailableNextStep(['brand_profiles'], () => 'Refresh to try again.')} Your open drafts are still here.</section>
 {:else}
   {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Manage profiles ({profiles.length}){#if active && !profilesOpen}<span>Page baseline · {active.pageBaseline ? active.pageBaseline.complete ? 'Complete' : 'Partial' : 'Not captured'}</span>{/if}</summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
 {/if}
@@ -1178,8 +1232,16 @@
 <div id="brands-view-panel" role="tabpanel" aria-labelledby={`brands-tab-${brandsView}`}>
   <div hidden={brandsView==='assets'}>
     <div class="profile-overview" hidden={brandsView!=='overview'}>
-      <BrandReviewInbox inbox={brandReviewInbox} />
-      <BrandAssetRegisterSummary projection={brandAssetRegister} />
+      {#if active}
+        <nav class="profile-map" aria-label="Profile overview">
+          <a href="#brand-asset-summary-title"><strong>{assetRowCount ?? '—'}</strong> Asset rows{brandAssetRegister.state==='partial'?' (partial)':''}</a>
+          <a href="#brand-asset-summary-title"><strong>{brandAssetRegister.sources.cases.matchedCount ?? '—'}</strong> Linked Cases</a>
+          <a href="#brand-review-title"><strong>{brandReviewInbox.activeProfile && Object.values(brandReviewInbox.sources).every(value=>value==='ready') ? brandReviewInbox.items.length : '—'}</strong> Review items</a>
+        </nav>
+      {/if}
+      <h2 class="candidate-heading">Candidate review</h2>
+    <BrandReviewInbox inbox={brandReviewInbox} onchoose={chooseAvailable} />
+      {#if brandAssetRegister.state!=='no_active_profile'}<BrandAssetRegisterSummary projection={brandAssetRegister} />{/if}
     </div>
     {#if draftProfile}
       {#if !active || active.id!==draftProfile.id}
@@ -1190,7 +1252,16 @@
       <div hidden={brandsView!=='tools'}>
       <section class="workbench-launcher" aria-labelledby="brand-workbench-title">
         <div><h2 id="brand-workbench-title">Profile tools</h2><p>{draftProfile.name}</p></div>
-        <label for="brand-workbench">Tool<select id="brand-workbench" value={brandWorkbench??''} onfocus={()=>preloadBrandWorkbench(brandWorkbench??'control')} oninput={(event)=>preloadBrandWorkbench(event.currentTarget.value)} onchange={(event)=>void selectBrandWorkbench(event.currentTarget.value)}><option value="">Choose a tool</option>{#each brandWorkbenchOptions as option}<option value={option.id}>{option.label}</option>{/each}</select></label>
+        {#if brandWorkbench}
+          <button type="button" class="btn" onclick={()=>void selectBrandWorkbench('')}>All profile tools</button>
+        {:else}
+          <div class="tool-directory">
+            {#each brandWorkbenchOptions as option}
+              <button type="button" onfocus={()=>preloadBrandWorkbench(option.id)}
+                onclick={()=>void selectBrandWorkbench(option.id)}>{option.label}</button>
+            {/each}
+          </div>
+        {/if}
       </section>
       {#if active&&active.id===draftProfile.id}
       {#if brandWorkbench==='control'}
@@ -1209,6 +1280,8 @@
         {#key active.id}<DeferredSurface load={brandWorkbenches.referrers.load} props={{}} loadingLabel="Loading review referring origins." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
       {:else if brandWorkbench==='migration'&&active}
         {#key active.id}<DeferredSurface load={brandWorkbenches.migration.load} props={{active,register:brandAssetRegister}} loadingLabel="Loading the DNS migration review." unavailableLabel="The DNS migration review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='planned'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.planned.load} props={{active,now:new Date($reviewClock).toISOString(),requested:page.url.searchParams.get('change-window')||''}} loadingLabel="Loading the planned change comparison." unavailableLabel="The planned change comparison could not be loaded." placeholder="workspace" />{/key}
       {:else if brandWorkbench==='certificates'&&active}
         <DeferredSurface load={brandWorkbenches.certificates.load} props={{active,cases,unavailable:certificateReplayUnavailable}} loadingLabel="Loading certificate events." unavailableLabel="Certificate events could not be loaded." placeholder="workspace" />
       {:else if brandWorkbench==='applications'&&brandsView==='tools'}
@@ -1241,7 +1314,7 @@
     </div>
   </div>
   {#if brandsView==='assets'}
-    <DeferredSurface load={()=>import('#lib/components/BrandAssetRegister.svelte')} props={{projection:brandAssetRegister}} loadingLabel="Loading the selected Brand asset register." unavailableLabel="The Brand asset register could not be loaded. The profile list remains available." onready={deferredBrandReady} placeholder="workspace" />
+    <DeferredSurface load={()=>import('#lib/components/BrandAssetRegister.svelte')} props={{projection:brandAssetRegister,onchoose:chooseAvailable}} loadingLabel="Loading the selected Brand asset register." unavailableLabel="The Brand asset register could not be loaded. The profile list remains available." onready={deferredBrandReady} placeholder="workspace" />
   {/if}
 </div>
 {/if}
@@ -1273,6 +1346,7 @@
     border-style: dotted;
     color: var(--muted);
   }
+  .brand-views button { position:relative; }
   .brand-views button span { color:var(--muted); font-size:var(--text-xs); font-variant-numeric:tabular-nums; }
   .brand-profiles {
     margin: 12px 0;
@@ -1323,30 +1397,27 @@
     font-size: var(--text-xs);
     overflow-wrap: anywhere;
   }
-  .workbench-launcher label {
-    flex: 0 1 340px;
-    color: var(--muted);
-    font: 700 var(--text-2xs) var(--mono);
-  }
-  .workbench-launcher select {
-    display: block;
-    width: 100%;
-    min-width: 0;
-    min-height: 44px;
-    margin-top: 6px;
-  }
+  .workbench-launcher:has(.tool-directory){display:grid;grid-template-columns:minmax(0,1fr)}
+  .tool-directory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:0 24px}
+  .tool-directory button{text-align:left;min-height:46px;padding:6px 4px;border:0;border-top:1px solid var(--border);border-radius:0;box-shadow:none;background:transparent;color:var(--interface-accent);font:590 var(--text-sm)/1.4 var(--font-sans)}
+  .tool-directory button:hover{text-decoration:underline;text-underline-offset:3px}
   @media (max-width: 750px) {
     .top-actions { gap: 5px 10px; }
     .top-actions > :is(label,button){ font-size:var(--text-xs); padding-inline:8px; }
-    .brand-views { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px; }
-    .brand-views button { min-height:44px;justify-content:center;font-size:var(--text-xs);gap:5px;padding:6px 2px;flex-wrap:wrap;overflow-wrap:anywhere; }
+    .brand-views button { min-height:44px;justify-content:center;font-size:var(--text-xs);gap:5px;padding:6px;flex-wrap:wrap;overflow-wrap:anywhere; }
     .workbench-launcher {
       align-items: stretch;
       flex-direction: column;
     }
-    .workbench-launcher label {
-      width: 100%;
-      flex-basis: auto;
-    }
   }
+  .profile-map{display:flex;align-items:baseline;gap:0 24px;flex-wrap:wrap;margin-block:6px 16px;border-block:1px solid var(--border)}
+  .profile-map a{display:inline-flex;align-items:baseline;gap:7px;min-height:44px;padding:10px 0;font-size:.87rem}
+  .profile-map strong{color:var(--text);font:700 1.05rem/1.3 var(--font-sans);font-variant-numeric:tabular-nums}
+  .brand-key{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px 0;align-items:baseline;overflow-wrap:anywhere}
+  .brand-key>strong{font-size:var(--text-lg)}
+  .brand-key>span,.candidate-heading{font-size:var(--text-sm);font-weight:620;color:var(--muted)}
+  .brand-key>div{grid-column:1/-1;display:flex;gap:5px 12px;flex-wrap:wrap;font:580 var(--text-sm)/1.5 var(--mono);color:var(--success)}
+  .top-actions.toolbar{justify-content:flex-end;margin-block:4px}
+  .top-actions.toolbar :is(.btn,button){font-size:var(--text-sm);background:none;color:var(--interface-accent);border-color:transparent;min-height:44px;padding-inline:6px}
+  .candidate-heading{color:var(--interface-accent);margin-block:12px 4px}
 </style>

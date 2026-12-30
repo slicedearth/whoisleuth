@@ -161,8 +161,6 @@
 </details>
 
 <style>
-  .temporary-caseboard { margin-block: 16px; min-width: 0; }
-  summary { min-height: 44px; align-content: center; cursor: pointer; }
   section { padding: 16px; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
   p, small, time { font-size: var(--text-xs); color: var(--muted); }
   form { display: grid; gap: 12px; padding-block: 16px; border-bottom: 1px solid var(--border); }

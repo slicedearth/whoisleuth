@@ -235,8 +235,10 @@
     await tick(); observationTimeInput?.focus();
   }
 
-  export async function selectQuestion(id: string): Promise<boolean> {
-    if (draft.value.questionId === id) return true;
+  /** A question names its own object; without one, the exact object can be preselected. */
+  export async function selectQuestion(id: string, object = ''): Promise<boolean> {
+    const responseObject = id ? '' : object;
+    if (draft.value.questionId === id && (!responseObject || draft.value.responseObject === responseObject)) return true;
     if (!(await draft.leaveForm())) return false;
     const selectedQuestion = questions.find((item) => item.id === id);
     if (id && !selectedQuestion) {
@@ -245,6 +247,7 @@
     }
     draft.value.questionId = id;
     draft.value.questionUpdatedAt = selectedQuestion?.updatedAt ?? '';
+    if (responseObject) draft.value.responseObject = responseObject;
     draft.changed();
     return true;
   }

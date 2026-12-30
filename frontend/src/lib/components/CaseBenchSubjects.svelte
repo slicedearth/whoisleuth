@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { compareCaseDomains } from '#lib/analysis/related-case-order.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import type { ConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import type { CaseRelationshipSummary } from '#lib/analysis/case-relationships.ts';
@@ -32,7 +33,7 @@
       const visit = visits.findIndex(entry => entry.caseId === item.id);
       const reasons = item.domain === record.domain ? ['Same domain, separate Case'] : shared.get(item.id) ?? [];
       return { item, reasons, visit, priority: reasons.length ? -1 : visit >= 0 ? visit : visits.length };
-    }).sort((a, b) => a.priority - b.priority);
+    }).sort((a, b) => a.priority - b.priority || (a.priority === -1 ? compareCaseDomains(a.item, b.item) : 0));
   });
   const query = $derived(search.trim().toLowerCase());
   const filtered = $derived(subjects.filter(({ item }) => !query ||

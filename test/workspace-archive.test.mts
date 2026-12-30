@@ -16,6 +16,7 @@ import {
 import { MAX_BULK_REVIEW_PRESETS, MAX_RELATIONSHIP_OBSERVATIONS, MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN } from '../packages/contracts/workspace-portability.mts';
 import { createRelationshipObservation } from '../frontend/src/lib/analysis/relationship-observation-model.ts';
 import { sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity.ts';
+import { analystReviewMaterialFingerprint, analystReviewSubjectKey } from '../frontend/src/lib/analysis/analyst-review-state.ts';
 import { CASE_SCHEMA_VERSION, MAX_EVIDENCE_SNAPSHOTS_PER_CASE, MAX_NOTES_PER_CASE, createCase, mergeCases, normalizeCaseStore, updateCase, type CaseRecord } from '../frontend/src/lib/analysis/case-model.ts';
 import { mergeBrandProfiles } from '../frontend/src/lib/analysis/brand-profile-model.ts';
 import { compareWorkspaceMergeRecord, prepareWorkspaceRecordMergeReview } from '../frontend/src/lib/analysis/workspace-record-merge-review.ts';
@@ -305,6 +306,9 @@ function bulkReview() {
   };
 }
 
+/** The Brands saved here, and whether a backup can show that they are the ones it refers to. */
+type SavedBrands = readonly [brandProfiles: ReturnType<typeof profile>[], confirmed: boolean];
+
 type WorkspaceFixture = {
   cases: Array<ReturnType<typeof caseRecord> | CaseRecord>;
   campaigns: ReturnType<typeof campaign>[];
@@ -402,6 +406,18 @@ describe('portable workspace archive', () => {
     assert.equal(saved.find(row => row.id === 'detectionRules')?.rulesKept, 1);
     assert.deepEqual(saved.find(row => row.id === 'campaigns')?.document, current.campaigns);
     assert.deepEqual(saved.find(row => row.id === 'detectionRules')?.document, current.detectionRules);
+  });
+
+  test('a backup replaces a saved relationship only with newer evidence', async () => {
+    const id = 'relationshipObservations', later = '2026-07-19T03:00:00.000Z', saved = relationshipObservation();
+    const undated = { ...saved, observedAt: null, retainedAt: later, complete: false }, older = { ...saved, observedAt: '2026-07-18T02:00:00.000Z', retainedAt: later };
+    for (const [held, incoming] of [[saved, undated], [undated, saved], [saved, older], [older, saved]]) {
+      const local = { [id]: [held] }, archive = await buildWorkspaceArchive({ [id]: [incoming] }, { generatedAt: NOW });
+      const section = requiredValue((await previewWorkspaceArchive(archive, local)).sections.find(item => item.id === id));
+      assert.deepEqual([section.status, section.updated, section.skipped], ['ready', incoming === saved ? 1 : 0, incoming === saved ? 0 : 1]);
+      const document = requiredValue(mergeReadyWorkspaceArchiveData(local, [section], NOW)[0]).document;
+      assert.deepEqual((document as { observedAt: string | null }[]).map(item => item.observedAt), [NOW]);
+    }
   });
 
   test('blocks merging relationship groups that would displace current saved groups', async () => {
@@ -927,6 +943,88 @@ describe('portable workspace archive', () => {
     assert.deepEqual(local, before);
     assert.equal(local.brandProfiles[0]?.name, 'Local distinct profile');
     assert.deepEqual(local.cases[0]?.brandProfileIds, ['profile-one']);
+  });
+
+  test('Cases and settings need the same Brand behind each identifier, whatever else stops the Brand import', async () => {
+    const original = profile();
+    // Candidate decisions make the second Brand fail for another reason when its name is held under a different identifier.
+    const second = { ...profile(), id: 'profile-two', name: 'Second Brand', candidateObservations: [{ domain: 'review.example',
+      matches: [{ brandProfileId: 'profile-two', ruleKey: 'rule-one', term: 'review', reason: 'Match' }], sources: [] }] };
+    const renamed = { ...original, name: 'Different local profile' }, secondElsewhere = { ...profile(), id: 'profile-three', name: second.name };
+    const cases = [{ ...caseRecord('review.example', 'case-one'), brandProfileIds: [original.id] }];
+    for (const brandProfiles of [[original, second], [second, original]]) {
+      const archive = await buildWorkspaceArchive({ brandProfiles, cases, settings: { activeProfileId: original.id, theme: 'light' } }, { generatedAt: NOW });
+      const prepared = await prepareWorkspaceArchive(archive);
+      const reviewed = await previewWorkspaceArchive(archive, { brandProfiles: [original] }, { selectedSectionIds: ['cases', 'settings'] });
+      const approved = requiredValue(reviewed.sections.find(section => section.id === 'cases'));
+      const saved: readonly SavedBrands[] = [
+        [[original], true], [[{ ...original, name: original.name.toUpperCase() }], true], [[], true], [[original, secondElsewhere], true],
+        [[renamed], false], [[renamed, secondElsewhere], false], [[secondElsewhere, renamed], false],
+      ];
+      for (const [local, same] of saved) {
+        const label = JSON.stringify([brandProfiles, local].map(list => list.map(item => [item.id, item.name])));
+        for (const selectedSectionIds of [['cases'], ['settings'], ['cases', 'settings'], ['brandProfiles', 'cases', 'settings']]) {
+          for (const preview of [
+            await previewWorkspaceArchive(archive, { brandProfiles: local }, { selectedSectionIds }),
+            prepared.preparePreview({ brandProfiles: local }).summary({ selectedSectionIds }),
+          ]) {
+            for (const id of ['cases', 'settings']) {
+              const section = requiredValue(preview.sections.find(section => section.id === id));
+              assert.equal(section.status, same ? 'ready' : 'blocked', `${label} ${id}`);
+              assert.equal(section.selected, same && selectedSectionIds.includes(id), `${label} ${id}`);
+            }
+          }
+        }
+        // The write repeats the check over the Brands saved by then.
+        const write = () => mergeReadyWorkspaceArchiveData({ brandProfiles: local }, [approved], NOW, archive.sections.brandProfiles);
+        if (same) assert.deepEqual((requiredValue(write()[0]).document as CaseRecord[]).map(item => item.brandProfileIds), [[original.id]], label);
+        else assert.throws(write, /Brand Profile identifier collision/u, label);
+      }
+    }
+  });
+
+  test('only records that may refer to an unconfirmed Brand are held back, also when the Brand section is newer than this version', async () => {
+    const original = profile(), renamed = { ...original, name: 'Different local profile' };
+    const domain = 'review.example', ids = ['cases', 'settings', 'watchlists', 'analystReviewState', 'shortlist'], referring = ids.slice(0, 4);
+    const decision = (family: 'rule' | 'case', parts: readonly unknown[]) => ({ subjectKey: analystReviewSubjectKey(family, parts), evidenceFamily: family,
+      reviewedFingerprint: analystReviewMaterialFingerprint(parts), disposition: 'resolved', rationale: 'Reviewed', reviewedAt: NOW, reviewDueAt: null, expiresAt: null,
+      caseIds: [], campaignIds: [], history: [], historyOmitted: 0 });
+    const source = (brand: string | null) => ({
+      ...input(), brandProfiles: [original],
+      cases: [{ ...caseRecord(domain), brandProfileIds: brand ? [brand] : [] }],
+      settings: { activeProfileId: brand ?? '', theme: 'light' },
+      watchlists: { Review: { results: [{ domain, availability: 'registered', scanDepth: 'fast' }],
+        domainMetadata: [{ domain, contexts: brand ? [{ brandProfileId: brand, priority: 'p1', reason: 'Review', changedAt: NOW }] : [] }] } },
+      analystReviewState: { schema: 'whoisleuth.analyst-review-state', version: 1,
+        records: [brand === original.id ? decision('rule', ['brand_candidate', brand, domain]) : decision('case', ['case', 'case-one', 'case-one', domain])] },
+    });
+    // An identifier that no saved Brand uses cannot attach a record to the wrong one.
+    for (const [brand, linked] of [[original.id, true], [null, false], ['profile-elsewhere', false]] as const) {
+      for (const readable of [true, false]) {
+        const archive = await buildWorkspaceArchive(source(brand), { generatedAt: NOW });
+        if (!readable) await retargetSectionVersion(archive, 'brandProfiles', 99);
+        const prepared = await prepareWorkspaceArchive(archive), selection = { selectedSectionIds: ids };
+        const approved = prepared.preview({}, selection).sections;
+        assert.deepEqual(ids.map(id => approved.find(item => item.id === id)?.status), ids.map(() => 'ready'));
+        const saved: readonly SavedBrands[] = [[[], true], [[original], readable], [[renamed], false]];
+        for (const [brandProfiles, confirmed] of saved) {
+          const label = JSON.stringify([brand, readable, brandProfiles.map(item => item.name)]), blocked = linked && !confirmed ? referring : [];
+          for (const preview of [await previewWorkspaceArchive(archive, { brandProfiles }, selection), prepared.preparePreview({ brandProfiles }).summary(selection)]) {
+            for (const id of ids) {
+              const section = requiredValue(preview.sections.find(item => item.id === id));
+              assert.deepEqual([section.status, section.selected], blocked.includes(id) ? ['blocked', false] : ['ready', true], `${label} ${id}`);
+              if (blocked.includes(id)) assert.match(section.reason, readable ? /identifier/u : /update the app/iu, `${label} ${id}`);
+            }
+          }
+          // The write repeats the check for each section over the Brands saved by then.
+          for (const section of approved.filter(item => ids.includes(item.id) && item.id !== 'settings')) {
+            const write = () => mergeReadyWorkspaceArchiveData({ brandProfiles }, [section], NOW, readable ? archive.sections.brandProfiles : null);
+            if (blocked.includes(section.id)) assert.throws(write, readable ? /identifier/u : /update the app/iu, `${label} ${section.id}`);
+            else assert.equal(requiredValue(write()[0]).added, 1, `${label} ${section.id}`);
+          }
+        }
+      }
+    }
   });
 
   test('skips malformed workspace profile identifiers consistently in preview', async () => {

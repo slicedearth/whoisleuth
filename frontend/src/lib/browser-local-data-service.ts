@@ -1,15 +1,21 @@
 import {
   BrowserLocalDataError,
   BrowserLocalDataProvider,
+  BrowserLocalDataUpgradeError,
   captureBrowserLocalDataUpdateOptions,
   type AnyLocalDataCollectionDefinition,
   type BrowserLocalDataInitialization,
   type BrowserLocalDataInitializationOptions,
+  type BrowserLocalDataUpgradeReview,
+  type BrowserLocalDataUpgradeSource,
   type BrowserLocalDataCommitListener,
   type LocalDataCollectionDefinition,
   type BrowserLocalDataUpdater,
+  type BrowserLocalDataEdit,
+  type BrowserLocalDataBatchUpdate,
   type BrowserLocalDataUpdateOptions,
   type BrowserLocalDataBatchUpdateOptions,
+  type MeasuredLocalDataDocument,
 } from './browser-local-data.ts';
 import type {
   BrowserLocalCollectionDocumentMap,
@@ -23,6 +29,8 @@ import { isLocalApplication } from './local-application-context.ts';
 export type BrowserLocalDataServiceState =
   | Readonly<{ state: 'idle' | 'initializing' }>
   | Readonly<{ state: 'ready'; initialization: BrowserLocalDataInitialization }>
+  /** Saved work is in an older format. It stays as it is until this review is approved, and every other reader is refused. */
+  | Readonly<{ state: 'upgrade'; review: BrowserLocalDataUpgradeReview; changed: boolean }>
   | Readonly<{ state: 'error'; code: string; detail: string }>;
 
 /** Loading one collection is distinct from initialising the shared provider. */
@@ -30,12 +38,16 @@ export type BrowserLocalCollectionLoadState = 'idle' | 'loading' | 'ready' | 'un
 
 export type BrowserLocalDataProviderBoundary = Readonly<{
   initialize: BrowserLocalDataProvider['initialize'];
+  readUpgradeSource?: BrowserLocalDataProvider['readUpgradeSource'];
   restoreLegacyCopies: BrowserLocalDataProvider['restoreLegacyCopies'];
   read: BrowserLocalDataProvider['read'];
+  readMeasured?: BrowserLocalDataProvider['readMeasured'];
   readMany: BrowserLocalDataProvider['readMany'];
   readManySnapshot: BrowserLocalDataProvider['readManySnapshot'];
   readManySnapshotIdentity: BrowserLocalDataProvider['readManySnapshotIdentity'];
   update: BrowserLocalDataProvider['update'];
+  edit: BrowserLocalDataProvider['edit'];
+  measure?: BrowserLocalDataProvider['measure'];
   updateMany: BrowserLocalDataProvider['updateMany'];
   close?: BrowserLocalDataProvider['close'];
 }>;
@@ -66,6 +78,14 @@ export function createBrowserLocalDataService(
       prepareInBackground: async (...args) => {
         const { prepareBrowserLocalDataContent } = await loadBrowserLocalDataPreparation(args[3] ?? {});
         return prepareBrowserLocalDataContent(...args);
+      },
+      editInBackground: async (...args) => {
+        const { editBrowserLocalDataContent } = await loadBrowserLocalDataPreparation(args[4] ?? {});
+        return editBrowserLocalDataContent(...args);
+      },
+      measureInBackground: async (...args) => {
+        const { measureBrowserLocalDataContent } = await loadBrowserLocalDataPreparation(args[3] ?? {});
+        return measureBrowserLocalDataContent(...args);
       },
     };
     if (isLocalApplication()) {
@@ -138,15 +158,17 @@ export function createBrowserLocalDataService(
         return nextProvider;
       } catch (cause) {
         providerPromise = null;
-        serviceState = Object.freeze({
-          state: 'error',
-          code: cause instanceof BrowserLocalDataError
-            ? cause.code
-            : isDeferredModuleLoadError(cause)
-              ? 'DEFERRED_MODULE_UNAVAILABLE'
-              : 'LOCAL_DATA_INITIALIZATION_FAILED',
-          detail: boundedDetail(cause),
-        });
+        serviceState = cause instanceof BrowserLocalDataUpgradeError
+          ? Object.freeze({ state: 'upgrade', review: cause.review, changed: cause.changed })
+          : Object.freeze({
+            state: 'error',
+            code: cause instanceof BrowserLocalDataError
+              ? cause.code
+              : isDeferredModuleLoadError(cause)
+                ? 'DEFERRED_MODULE_UNAVAILABLE'
+                : 'LOCAL_DATA_INITIALIZATION_FAILED',
+            detail: boundedDetail(cause),
+          });
         throw cause;
       }
     })();
@@ -154,10 +176,31 @@ export function createBrowserLocalDataService(
   }
 
   async function initialize(options: BrowserLocalDataInitializationOptions = {}): Promise<BrowserLocalDataServiceState> {
-    const captured = options.createMissingCollections ? { createMissingCollections: [...options.createMissingCollections] } : {};
+    const captured = {
+      ...(options.createMissingCollections ? { createMissingCollections: [...options.createMissingCollections] } : {}),
+      ...(options.reviewedUpgrade === undefined ? {} : { reviewedUpgrade: options.reviewedUpgrade }),
+    };
+    // An opening that began before this approval cannot use it. Let it end first, so the approval is not lost.
+    while (captured.reviewedUpgrade !== undefined && providerPromise) {
+      try { await providerPromise; break; } catch { /* its own caller received the failure */ }
+    }
     try { await activeProvider(captured); }
     catch { /* the explicit error state is returned below */ }
     return serviceState;
+  }
+
+  /** Convert exactly the reviewed data. If it changed, nothing is converted and the state holds its new review. */
+  function approveUpgrade(review: BrowserLocalDataUpgradeReview): Promise<BrowserLocalDataServiceState> {
+    return initialize({ createMissingCollections: review.createMissingCollections, reviewedUpgrade: review.identity });
+  }
+
+  /** The reviewed data before its conversion, through a provider of its own that writes nothing. */
+  async function readUpgradeSource(review: BrowserLocalDataUpgradeReview): Promise<BrowserLocalDataUpgradeSource> {
+    const definitions = await collections(), provider = await createProvider(notifyCommitted);
+    try {
+      if (!provider.readUpgradeSource) throw new BrowserLocalDataError('LOCAL_DATA_UNSUPPORTED', 'This workspace cannot be read before its conversion.');
+      return await provider.readUpgradeSource(definitions, { createMissingCollections: review.createMissingCollections, reviewedUpgrade: review.identity });
+    } finally { await provider.close?.(); }
   }
 
   async function restoreLegacyCopies() {
@@ -171,6 +214,13 @@ export function createBrowserLocalDataService(
   ): Promise<BrowserLocalCollectionDocumentMap[Collection]> {
     const [provider, definition] = await Promise.all([activeProvider(), collection(id)]);
     return provider.read(definition);
+  }
+
+  async function readMeasured<Collection extends BrowserLocalCollectionId>(
+    id: Collection,
+  ): Promise<MeasuredLocalDataDocument<BrowserLocalCollectionDocumentMap[Collection]>> {
+    const [provider, definition] = await Promise.all([activeProvider(), collection(id)]);
+    return provider.readMeasured ? provider.readMeasured(definition) : { document: await provider.read(definition) };
   }
 
   async function readMany<Collection extends BrowserLocalCollectionId>(
@@ -202,19 +252,35 @@ export function createBrowserLocalDataService(
     return provider.update(definition, updater, options);
   }
 
+  async function edit<Collection extends BrowserLocalCollectionId, Result>(
+    id: Collection,
+    change: BrowserLocalDataEdit<BrowserLocalCollectionDocumentMap[Collection], Result>,
+  ): Promise<Result> {
+    const [provider, definition] = await Promise.all([activeProvider(), collection(id)]);
+    return provider.edit(definition, change);
+  }
+
+  async function measure<Collection extends BrowserLocalCollectionId>(
+    id: Collection, document: BrowserLocalCollectionDocumentMap[Collection], options: Readonly<{ signal?: AbortSignal }> = {},
+  ): Promise<unknown> {
+    const [provider, definition] = await Promise.all([activeProvider(), collection(id)]);
+    return provider.measure?.(definition, document, options);
+  }
+
   async function updateMany<Collection extends BrowserLocalCollectionId, Result>(
     ids: readonly Collection[],
-    updater: (documents: Pick<BrowserLocalCollectionDocumentMap, Collection>) => Readonly<{
-      documents: Pick<BrowserLocalCollectionDocumentMap, Collection>; result: Result;
-    }>,
+    updater: (documents: Pick<BrowserLocalCollectionDocumentMap, Collection>, amended?: ReadonlySet<string>) => BrowserLocalDataBatchUpdate<Pick<BrowserLocalCollectionDocumentMap, Collection>,
+      Readonly<{ [Saved in Collection]: MeasuredLocalDataDocument<BrowserLocalCollectionDocumentMap[Saved]> }>, Result>,
     options: BrowserLocalDataBatchUpdateOptions = {},
   ): Promise<Result> {
     const [provider, definitions] = await Promise.all([activeProvider(), Promise.all(ids.map(collection))]);
     // The provider owns snapshot consistency, retries, validation and commit
     // recovery. This adapter supplies known collection types, not another write path.
-    return provider.updateMany(definitions, current => {
-      const change = updater(Object.fromEntries(current) as Pick<BrowserLocalCollectionDocumentMap, Collection>);
-      return { documents: new Map(definitions.map(definition => [definition.id, change.documents[definition.id as Collection]])), result: change.result };
+    return provider.updateMany(definitions, (current, amended) => {
+      const change = updater(Object.fromEntries(current) as Pick<BrowserLocalCollectionDocumentMap, Collection>, amended);
+      const documents = new Map(definitions.map(definition => [definition.id, change.documents[definition.id as Collection]]));
+      if (!('resultFrom' in change)) return { documents, result: change.result };
+      return { documents, resultFrom: saved => change.resultFrom(Object.fromEntries(saved) as Parameters<typeof change.resultFrom>[0]) };
     }, options);
   }
 
@@ -222,12 +288,17 @@ export function createBrowserLocalDataService(
     state: () => serviceState,
     provider: activeProvider,
     initialize,
+    approveUpgrade,
+    readUpgradeSource,
     restoreLegacyCopies,
     read,
+    readMeasured,
     readMany,
     readManySnapshot,
     readManySnapshotIdentity,
     update,
+    edit,
+    measure,
     updateMany,
     collection,
     subscribe,
@@ -248,6 +319,15 @@ export async function initializeBrowserLocalData(options: BrowserLocalDataInitia
   return defaultService.initialize(options);
 }
 
+/** The label of a collection that stays closed while this workspace is open, or null. Neither another read nor a reload opens it. */
+export function closedBrowserLocalCollection(id: BrowserLocalCollectionId): string | null {
+  const opened = defaultService.state(), readOnly = opened.state === 'ready' ? opened.initialization.readOnly : undefined;
+  return [...readOnly?.newer ?? [], ...readOnly?.absent ?? []].find(section => section.id === id)?.label ?? null;
+}
+
+export const approveBrowserLocalDataUpgrade = defaultService.approveUpgrade;
+export const readBrowserLocalDataUpgradeSource = defaultService.readUpgradeSource;
+
 export async function restoreLegacyBrowserData() {
   return defaultService.restoreLegacyCopies();
 }
@@ -256,6 +336,11 @@ export async function readBrowserLocalData<Collection extends BrowserLocalCollec
   collection: Collection,
 ): Promise<BrowserLocalCollectionDocumentMap[Collection]> {
   return defaultService.read(collection);
+}
+
+/** The document with what was measured of it while it was opened. */
+export async function readMeasuredBrowserLocalData<Collection extends BrowserLocalCollectionId>(collection: Collection) {
+  return defaultService.readMeasured(collection);
 }
 
 export async function readBrowserLocalDataCollections<Collection extends BrowserLocalCollectionId>(
@@ -269,6 +354,8 @@ export function readBrowserLocalDataSnapshot<Collection extends BrowserLocalColl
 }
 
 export const readBrowserLocalDataSnapshotIdentity = defaultService.readManySnapshotIdentity;
+export const editBrowserLocalData = defaultService.edit;
+export const measureBrowserLocalData = defaultService.measure;
 
 export async function updateBrowserLocalData<Collection extends BrowserLocalCollectionId, Result>(
   collection: Collection,

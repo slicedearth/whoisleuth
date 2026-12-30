@@ -35,8 +35,11 @@ export function buildCollectionPreflight(options: CollectionPreflightOptions) {
     }),
     disclosure: Object.freeze([
       'Targets are sent only to the source families required by the selected mode and permitted by registry/provider policy.',
-      ...(options.customResolvers ? ['Selected public DNS resolvers receive the DNS questions needed for collection.'] : ['The runtime DNS resolver receives DNS questions when DNS collection is required.']),
-      ...(options.deep ? ['Target web infrastructure receives bounded homepage, favicon and TLS requests.'] : []),
+      `DNS record and delegation questions, when collection needs them, go to the ${options.customResolvers ? 'selected public DNS resolvers' : 'system-default DNS resolver'}.${options.deep ? '' : ' In Fast mode they are a fallback for when RDAP does not provide a usable record.'}`,
+      options.deep
+        ? 'Endpoint addresses for RDAP, WHOIS, website, redirect, favicon and TLS requests are resolved through the system-default DNS resolver when such a request is attempted, which can disclose the hostnames involved.'
+        : 'Endpoint addresses for RDAP requests are resolved through the system-default DNS resolver when such a request is attempted.',
+      ...(options.deep ? ['Homepage, favicon and TLS requests are bounded and, when attempted, go to the target web infrastructure.'] : []),
     ]),
     persistence: Object.freeze({
       output: options.output,
@@ -52,7 +55,7 @@ export function buildCollectionPreflight(options: CollectionPreflightOptions) {
     limitations: Object.freeze([
       ...(options.bulkRows ? [`Unique input rows: ${options.bulkRows.unique}. Repeated lines ignored: ${options.bulkRows.duplicates}. Invalid rows: ${options.bulkRows.invalid}. Additional rows sharing a lookup: ${options.bulkRows.unique - options.bulkRows.invalid - options.targetCount}. Invalid rows remain failures when run.`] : []),
       'This offline preflight reports collection families and hard target/concurrency bounds, not an exact raw request count.',
-      'Redirects, WHOIS referrals, cache state, feature configuration, policy decisions, source availability and prerequisite evidence can change the requests actually made.',
+      'Redirects, WHOIS referrals, cached answers, skipped or failed steps, feature configuration, provider policy, source availability and prerequisite evidence can change or avoid the requests actually made.',
       'A planned source may still return unsupported, unavailable, partial, rate-limited or inconclusive evidence.',
     ]),
   });

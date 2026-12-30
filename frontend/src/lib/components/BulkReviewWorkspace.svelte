@@ -10,6 +10,7 @@
   import { clearsLocalMutationDraft, type LocalMutationOutcome } from '#lib/local-mutation-outcome.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import type { BrowserLocalCollectionLoadState } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
 
   let {
     store,
@@ -102,7 +103,7 @@
     </form>
   </div>
   {:else}
-    <p class="source-state {sourceState}" role={sourceState === 'unavailable' ? 'alert' : 'status'}>Saved views and review state {sourceState === 'idle' ? 'have not been loaded' : sourceState === 'loading' ? 'are still loading' : 'could not be read'}.{#if sourceState === 'unavailable'} Reload to retry; saved work has not been changed.{/if}</p>
+    <p class="source-state {sourceState}" role={sourceState === 'unavailable' ? 'alert' : 'status'}>Saved views and review state {sourceState === 'idle' ? 'have not been loaded' : sourceState === 'loading' ? 'are still loading' : 'could not be read'}.{#if sourceState === 'unavailable'} {unavailableNextStep(['bulk_review'], () => 'Reload to retry; saved work has not been changed.')}{/if}</p>
   {/if}
 </section>
 

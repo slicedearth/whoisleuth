@@ -59,6 +59,7 @@ function publicCliCatalogue() {
     return Object.freeze({
       id: definition.command,
       summary: definition.help.summary,
+      tasks: definition.help.tasks,
       description: definition.reference.description,
       group: definition.help.group,
       common: definition.documentation.common,
@@ -410,6 +411,7 @@ function renderPublicCliIndexModule(): string {
     commands: Object.freeze(catalogue.commands.map((command) => Object.freeze({
       id: command.id,
       summary: command.summary,
+      tasks: command.tasks,
       group: command.group,
       common: command.common,
       networkEffect: command.networkEffect,

@@ -39,6 +39,63 @@ they do not protect an open console. See the
 [browser-local data](browser-local-data.md) for migration, concurrency, quota,
 recovery and deletion.
 
+## Compare two backup files before you restore
+
+Under **Import existing work** on a new Dashboard, or **Back up or move saved work**
+when returning, choose **Compare two backups**. Select
+A and B, enter a passphrase for each encrypted copy, then **Compare files**.
+The order is yours. This does not read the current workspace for comparison,
+merge records or check the bodies of original files.
+
+- **Same** ignores only section export times and object key order. Array
+  order and recorded observation times still matter. Clear **Hide identical
+  sections** to inspect all the counts.
+- **Different** can mean the same number of records with edited values.
+  Open **Changed fields** for a Case, Brand Profile, Watchlist or analyst
+  review subject. Matching uses the exact ID, list name or subject key.
+  A renamed list appears under both names. “Only A” does not mean a record
+  was deleted from B. Other sections have section-level comparisons only.
+- **Not comparable** means the section was unavailable, unsupported or its
+  individual records could not be identified reliably.
+  **Different formats** means the saved versions differ. Neither establishes
+  a change to the underlying evidence. One Case ID on different domains is an
+  identity conflict, not a pair of recovery choices.
+
+Filter by **Analyst decisions and status** to check Case status, disposition,
+review reason, saved decisions and Review Item records. Decision IDs distinguish
+changes to the same decision from decisions only in one file. Counts can match
+when the contents differ. Cases in just one backup list their saved decision
+IDs under **Saved decisions**. The comparison shows categories and field names, not
+private note text, decision reasons or targets. List names and identifiers may
+still be sensitive.
+
+Original-file totals count distinct requirements by digest and byte length.
+Expand the Cases to see which require originals not listed by the other backup.
+A shared file can appear under several Cases. These are differences in saved
+references, not a check of files on disk. Conflicting lengths or unreadable
+references leave the comparison unknown. Use **Check backup files without
+restoring** in a backup review to match actual files or evidence packages.
+
+To recover individual records, choose **Recovery source** A or B and select up
+to 50 whole records across the pages. Switching source clears the selection.
+**Preview selected records** rechecks the same file locally and needs its
+passphrase again if encrypted. Only the chosen records enter the import review.
+Linked records, preferences and original bytes are not included automatically.
+Brand identities are still checked even if those profiles were not selected.
+
+For selected Review Items, check each saved disposition before and after the
+proposed merge. A change can affect history without changing the disposition.
+If another tab changes one of these decisions, the whole selection stays
+unsaved. Choose **Refresh decision preview** to review the current result or
+deselect the Review Item section. Changes to unrelated subjects do not require
+a new decision preview.
+
+Review the checked sections and proposed changes in the destination workspace.
+The normal merge rules apply; a file difference does not guarantee a saved
+change. Nothing is written until **Add selected data**. Cancel to discard the
+preview. Use **Review backup file** instead for a whole-file review or a recovery
+rehearsal. Closing the comparison clears the files and choices.
+
 ## Reports, imports and exports
 
 To import existing reconnaissance results, choose the dnsx or httpx format. The

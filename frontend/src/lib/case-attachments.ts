@@ -7,7 +7,7 @@ import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../../../pack
 import { captureRetainedFiles } from '../../../packages/evidence/retained-file.mts';
 import { sha256ArtifactBytes } from '../../../packages/evidence/artifact-integrity.mts';
 import { declareImageDerivation } from '../../../packages/evidence/image-regions.mts';
-import type { SelectedInvestigationFile } from './investigation-package-worker-model.ts';
+import type { BrowserCaptureAttachmentReview, SelectedInvestigationFile } from './investigation-package-worker-model.ts';
 import { investigationFileMediaType } from '../../../packages/investigation/investigation-manifest.mts';
 import { mergeExternalFindingsIntoCase, parseExternalFindingsDocument, type ExternalFindingsDocument } from '../../../packages/interchange/external-findings-import.mts';
 import { browserLocalDataCollection, browserLocalDataProvider, updateBrowserLocalData } from './browser-local-data-service.ts';
@@ -33,6 +33,36 @@ export async function prepareCaseAttachmentFiles(files: readonly File[], source:
     } finally { bytes.fill(0); }
   }
   return result;
+}
+
+/**
+ * One reference for the manifest and one for each distinct declaration that has matching bytes. Equal copies prove the same
+ * content once, so they add no reference, and declarations of the same content share one body. The Case capacity is checked
+ * before any file is read or any reference is made.
+ */
+export async function prepareCaptureAttachments(manifest: Blob, source: string,
+  review: Pick<BrowserCaptureAttachmentReview, 'artifacts' | 'matches' | 'contents'> | null, retained: number): Promise<readonly SelectedCaseAttachment[]> {
+  const declared = new Map<string, Readonly<{ declaration: BrowserCaptureAttachmentReview['artifacts'][number]; file: Blob }>>();
+  for (const [index, match] of (review?.matches ?? []).entries()) {
+    if (match.state !== 'matched') continue;
+    const declaration = review!.artifacts[index]!, file = review!.contents.get(match.matchingIds[0]!);
+    if (!file) throw new Error('A reviewed capture file is no longer available. Select the files again.');
+    const key = JSON.stringify([declaration.fileName, declaration.mimeType, declaration.observedAt, declaration.bytes, declaration.sha256]);
+    if (!declared.has(key)) declared.set(key, { declaration, file });
+  }
+  const needed = declared.size + 1;
+  if (needed > MAX_SELECTED_FILES - retained) {
+    throw new Error(`This manifest and its matching attachments need ${needed} file references, but this Case already has ${retained} of ${MAX_SELECTED_FILES}. Nothing was saved. Remove retained files that you no longer need, or import without retaining the originals.`);
+  }
+  const retainedAt = new Date().toISOString(), bytes = new Uint8Array(await manifest.arrayBuffer());
+  try {
+    return [
+      { file: manifest, attachment: readCaseAttachment({ id: crypto.randomUUID(), fileName: manifest instanceof File ? manifest.name : 'capture-manifest.json',
+        mediaType: 'application/json', source, observedAt: null, retainedAt, byteLength: bytes.length, digestSha256: await sha256ArtifactBytes(bytes) }) },
+      ...[...declared.values()].map(({ declaration, file }) => ({ file, attachment: readCaseAttachment({ id: crypto.randomUUID(), fileName: declaration.fileName,
+        mediaType: declaration.mimeType, source, observedAt: declaration.observedAt, retainedAt, byteLength: declaration.bytes, digestSha256: `sha256:${declaration.sha256}` }) })),
+    ];
+  } finally { bytes.fill(0); }
 }
 
 function preserveExistingEvidence(cases: CaseRecord[]) {

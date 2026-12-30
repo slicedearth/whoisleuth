@@ -1,9 +1,9 @@
 // Exact, bounded validation of current and published response-review inputs.
-import { readCaseRouteGuidance, sameCaseRouteGuidance } from './case-route-guidance.mts';
+import { readCaseRouteGuidance } from './case-route-guidance.mts';
 import { readCaseEvidenceRequest, readCasePacketAmendment, assertEvidenceRequestEvent, assertEvidenceRequestHistory, assertPacketAmendmentSelection, type CaseEvidenceRequest, type CaseAmendmentAction } from './case-requested-evidence.mts';
 import { readCaseDeliveryPacketReceipt, readCasePacketCorrection, assertDeliveryPacketReceipt, correctionDelivery } from './case-packet-correction.mts';
 import { CASE_SELECTED_EVIDENCE_SOURCE_LIMITATION } from './case-evidence-links.mts';
-import type { CaseActionRecord, CaseActionTransitionEvent, CaseActionType } from './case-response-records.mts';
+import type { CaseActionRecord, CaseActionTransitionEvent } from './case-response-records.mts';
 
 import {
   CASE_RESPONSE_REVIEW_INPUTS_SCHEMA,
@@ -41,15 +41,13 @@ import {
   CASE_PROVIDER_OUTCOMES,
 } from './case-response-records.mts';
 import {
-  RESPONSE_CONTACT_KINDS,
-  RESPONSE_PACKET_PROFILE_IDS,
-  RESPONSE_READINESS_ROW_IDS,
-  RESPONSE_READINESS_STATES,
-  responseActionContactKind,
+  RESPONSE_CONTACT_KINDS, RESPONSE_PACKET_PROFILE_IDS, RESPONSE_READINESS_ROW_IDS, RESPONSE_READINESS_STATES,
   type ResponseReadinessState,
 } from './case-response-packet-vocabulary.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { readCaseResponseObject, readCaseResponseObjects, readCaseResponseObjectOutcome, assertCaseObjectOutcome } from './case-response-object.mts';
+import { assertCaseResponseRecipientAction } from './case-response-recipient-action.mts';
+export { assertCaseResponseRecipientAction } from './case-response-recipient-action.mts';
 
 const CONTACT_KINDS = new Set<string>(RESPONSE_CONTACT_KINDS);
 const PRE_PLATFORM_CONTACT_KINDS = new Set<string>(RESPONSE_CONTACT_KINDS.filter((kind) => kind !== 'application_platform'));
@@ -203,26 +201,6 @@ function recursivelyFreezeReviewValue<T>(value: T): T {
     recursivelyFreezeReviewValue(child);
   }
   return Object.freeze(value);
-}
-
-/** Compare already shape-validated route and action records without rebuilding
- * or normalising the retained evidence. Older formats omit the review deadline. */
-export function assertCaseResponseRecipientAction(
-  route: Readonly<Record<string, unknown>> | null,
-  actions: readonly Readonly<Record<string, unknown>>[],
-  hasReviewAfter: boolean,
-): void {
-  if (!route) return;
-  const action = actions.find(candidate => candidate.actionId === route.actionId);
-  if (!action
-    || route.kind !== responseActionContactKind(action.type as CaseActionType)
-    || route.contact !== action.recipient
-    || route.source !== (action.contactSource || 'analyst supplied')
-    || route.observedAt !== action.routeObservedAt
-    || (hasReviewAfter && route.reviewAfter !== action.routeReviewAfter)
-    || !sameCaseRouteGuidance(readCaseRouteGuidance(route.routeGuidance), readCaseRouteGuidance(action.routeGuidance))) {
-    throw new TypeError('Case-response recipient route must match its selected action.');
-  }
 }
 
 export function validateCaseResponseReviewInputs(value: unknown): Readonly<Record<string, unknown>> {

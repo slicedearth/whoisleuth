@@ -27,7 +27,9 @@
     | 'menu'
     | 'close'
     | 'command'
+    | 'workspace'
     | 'search'
+    | 'sign-out'
     | 'star'
     | 'star-filled'
     | 'ellipsis'
@@ -176,6 +178,11 @@
   {:else if name === 'command'}
     <rect class="icon-wash" x="3" y="4.5" width="18" height="15" rx="3"/>
     <path d="m7 9 3 3-3 3M12.5 15H17"/>
+  {:else if name === 'workspace'}
+    <path class="icon-wash" d="m12 3 9 4.5-9 4.5-9-4.5z"/>
+    <path d="m3 12 9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/>
+  {:else if name === 'sign-out'}
+    <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5"/>
   {:else if name === 'lookup' || name === 'search'}
     <circle class="icon-wash" cx="10.5" cy="10.5" r="6.5"/>
     <circle cx="10.5" cy="10.5" r="6.5"/>

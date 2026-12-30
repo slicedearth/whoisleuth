@@ -58,6 +58,13 @@ import { REVIEW_SESSION_COMPATIBILITY } from './review-session.mts';
 import { EVIDENCE_CASE_COMPATIBILITY, MAX_EVIDENCE_CASES, MAX_EVIDENCE_CASE_BYTES } from './evidence-case.mts';
 import { MAX_REVIEW_SESSION_BYTES } from './review-session-contract.mts';
 
+/**
+ * What stays closed when a collection is saved in a newer format than this version reads. With `section`, only that collection
+ * does, and the rest of the workspace opens read-only. That is safe only while every view that needs the collection says that it
+ * is unavailable, and no other collection reads as empty or broken without it. Otherwise it is `workspace`.
+ */
+export type NewerFormatScope = 'section' | 'workspace';
+
 export type BrowserLocalCollectionStaticDefinition = Readonly<{
   id: string;
   label: string;
@@ -66,6 +73,7 @@ export type BrowserLocalCollectionStaticDefinition = Readonly<{
   acceptsUnversionedLegacy: boolean;
   maximumBytes: number;
   maximumRecords: number;
+  newerFormatCloses: NewerFormatScope;
 }>;
 
 function definition<const Id extends string>(
@@ -97,13 +105,14 @@ function definition<const Id extends string>(
 
 export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
   evidence_cases: definition({ id: 'evidence_cases', label: 'Evidence-first Cases', compatibility: EVIDENCE_CASE_COMPATIBILITY,
-    maximumBytes: MAX_EVIDENCE_CASE_BYTES, maximumRecords: MAX_EVIDENCE_CASES }),
+    maximumBytes: MAX_EVIDENCE_CASE_BYTES, maximumRecords: MAX_EVIDENCE_CASES, newerFormatCloses: 'workspace' }),
   review_session: definition({
     id: 'review_session',
     label: 'Saved review position',
     compatibility: REVIEW_SESSION_COMPATIBILITY,
     maximumBytes: MAX_REVIEW_SESSION_BYTES,
     maximumRecords: 1,
+    newerFormatCloses: 'workspace',
   }),
   case_drafts: definition({
     id: 'case_drafts',
@@ -111,6 +120,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: CASE_DRAFT_COMPATIBILITY,
     maximumBytes: MAX_CASE_DRAFT_STORE_BYTES,
     maximumRecords: MAX_CASE_DRAFT_RECORDS,
+    newerFormatCloses: 'workspace',
   }),
   case_views: definition({
     id: 'case_views',
@@ -118,6 +128,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: CASE_VIEWS_COMPATIBILITY,
     maximumBytes: MAX_CASE_VIEWS_BYTES,
     maximumRecords: MAX_CASE_VIEWS,
+    newerFormatCloses: 'section',
   }),
   cases: definition({
     id: 'cases',
@@ -125,6 +136,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: CASE_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_CASE_STORE_BYTES,
     maximumRecords: MAX_CASES,
+    newerFormatCloses: 'workspace',
   }),
   campaigns: definition({
     id: 'campaigns',
@@ -132,6 +144,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: CAMPAIGN_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_CAMPAIGN_STORE_BYTES,
     maximumRecords: MAX_CAMPAIGNS,
+    newerFormatCloses: 'workspace',
   }),
   brand_profiles: definition({
     id: 'brand_profiles',
@@ -139,6 +152,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: BRAND_PROFILE_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_PROFILE_STORE_BYTES,
     maximumRecords: MAX_PROFILES,
+    newerFormatCloses: 'workspace',
   }),
   watchlists: definition({
     id: 'watchlists',
@@ -146,6 +160,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: WATCHLIST_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_WATCHLIST_READ_BYTES,
     maximumRecords: MAX_WATCHLISTS,
+    newerFormatCloses: 'section',
   }),
   shortlist: definition({
     id: 'shortlist',
@@ -153,6 +168,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: SHORTLIST_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_SHORTLIST_STORE_BYTES,
     maximumRecords: MAX_SHORTLIST_ENTRIES,
+    newerFormatCloses: 'workspace',
   }),
   ct_history: definition({
     id: 'ct_history',
@@ -160,6 +176,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: CT_HISTORY_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_CT_HISTORY_STORE_BYTES,
     maximumRecords: MAX_CT_HISTORY_SEARCHES,
+    newerFormatCloses: 'workspace',
   }),
   detection_rules: definition({
     id: 'detection_rules',
@@ -167,6 +184,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: DETECTION_RULE_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_RULE_STORE_BYTES,
     maximumRecords: MAX_DETECTION_RULES,
+    newerFormatCloses: 'workspace',
   }),
   relationship_observations: definition({
     id: 'relationship_observations',
@@ -174,6 +192,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: RELATIONSHIP_OBSERVATION_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_RELATIONSHIP_OBSERVATION_STORE_BYTES,
     maximumRecords: MAX_RELATIONSHIP_OBSERVATIONS,
+    newerFormatCloses: 'workspace',
   }),
   bulk_sessions: definition({
     id: 'bulk_sessions',
@@ -181,6 +200,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: BULK_SESSION_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_BULK_SESSION_STORE_BYTES,
     maximumRecords: MAX_BULK_SESSIONS,
+    newerFormatCloses: 'workspace',
   }),
   website_snapshots: definition({
     id: 'website_snapshots',
@@ -188,6 +208,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: WEBSITE_SNAPSHOT_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_WEBSITE_SNAPSHOT_STORE_BYTES,
     maximumRecords: MAX_WEBSITE_SNAPSHOTS,
+    newerFormatCloses: 'workspace',
   }),
   investigation_templates: definition({
     id: 'investigation_templates',
@@ -195,6 +216,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: INVESTIGATION_TEMPLATE_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_INVESTIGATION_TEMPLATE_STORE_BYTES,
     maximumRecords: MAX_INVESTIGATION_TEMPLATES,
+    newerFormatCloses: 'section',
   }),
   bulk_review: definition({
     id: 'bulk_review',
@@ -202,6 +224,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     compatibility: BULK_REVIEW_BROWSER_COMPATIBILITY,
     maximumBytes: MAX_BULK_REVIEW_STORE_BYTES,
     maximumRecords: MAX_BULK_REVIEW_PRESETS + MAX_BULK_REVIEW_ROWS,
+    newerFormatCloses: 'workspace',
   }),
   // The IndexedDB revision is independent of the portable document version:
   // revision 1 was unreleased, while public review-state documents remain v1.
@@ -213,6 +236,7 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
     minimumReadableVersion: ANALYST_REVIEW_STATE_SCHEMA_VERSION,
     maximumBytes: MAX_ANALYST_REVIEW_STATE_BYTES,
     maximumRecords: MAX_ANALYST_REVIEW_STATE_RECORDS,
+    newerFormatCloses: 'workspace',
   }),
 } as const);
 

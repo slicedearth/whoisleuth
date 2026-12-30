@@ -402,7 +402,7 @@
   .source-rail li{display:grid;min-width:0;--source-color:var(--muted)}
   .source-rail li.highlighted a{box-shadow:inset 4px 0 var(--interface-accent);background:var(--selection-surface)}
   .source-rail a,.source-rail li>div{display:grid;grid-template-columns:26px minmax(0,1fr);gap:7px;align-items:center;min-height:44px;padding:6px 7px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);text-decoration:none;transition:border-color .16s,background .16s,box-shadow .16s}
-  .source-rail a:hover,.source-rail a:focus-visible,.source-rail li.active a,.source-rail li.active>div{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06);box-shadow:inset 2px 0 var(--accent)}
+  .source-rail a:hover,.source-rail a:focus-visible,.source-rail li.active a,.source-rail li.active>div{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06);box-shadow:inset 3px 0 var(--interface-accent)}
   .source-glyph{display:grid;grid-row:1 / span 2;width:24px;height:24px;place-items:center;border:1px solid color-mix(in srgb,var(--source-color) 68%,var(--border));border-radius:50%;background:color-mix(in srgb,var(--source-color) 8%,transparent);color:var(--source-color)}
   .source-glyph :global(.source-icon){width:16px;height:16px}
   .source-copy{min-width:0}

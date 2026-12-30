@@ -313,6 +313,46 @@ describe('bounded WHOIS lifecycle and contact normalization', () => {
     ]);
   });
 
+  test('each abuse value records the answer that published it, and an answer for the domain replaces one that is not', () => {
+    const domain = 'example.test', time = (second: number) => `2026-08-13T01:02:0${second}.000Z`;
+    type Answer = { email?: string; phone?: string; name?: string | null; at?: string | undefined; lines?: string[]; error?: string };
+    const chain = (...answers: Answer[]) => answers.map(({ email, phone, name = domain, at, lines = [], error }, index) => ({
+      server: ['whois.iana.org', 'whois.registry.example', 'whois.registrar.example'][index]!,
+      queriedAt: at ?? time(index + 1), ...(error ? { error } : {}),
+      response: [...(index === 0 ? ['domain: TEST', 'refer: whois.registry.example'] : [...(name ? ['Domain Name: ' + name] : []), 'Registrar: Fixture']),
+        ...lines, ...(email ? ['Registrar Abuse Contact Email: ' + email] : []), ...(phone ? ['Registrar Abuse Contact Phone: ' + phone] : [])].join('\n'),
+    }));
+    const one = 'one@example.test', two = 'two@example.test', phone = '+61.212345678';
+    const cases: readonly (readonly [string, readonly Answer[], readonly [string | undefined, string | undefined], { email?: number | null; phone?: number | null } | undefined])[] = [
+      ['the IANA answer', [{ email: one, phone }, {}, {}], [one, phone], { email: 0, phone: 0 }],
+      ['the registry', [{}, { email: one, phone }, {}], [one, phone], { email: 1, phone: 1 }],
+      ['the registrar', [{}, {}, { email: one, phone }], [one, phone], { email: 2, phone: 2 }],
+      ['different answers', [{}, { email: one }, { phone }], [one, phone], { email: 1, phone: 2 }],
+      ['the registry before the registrar', [{}, { email: one }, { email: two }], [one, undefined], { email: 1 }],
+      ['the registry over the IANA answer', [{ email: one, phone }, { email: two }, {}], [two, phone], { email: 1, phone: 0 }],
+      ['the same address in the IANA answer', [{ email: one }, {}, { email: one }], [one, undefined], { email: 2 }],
+      ['an answer that names no domain', [{}, {}, { email: one, name: null }], [one, undefined], { email: null }],
+      ['the registrar over an answer that names no domain', [{}, { email: one, name: null }, { email: two }], [two, undefined], { email: 2 }],
+      ['an answer that also denies the domain', [{}, {}, { email: one, lines: ['No match for EXAMPLE.TEST.'] }], [one, undefined], { email: null }],
+      ['an answer for another domain', [{}, {}, { email: one, name: 'other.test' }], [undefined, undefined], undefined],
+      ['a failed answer', [{}, {}, { email: one, error: 'connect ETIMEDOUT' }], [undefined, undefined], undefined],
+      // The value stays readable when its own time cannot support it.
+      ['a time after collection', [{}, {}, { email: one, at: '2026-08-13T01:02:10.000Z' }], [one, undefined], { email: null }],
+      ['a time before the registry query', [{}, {}, { email: one, at: time(1) }], [one, undefined], { email: null }],
+      ['a malformed time', [{}, {}, { email: one, at: '2026-02-30T00:00:00Z' }], [one, undefined], { email: null }],
+      ['a registry time after collection', [{}, { email: one, at: '2026-08-13T01:02:10.000Z' }, {}], [one, undefined], { email: null }],
+    ];
+    for (const [label, answers, values, hops] of cases) {
+      const parsed = parseWhoisChain(chain(...answers), domain, time(9));
+      assert.deepEqual([parsed.abuseEmail, parsed.abusePhone], values, label);
+      assert.deepEqual(parsed.abuseContactHops, hops, label);
+      const portable = JSON.stringify(projectLookupEvidenceWhoisPublication(parsed));
+      assert.doesNotMatch(portable, /abuse|one@example/u, label);
+    }
+    // Without a requested domain, no answer can be tied to one.
+    assert.equal(parseWhoisChain(chain({}, { email: one })).abuseContactHops, undefined);
+  });
+
   test('accepts case variations in a legacy indented registrant header', () => {
     const parsed = parseRegistry([
       'Domain Name: EXAMPLE.EDU',

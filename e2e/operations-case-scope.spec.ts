@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, isLookupEndpointUrl } from './fixtures';
 import { holdFixtureResponse } from './held-response';
+import { richBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { productionChunkPath } from './production-build';
 import { createCase, updateCase } from '../packages/cases/case-model.mts';
@@ -33,7 +34,7 @@ test('campaign domain scope keeps incident IDs and unresolved objects separate w
   await expect(scope.getByRole('link', { name: 'First separate incident · Case scope-first', exact: true })).toHaveAttribute('href', '/cases?case=scope-first&section=response');
   await expect(scope.getByRole('link', { name: 'Second separate incident · Case scope-second', exact: true })).toHaveAttribute('href', '/cases?case=scope-second&section=response');
   await expect(scope.getByRole('link', { name: 'Outside campaign · Case scope-unrelated', exact: true })).toHaveCount(0);
-  await expect(scope.getByRole('cell', { name: /unavailable.*analyst.*unknown/u })).toHaveCount(1);
+  await expect(scope.getByRole('cell', { name: /Could not be checked.*analyst.*unknown/u })).toHaveCount(1);
   await expect(scope.getByRole('cell', { name: 'No typed provider outcome retained', exact: true })).toHaveCount(2);
   await scope.getByText('1 campaign domain without an inspected Case', { exact: true }).click();
   await expect(scope).toContainText('missing.example · object coverage unavailable');
@@ -85,7 +86,12 @@ test('operations object scope is independent of report time window and excluded 
   const preparation = await holdFixtureResponse(page, url => url.pathname === workerPath, {
     status: 200, contentType: 'text/javascript', body: await readFile(`frontend/build${workerPath}`),
   });
-  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: records() } }, { destination: '/monitor', clearStorage: true });
+  // A small review runs synchronously. Exercise the real worker boundary
+  // without changing the three Cases that define the report's scope.
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: records() },
+    'whoisleuth-bulk-sessions-v1': richBulkSessionStore(400),
+  }, { destination: '/monitor', clearStorage: true });
   await preparation.received;
   const disclosure = page.locator('details.monitor-reports');
   const summary = disclosure.locator(':scope > summary');

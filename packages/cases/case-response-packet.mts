@@ -22,24 +22,10 @@ import { correctionDelivery, CASE_DELIVERY_RECEIPT_LIMITATION } from './case-pac
 import { caseSelectedEvidenceSourceLimitations } from './case-evidence-links.mts';
 import { sameCaseResponseObject } from './case-response-object.mts';
 import {
-  assertBoundedJsonStructure,
-} from '../analysis/bounded-json.mts';
-import {
-  CASE_RESPONSE_PACKET_SCHEMA,
-  CASE_RESPONSE_PACKET_VERSION,
-  CASE_RESPONSE_REVIEW_INPUTS_SCHEMA,
-  CASE_RESPONSE_REVIEW_INPUTS_VERSION,
-  MAX_ABUSE_CATEGORY_LENGTH,
-  MAX_ABUSIVE_URLS,
-  MAX_AFFECTED_PARTY_LENGTH,
-  MAX_EXACT_URL_LENGTH,
-  MAX_RESPONSE_ACTION_HISTORY,
-  MAX_RESPONSE_ARTEFACT_REFERENCES,
-  MAX_RESPONSE_AUTHORISATION_CLOCK_SKEW_MS,
-  MAX_RESPONSE_CONTRADICTIONS,
-  MAX_RESPONSE_HARM_LENGTH,
-  MAX_RESPONSE_SELECTED_EVIDENCE,
-  SUPPORTED_CASE_RESPONSE_PACKET_VERSIONS,
+  CASE_RESPONSE_PACKET_SCHEMA, CASE_RESPONSE_PACKET_VERSION, CASE_RESPONSE_REVIEW_INPUTS_SCHEMA,
+  CASE_RESPONSE_REVIEW_INPUTS_VERSION, MAX_ABUSE_CATEGORY_LENGTH, MAX_ABUSIVE_URLS, MAX_AFFECTED_PARTY_LENGTH, MAX_CASE_EVIDENCE_PINS,
+  MAX_EXACT_URL_LENGTH, MAX_RESPONSE_ACTION_HISTORY, MAX_RESPONSE_ARTEFACT_REFERENCES, MAX_RESPONSE_AUTHORISATION_CLOCK_SKEW_MS,
+  MAX_RESPONSE_CONTRADICTIONS, MAX_RESPONSE_HARM_LENGTH, MAX_RESPONSE_SELECTED_EVIDENCE,
 } from '../contracts/case-portability.mts';
 import {
   SORTED_JSON_V2,
@@ -73,6 +59,10 @@ import {
 import {
   responseRouteFreshness,
 } from './response-route-freshness.mts';
+import { RESPONSE_PACKET_PROFILES } from './case-response-packet-profiles.mts';
+import { sha256 } from './case-response-packet-integrity.mts';
+export { verifyCaseResponsePacketIntegrity } from './case-response-packet-integrity.mts';
+export { RESPONSE_PACKET_PROFILES } from './case-response-packet-profiles.mts';
 
 export * from './case-response-packet-vocabulary.mts';
 
@@ -124,107 +114,6 @@ export const CASE_RESPONSE_PREFLIGHT_EVIDENCE_SCOPE = Object.freeze({
   lookupDecisionFacts: 'unavailable' as const,
   limitation: 'Lookup Decision Facts are transient and are not copied into saved Cases. Case-response preflight evaluates only explicit case-owned records and analyst-entered incident context; it does not reconstruct Decision Facts from weaker saved fields.',
 });
-
-export const RESPONSE_PACKET_PROFILES: readonly ResponsePacketProfile[] = Object.freeze([
-  {
-    id: 'registrar',
-    label: 'Registrar review',
-    audience: 'Domain registrar abuse or compliance team',
-    subjectPrefix: 'Reviewed domain abuse report',
-    requiredContactKind: 'registrar',
-    checklist: ['Confirm registrar of record', 'Include exact URLs and observation time', 'Review registrant-data necessity before sharing'],
-    evidenceOrder: ['Incident facts', 'Registration evidence', 'Selected observations', 'Action history'],
-    includedEvidence: ['Exact URLs', 'Observation time', 'Case disposition', 'Selected evidence pins', 'Registrar contact provenance'],
-    excludedEvidence: ['Raw WHOIS or RDAP payloads', 'Unselected contacts', 'Provider secrets', 'Unrelated analyst notes'],
-    redactions: ['Remove unnecessary personal registration data', 'Credential-bearing URLs are rejected; review query strings and fragments for secrets before sharing'],
-    attachments: ['Reviewed response packet', 'Optional normalised case report'],
-    followUpFields: ['Registrar reference', 'Acknowledgement time', 'Resolution or transfer outcome'],
-  },
-  {
-    id: 'registry',
-    label: 'Registry review',
-    audience: 'Domain registry abuse or compliance team',
-    subjectPrefix: 'Reviewed registry abuse report',
-    requiredContactKind: 'registry',
-    checklist: ['Confirm the registry is an appropriate escalation route', 'Include registrar response or reference when available', 'Disclose contradictory evidence'],
-    evidenceOrder: ['Incident facts', 'Registry publication', 'Prior escalation', 'Selected observations'],
-    includedEvidence: ['Exact URLs', 'Observation time', 'Registry contact provenance', 'Selected evidence pins', 'Prior action references'],
-    excludedEvidence: ['Raw registry payloads', 'Unselected contacts', 'Secrets', 'Unsupported ownership claims'],
-    redactions: ['Remove unnecessary personal registration data', 'Credential-bearing URLs are rejected; review query strings and fragments for secrets before sharing'],
-    attachments: ['Reviewed response packet', 'Optional normalised case report', 'Optional registrar reference'],
-    followUpFields: ['Registry reference', 'Registrar referral', 'Delegation or status outcome'],
-  },
-  {
-    id: 'network_hosting',
-    label: 'Hosting or network review',
-    audience: 'Hosting provider, CDN, network, or infrastructure operator',
-    subjectPrefix: 'Reviewed hosted-content abuse report',
-    requiredContactKind: 'network_hosting',
-    checklist: ['Confirm the observed endpoint and collection time', 'Avoid claiming the observed edge is the origin', 'Include exact affected URLs'],
-    evidenceOrder: ['Incident facts', 'Observed endpoint context', 'Selected web evidence', 'Action history'],
-    includedEvidence: ['Exact URLs', 'Observation time', 'Selected HTTP, TLS, DNS, or page-identity pins', 'Contact provenance'],
-    excludedEvidence: ['Raw response bodies', 'Cookies', 'Secrets', 'Unproven origin-host claims'],
-    redactions: ['Credential-bearing URLs are rejected; review query strings, fragments, cookies, and unrelated contacts before sharing'],
-    attachments: ['Reviewed response packet', 'Optional normalised case report'],
-    followUpFields: ['Provider ticket', 'Content status', 'Infrastructure change outcome'],
-  },
-  {
-    id: 'security_contact',
-    label: 'Security contact review',
-    audience: 'Published security contact or affected service security team',
-    subjectPrefix: 'Reviewed security finding',
-    requiredContactKind: 'security_txt',
-    checklist: ['Confirm the contact policy covers this report', 'Respect the published communication policy', 'Separate observed facts from hypotheses'],
-    evidenceOrder: ['Incident facts', 'Selected observations', 'Analyst reasoning', 'Action history'],
-    includedEvidence: ['Exact URLs', 'Observation time', 'Selected evidence pins', 'Contact source and limitations'],
-    excludedEvidence: ['Raw upstream payloads', 'Secrets', 'Unselected case notes', 'Legal conclusions'],
-    redactions: ['Credential-bearing URLs are rejected; review query strings, fragments, tokens, personal data, and unrelated identifiers before sharing'],
-    attachments: ['Reviewed response packet', 'Optional normalised case report'],
-    followUpFields: ['Security reference', 'Triage acknowledgement', 'Remediation outcome'],
-  },
-  {
-    id: 'application_platform',
-    label: 'Platform report review',
-    audience: 'Application-platform safety, impersonation, commerce, or rights team',
-    subjectPrefix: 'Reviewed platform report',
-    requiredContactKind: 'application_platform',
-    checklist: ['Confirm the exact account or content URL', 'Choose the route matching the evidence and reporter authority', 'Review the provider notice before sharing identity or rights-owner details'],
-    evidenceOrder: ['Incident facts', 'Exact platform URLs', 'Selected observations', 'Rights or authority evidence', 'Action history'],
-    includedEvidence: ['Exact URLs', 'Observation time', 'Selected evidence pins', 'Route provenance and review deadline', 'Relevant rights or authority context'],
-    excludedEvidence: ['Raw upstream payloads', 'Secrets', 'Unselected personal data', 'Unsupported policy or legal conclusions'],
-    redactions: ['Credential-bearing URLs are rejected; review query strings, fragments, tokens, identity documents, and unrelated personal data before sharing'],
-    attachments: ['Reviewed response packet', 'Optional normalised case report'],
-    followUpFields: ['Provider reference', 'Acknowledgement time', 'Policy response', 'Independent observed effect'],
-  },
-  {
-    id: 'browser_blocklist',
-    label: 'Browser or blocklist review',
-    audience: 'Browser-safety, reputation, or blocklist reviewer',
-    subjectPrefix: 'Reviewed unsafe-site report',
-    requiredContactKind: null,
-    checklist: ['Use the recipient submission form or documented route manually', 'Include exact URLs and current observation time', 'Disclose source gaps and false-positive context'],
-    evidenceOrder: ['Exact URLs', 'Observed behaviour', 'Selected corroborating evidence', 'Limitations'],
-    includedEvidence: ['Exact URLs', 'Observation time', 'Observed harm', 'Selected evidence pins', 'Contradictions and cautions'],
-    excludedEvidence: ['Raw provider payloads', 'Secrets', 'Unselected personal data', 'Automated maliciousness claims'],
-    redactions: ['Credential-bearing URLs are rejected; review query strings, fragments, tokens, and unrelated contacts before sharing'],
-    attachments: ['Reviewed response packet', 'Optional normalised case report'],
-    followUpFields: ['Submission reference', 'Review state', 'Listing or delisting outcome'],
-  },
-  {
-    id: 'internal_soc',
-    label: 'Internal SOC handoff',
-    audience: 'Internal security operations or incident-response team',
-    subjectPrefix: 'Reviewed domain investigation handoff',
-    requiredContactKind: null,
-    checklist: ['Identify the internal owner', 'Separate verified facts, hypotheses, unknowns, and contradictions', 'Record the next reviewed action'],
-    evidenceOrder: ['Decision packet', 'Selected evidence', 'Incident facts', 'Action and investigation trail'],
-    includedEvidence: ['Case disposition', 'Selected evidence pins', 'Analyst decisions and assertions', 'Action history', 'Exact URLs when relevant'],
-    excludedEvidence: ['Raw upstream payloads', 'Secrets', 'Unselected personal data', 'Unsupported attribution'],
-    redactions: ['Credential-bearing URLs are rejected; review query strings, fragments, tokens, and unnecessary personal data before sharing'],
-    attachments: ['Reviewed response packet', 'Normalised case report when required by internal policy'],
-    followUpFields: ['Internal owner', 'Due date', 'Decision', 'Control or escalation outcome'],
-  },
-]);
 
 const RESPONSE_PROFILE_IDS = new Set<string>(RESPONSE_PACKET_PROFILE_IDS);
 
@@ -306,13 +195,28 @@ function selectedPacketAction(caseRecord: CaseRecord, input: CaseResponsePacketI
   return actionId ? caseRecord.actions.find((action) => action.id === actionId) ?? null : null;
 }
 
+/** Every distinct selected pin this Case retains, including any past the packet limit. A list longer than a Case can hold is not read. */
+function selectedEvidencePins(caseRecord: CaseRecord, value: unknown): CaseRecord['evidencePins'] {
+  if (!Array.isArray(value) || value.length > MAX_CASE_EVIDENCE_PINS) return [];
+  const selected = new Set(value.filter((id: unknown) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(id)));
+  return caseRecord.evidencePins.filter(pin => selected.has(pin.id));
+}
+
+function selectedEvidenceProblem(value: unknown, count: number): string | null {
+  if (Array.isArray(value) && value.length > MAX_CASE_EVIDENCE_PINS) {
+    return `${value.length} evidence selections were given, and a Case holds at most ${MAX_CASE_EVIDENCE_PINS} pins. Select the evidence again before continuing.`;
+  }
+  return count > MAX_RESPONSE_SELECTED_EVIDENCE
+    ? `${count} evidence pins are selected, and a packet holds at most ${MAX_RESPONSE_SELECTED_EVIDENCE}. Clear ${count - MAX_RESPONSE_SELECTED_EVIDENCE} before continuing.`
+    : null;
+}
+
 function assertAmendmentEvidence(caseRecord: CaseRecord, input: CaseResponsePacketInput): void {
   const action = selectedPacketAction(caseRecord, input);
-  const selected = new Set(Array.isArray(input.selectedEvidencePinIds) ? input.selectedEvidencePinIds : []);
-  assertPacketAmendmentSelection(caseRecord.actions, action?.id ?? null,
-    new Set(caseRecord.evidencePins.filter(pin => selected.has(pin.id)).map(pin => pin.id)));
+  const selectedPinIds = new Set(selectedEvidencePins(caseRecord, input.selectedEvidencePinIds).map(pin => pin.id));
+  assertPacketAmendmentSelection(caseRecord.actions, action?.id ?? null, selectedPinIds);
   if (action?.correction) correctionDelivery(caseRecord.actions, action, { caseId: caseRecord.id, target: caseRecord.domain,
-    profile: responsePacketProfile(input.profile).id, selectedPinIds: new Set(caseRecord.evidencePins.filter(pin => selected.has(pin.id)).map(pin => pin.id)) });
+    profile: responsePacketProfile(input.profile).id, selectedPinIds });
 }
 
 function packetActionLineage(caseRecord: CaseRecord, input: CaseResponsePacketInput) {
@@ -407,15 +311,7 @@ function bindPacketRoute(
 }
 
 function normalizeSelectedEvidence(caseRecord: CaseRecord, value: unknown): CaseResponsePacket['selectedEvidence'] {
-  if (!Array.isArray(value)) return [];
-  const ids = new Set<string>();
-  for (const candidate of value.slice(0, MAX_RESPONSE_SELECTED_EVIDENCE * 2)) {
-    if (typeof candidate === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(candidate)) ids.add(candidate);
-    if (ids.size >= MAX_RESPONSE_SELECTED_EVIDENCE) break;
-  }
-  return caseRecord.evidencePins
-    .filter((pin) => ids.has(pin.id))
-    .slice(0, MAX_RESPONSE_SELECTED_EVIDENCE)
+  return selectedEvidencePins(caseRecord, value)
     .map((pin) => ({
       id: pin.id,
       label: text(pin.label, 80),
@@ -476,6 +372,7 @@ function buildResponseReadiness(
 ): CaseResponsePacket['readiness'] {
   const profile = responsePacketProfile(input.profile);
   const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
+  const evidenceProblem = selectedEvidenceProblem(input.selectedEvidencePinIds, selectedEvidence.length);
   const { items: contradictions, total, open } = contradictionReviewSet;
   const observedAt = timestamp(input.observedAt);
   const age = observedAt ? observationAge(observedAt, generatedAt) : null;
@@ -538,8 +435,8 @@ function buildResponseReadiness(
     },
     {
       id: 'selected_evidence', label: 'Selected evidence',
-      state: !selectedEvidence.length ? 'not_provided' : selectedEvidence.every((item) => item.completeness === 'complete') ? 'complete' : 'partial',
-      detail: selectedEvidence.length ? `${selectedEvidence.length} evidence pin${selectedEvidence.length === 1 ? ' is' : 's are'} explicitly selected.` : 'No evidence pin is explicitly selected.',
+      state: !selectedEvidence.length ? 'not_provided' : !evidenceProblem && selectedEvidence.every((item) => item.completeness === 'complete') ? 'complete' : 'partial',
+      detail: evidenceProblem ?? (selectedEvidence.length ? `${selectedEvidence.length} evidence pin${selectedEvidence.length === 1 ? ' is' : 's are'} explicitly selected.` : 'No evidence pin is explicitly selected.'),
       requiredForAuthorisation: true,
       limitations: selectedEvidence.flatMap((item) => item.limitations).slice(0, 8),
     },
@@ -643,10 +540,12 @@ export function buildResponsePacketProfilePreview(
   const profile = responsePacketProfile(input.profile);
   const binding = bindPacketRoute(caseRecord, input, caseRecord.updatedAt);
   const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
+  const selectedCount = selectedEvidencePins(caseRecord, input.selectedEvidencePinIds).length;
+  const evidenceProblem = selectedEvidenceProblem(input.selectedEvidencePinIds, selectedCount);
   const missingEvidence = [
     ...(urlProblem ? [urlProblem] : !urls.length ? ['At least one exact HTTP(S) URL'] : []),
     ...(!timestamp(input.observedAt) ? ['Observation time'] : []),
-    ...(!normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds).length ? ['Explicitly selected evidence pin'] : []),
+    ...(evidenceProblem ? [evidenceProblem] : !selectedCount ? ['Explicitly selected evidence pin'] : []),
     ...(profile.id !== 'internal_soc' && binding.actionBinding.state !== 'selected'
       ? ['Selected retained Case action']
       : []),
@@ -684,6 +583,7 @@ export function buildCaseResponsePreflight(
   catch (error) { amendmentError = error instanceof Error ? error.message : 'Review this amendment and its retained evidence.'; }
   const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
   const selectedEvidence = normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds);
+  const evidenceProblem = selectedEvidenceProblem(input.selectedEvidencePinIds, selectedEvidence.length);
   const requiredComplete = Boolean(
     text(input.category, MAX_ABUSE_CATEGORY_LENGTH)
     && text(input.affectedParty, MAX_AFFECTED_PARTY_LENGTH)
@@ -713,10 +613,10 @@ export function buildCaseResponsePreflight(
     {
       id: 'evidence_pins',
       label: 'Selected evidence',
-      state: selectedEvidence.length ? 'pass' : 'caution',
-      detail: selectedEvidence.length
+      state: evidenceProblem ? 'block' : selectedEvidence.length ? 'pass' : 'caution',
+      detail: evidenceProblem ?? (selectedEvidence.length
         ? `${selectedEvidence.length} explicitly selected evidence pin${selectedEvidence.length === 1 ? '' : 's'} will remain separately attributable.`
-        : 'No evidence pin is selected for this exact draft; export remains a draft with a caution.',
+        : 'No evidence pin is selected for this exact draft; export remains a draft with a caution.'),
     },
     {
       id: 'analyst_decision',
@@ -951,21 +851,17 @@ function observationAge(observedAt: string, generatedAt: string): CaseResponsePa
   return { ageSeconds, band: 'over_seven_days', refreshRecommended: true };
 }
 
-async function sha256(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 export function buildCaseResponseReviewInputs(
   caseRecord: CaseRecord,
   input: CaseResponsePacketInput,
   generatedAt: string,
 ) {
+  const selectedEvidence = normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds);
+  const evidenceProblem = selectedEvidenceProblem(input.selectedEvidencePinIds, selectedEvidence.length);
+  if (evidenceProblem) throw new Error(evidenceProblem);
   assertAmendmentEvidence(caseRecord, input);
   const profile = buildResponsePacketProfilePreview(caseRecord, input);
   const category = text(input.category, MAX_ABUSE_CATEGORY_LENGTH);
-  const selectedEvidence = normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds);
   const contradictions = normalizeContradictions(caseRecord);
   const binding = bindPacketRoute(caseRecord, input, generatedAt);
   const readiness = buildResponseReadiness(input, generatedAt, binding.contacts, binding.recipientRoute, selectedEvidence, contradictions);
@@ -1067,31 +963,6 @@ function buildResponseAuthorisation(
       ...(!authorityReady ? ['Authority review must be complete before this packet can be authorised.'] : []),
     ],
   };
-}
-
-export async function verifyCaseResponsePacketIntegrity(packet: unknown): Promise<boolean> {
-  try {
-    assertBoundedJsonStructure(packet, 'Case-response packet');
-  } catch {
-    return false;
-  }
-  if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return false;
-  const root = packet as Record<string, unknown>;
-  const integrityValue = root.integrity;
-  if (!integrityValue || typeof integrityValue !== 'object' || Array.isArray(integrityValue)) return false;
-  const integrity = integrityValue as Record<string, unknown>;
-  const { integrity: _integrity, ...unsigned } = root;
-  if (
-    !SUPPORTED_CASE_RESPONSE_PACKET_VERSIONS.includes(root.schemaVersion as typeof SUPPORTED_CASE_RESPONSE_PACKET_VERSIONS[number])
-    || integrity.algorithm !== 'SHA-256'
-    || integrity.canonicalization !== SORTED_JSON_V2
-    || integrity.scope !== 'packet excluding integrity'
-    || typeof integrity.digestSha256 !== 'string'
-    || !/^[a-f0-9]{64}$/u.test(integrity.digestSha256)
-  ) {
-    return false;
-  }
-  return integrity.digestSha256 === await sha256(canonicalArtifactJsonV2(unsigned));
 }
 
 export async function buildCaseResponsePacket(

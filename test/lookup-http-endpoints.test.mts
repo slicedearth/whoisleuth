@@ -17,6 +17,8 @@ import { LOOKUP_PROGRESS_CONTENT_TYPE } from '../lib/lookup-progress-http.mts';
 import { plannedLookupProgressSources } from '../lib/lookup-source-progress.mts';
 import { MAX_LOOKUP_SELECTION_BODY_BYTES } from '../lib/lookup-selected-request.mts';
 import { createPortableOperationStore, initialisePortableOperationState } from '../lib/server/portable-operation-state.mts';
+import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-monitor-protocol.mts';
+import { SCHEDULED_MONITOR_VERSION_MISMATCH, wrapScheduledMonitorCommand } from '../packages/monitoring/scheduled-monitor-command.mts';
 import { runPortableOperations } from '../tools/portable-operations.mts';
 
 process.env.SITE_PASSWORD ||= 'fixture-stream-password';
@@ -70,8 +72,14 @@ test('portable monitoring routes keep request admission and share only configure
   assert.equal(oversized, 413);
   assert.equal((await store.read(env.WHOISLEUTH_SCHEDULED_MONITOR_NAMESPACE)).value, null);
 
-  const created = await request(JSON.stringify({ action: 'create', name: 'Selected watchlist', intervalHours: 24,
-    entry: { updatedAt: new Date().toISOString(), results: [{ domain: 'alpha.invalid', scanDepth: 'fast', availability: 'registered' }], baseline: [], history: [] } }));
+  const create = { action: 'create', name: 'Selected watchlist', intervalHours: 24,
+    entry: { updatedAt: new Date().toISOString(), results: [{ domain: 'alpha.invalid', scanDepth: 'fast', availability: 'registered' }], baseline: [], history: [] } };
+  // A page from a release without the command envelope is refused here as it is on the hosted function.
+  const earlier = await request(JSON.stringify(create));
+  assert.deepEqual([earlier.status, (await earlier.json()).errorCode], [409, SCHEDULED_MONITOR_VERSION_MISMATCH]);
+  assert.equal((await store.read(env.WHOISLEUTH_SCHEDULED_MONITOR_NAMESPACE)).value, null);
+  const change = (command: object) => request(JSON.stringify(wrapScheduledMonitorCommand(command)));
+  const created = await change(create);
   assert.equal(created.status, 200);
   assert.equal(created.headers.get('cache-control'), 'no-store');
   assert.equal((await created.json()).state.watchlists.length, 1);
@@ -88,6 +96,13 @@ test('portable monitoring routes keep request admission and share only configure
   const watchlist = (await read.json()).state.watchlists[0];
   assert.equal(watchlist.name, 'Selected watchlist');
   assert.ok(watchlist.lastRunAt);
+
+  // The standalone route deletes only the copy that was read, like the hosted function.
+  assert.equal((await change({ action: 'delete', id: watchlist.id })).status, 409);
+  assert.equal((await (await check('/api/scheduled-monitor', { headers: { cookie, origin } })).json()).state.watchlists.length, 1);
+  const deleted = await change({ action: 'delete', id: watchlist.id, expectedContent: scheduledWatchlistContentPrecondition(watchlist) });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual((await deleted.json()).state.watchlists, []);
 });
 
 const RESULT = { query: 'example.test', type: 'domain', registrableDomain: 'example.test', rdap: {}, whois: {},

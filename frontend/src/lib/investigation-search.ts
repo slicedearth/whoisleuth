@@ -1,10 +1,10 @@
 // Browser-only adapter for the pure investigation projection and search index.
 // It reads four bounded provider collections, never writes derived data, and
 // never sends retained values to the server.
-import { loadProfiles } from './brand-profiles';
-import { loadCampaigns } from './campaigns';
-import { loadCases } from './cases';
-import { loadRelationshipObservations } from './relationship-observations';
+import { loadProfiles } from './brand-profiles.ts';
+import { loadCampaigns } from './campaigns.ts';
+import { loadCases } from './cases.ts';
+import { loadRelationshipObservations } from './relationship-observations.ts';
 import { buildInvestigationProjection } from './analysis/investigation-projection.ts';
 import type { InvestigationProjection, InvestigationStoreName } from './analysis/investigation-projection.ts';
 import type { InvestigationProjectionInput } from './analysis/investigation-projection.ts';

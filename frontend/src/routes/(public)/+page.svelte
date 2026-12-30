@@ -30,7 +30,7 @@
 />
 
 <section class="hero">
-  <div class="hero-copy lens-field">
+  <div class="hero-copy">
     <p class="eyebrow page-kicker hero-kicker">Domain intelligence console</p>
     <h1>Understand a domain.<br><span>Before you act.</span></h1>
     <p class="lede">Compare registration, DNS and website evidence. Decide what to check next.</p>
@@ -71,7 +71,7 @@
 
 <section class="evidence" aria-labelledby="evidence-title" {@attach revealOnScroll}>
   <div class="section-intro"><h2 id="evidence-title">Follow the evidence behind a finding</h2><p>Collect relevant sources or start with supplied material. Compare observations, keep the useful evidence and choose what to share.</p></div>
-  <div class="evidence-grid">{#each evidenceSources as source}<article><h3>{source.title}</h3><div><p>{source.description}</p>{#if source.guide}<a class="evidence-guide" href={source.guide.href}>{source.guide.label} <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}</div></article>{/each}</div>
+  <div class="evidence-grid">{#each evidenceSources as source}<article><h3>{source.title}</h3><div><p>{source.description}</p>{#if source.guide}<a class="evidence-guide" href={source.guide.href}>{source.guide.label}</a>{/if}</div></article>{/each}</div>
 </section>
 
 <section class="learn" aria-labelledby="learn-title" {@attach revealOnScroll}>
@@ -98,28 +98,12 @@
     align-self:end;
     min-width:0;
     padding-bottom:6px;
-    --lens-centre:76% 41%;
-  }
-  @media screen and (min-width:981px) and (forced-colors:none){
-    .hero-copy.lens-field::before {
-      --size:min(25cqi,6rem);
-      --lens-centre:38% 38%;
-      --lens-line:rgb(var(--interface-accent-rgb) / .12);
-      inset:auto 0 calc(100% + .5rem) auto;
-      width:var(--size);
-      aspect-ratio:1;
-      background:
-        radial-gradient(circle at var(--lens-centre),transparent 20%,var(--lens-line) 20.6%,transparent 21.1% 29%,var(--lens-line) 29.5%,transparent 30%),
-        radial-gradient(circle at var(--lens-centre),rgb(var(--interface-accent-rgb) / .07),transparent 48%),
-        linear-gradient(45deg,transparent 48%,var(--lens-line) 48% 52%,transparent 52%) 99% 99% / 44% 44% no-repeat;
-      mask-image:radial-gradient(ellipse 70% 76% at center, #000 36%, transparent);
-    }
   }
   /* The desktop masthead already carries the descriptor beside the wordmark. */
   .hero-kicker {display:none;margin:0 0 16px}
   .hero h1 {
     margin:0 0 18px;
-    font:660 clamp(1.6rem,9cqi,3.65rem)/1.105 var(--font-heading);
+    font:660 clamp(1.6rem,9.55cqi,3.65rem)/1.105 var(--font-heading);
     letter-spacing:-.016em;
   }
   .hero h1 span {display:block;color:var(--accent)}
@@ -135,13 +119,13 @@
   }
   .lede {margin:0;max-width:42ch;color:var(--muted);font-size:clamp(1rem,1.45vw,1.16rem);line-height:1.6}
   .hero-actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px}
-  .hero-copy .hero-actions a {flex:1 1 130px;min-width:0;padding:9px 6px;font-size:.915rem}
+  .hero-copy .hero-actions a {flex:1 1 130px;min-width:0;max-width:14rem;padding:10px 6px;font-size:var(--text-sm)}
   .access-note {margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .hero-preview {container:homepage-preview / inline-size;grid-column:2;grid-row:1/3;min-width:0}
   .start-options {align-self:start;gap:0 clamp(.625rem,1.1vw,1rem);margin:0}
   .start-options :global(a) {display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--muted);font:550 var(--text-xs)/1.45 var(--font-sans);text-decoration:underline;text-underline-offset:.22em}
   .start-options :global(a:is(:hover,:focus-visible)){color:var(--accent)}
-  .local-tools{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:16px clamp(26px,4vw,54px);align-items:center;padding-block:30px;border-top:1px solid var(--rule-major)}
+  .local-tools{display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);gap:16px clamp(26px,4vw,54px);align-items:center;padding-block:30px;border-top:1px solid var(--rule-major)}
   .local-tools h2{font:650 var(--text-lg)/1.35 var(--font-sans);margin:0}
   .local-links{display:flex;align-items:center;flex-wrap:wrap;gap:0 20px}
   .local-links a{display:inline-flex;align-items:center;min-height:44px;font-size:var(--text-sm)}
@@ -153,14 +137,13 @@
   :global(:root[data-effects="minimal"]) :is(.evidence,.learn)::before{display:none}
   .section-intro{max-width:780px;margin-bottom:30px}.section-intro h2,.principles h2{margin:.3rem 0 .7rem;font:700 clamp(1.65rem,3.5vw,2.55rem) var(--font-heading);letter-spacing:var(--title-tracking)}.section-intro>p:not(.eyebrow),.principles p{color:var(--muted);line-height:1.65}
   .evidence{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(34px,7vw,82px);align-items:start}.evidence .section-intro{margin:0}.evidence-grid{display:grid}.evidence-grid article{display:grid;grid-template-columns:minmax(130px,.42fr) minmax(0,1fr);gap:24px;padding:18px 0;border-top:1px solid var(--border)}.evidence-grid article:last-child{border-bottom:1px solid var(--border)}.evidence-grid h3{margin:0;font:700 1rem var(--font-heading)}.evidence-grid p{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.65}
-  .evidence-grid article>div{min-width:0}.evidence-guide{display:inline-flex;align-items:center;gap:5px;min-height:44px;margin-top:4px;color:var(--accent);font:700 var(--text-xs) var(--font-sans)}
+  .evidence-grid article>div{min-width:0}.evidence-guide{display:inline-flex;align-items:center;text-decoration:underline;text-underline-offset:.2em;min-height:44px;margin-top:4px;color:var(--accent);font:700 var(--text-xs) var(--font-sans)}
   .principles{margin:35px 0;padding:clamp(24px,5vw,46px);box-shadow:none}.principles>div{max-width:780px}
   .all-resources{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-top:18px;color:var(--accent);font:700 var(--text-sm) var(--font-sans)}
   @media(max-width:980px){
     .hero{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;max-width:760px;margin-inline:auto}
     .hero-kicker{display:flex}
     .hero-copy{max-width:550px;padding:0 0 24px}
-    .hero-copy.lens-field::before{display:none}
     .hero-preview{grid-area:auto}
     .start-options{margin-top:14px}
   }

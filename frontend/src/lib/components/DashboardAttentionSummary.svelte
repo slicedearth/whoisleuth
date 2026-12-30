@@ -8,17 +8,12 @@
 
   let { summary }: { summary: DashboardAttentionSummary } = $props();
 
-  const metrics = $derived([
-    { label: 'Overdue', value: summary.overdue, detail: 'Review Items whose explicit due time has arrived.' },
-    { label: 'Needs re-review', value: summary.changedSinceReview, detail: 'Previous decisions need another review after evidence or eligibility changes, a due or expired decision, or an unavailable review clock.' },
-    { label: 'Expired decisions', value: summary.expired, detail: 'Time-bounded expectations or suppressions that have returned to review.' },
-    { label: 'Open Cases', value: summary.openCases, detail: 'Saved Cases whose Case status is not resolved.' },
-    { label: 'Watchlists', value: summary.watchlists, detail: 'Saved change-tracking lists, whether or not they currently project a change.' },
-  ]);
-  // An all-zero grid repeats the empty message; counts return as soon as any is non-zero.
-  const counts = $derived(metrics.filter(metric => metric.value > 0));
-  const empty = $derived(metrics.filter(metric => metric.value === 0));
-  const hasCounts = $derived(counts.length > 0);
+  const timing = $derived([
+    summary.overdue && `${summary.overdue} overdue`,
+    summary.changedSinceReview && `${summary.changedSinceReview} changed since review`,
+    summary.expired && `${summary.expired} expired ${summary.expired === 1 ? 'decision' : 'decisions'}`,
+  ].filter(Boolean).join(' · '));
+  const hasCounts = $derived(summary.openCases > 0 || summary.watchlists > 0 || summary.waiting > 0);
   const preview = $derived(summary.items.slice(0, DASHBOARD_ATTENTION_PREVIEW_SIZE));
   const commonReason = $derived(preview.length > 1 && preview.every(item =>
     item.source === preview[0]?.source && item.detail === preview[0]?.detail && !item.dueAt)
@@ -30,37 +25,33 @@
     <h2 id="dashboard-attention-title" tabindex="-1">Attention needed</h2>
     <a class="text-link" href={analystReviewAttentionHref()}>Open review inbox</a>
   </header>
-  {#if summary.attentionNeeded > 0}<p>{summary.attentionNeeded} {summary.limitedReview ? 'displayed' : 'retained'} review {summary.attentionNeeded === 1 ? 'item' : 'items'} awaiting attention.</p>{/if}
-  <div class="attention-body">
+  {#if timing}<p>{timing}</p>{/if}
   <div class="contributors">
     {#if preview.length}
-      {#if commonReason}<p class="shared-reason">{commonReason.source} · {commonReason.detail}</p>{/if}
-      <ol class={{ compact: Boolean(commonReason) }} aria-label="Items needing attention">
+      {#if commonReason}<p class="shared-reason">{commonReason.caseLink ? '' : `${commonReason.source} · `}{commonReason.detail}</p>{/if}
+      <ol aria-label="Items needing attention">
         {#each preview as item}
           {const record = $derived(item.caseLink)}
           {const reference = $derived(record && preview.some(other => other.caseLink?.domain === record.domain && other.caseLink.id !== record.id) ? caseNumber(record.id) : '')}
           <li>
-            <div class="subject">
+            <p>
               <a href={item.href} aria-label={reference ? `${item.title} · ${reference}` : undefined}>{item.title}</a>
+              {#if reference}<span>{reference}</span>{/if}
+              {#if !commonReason}<span>{item.detail}</span>{/if}
+              {#if item.dueAt}<span class="due">Due {formatEvidenceDate(item.dueAt)}</span>{/if}
+              {#if record}<span>{statusLabel(record.status)}, updated <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span>{/if}
+            </p>
+            <div class="destination">
               {#if record}
-                <span>{reference ? `${reference} · ` : ''}{statusLabel(record.status)} · Updated <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span>
-              {/if}
+                {const linkedCase = $derived(reference ? `${record.domain} · ${reference}` : record.domain)}
+                {#if item.savedNotesHref}<a href={item.savedNotesHref} aria-label={`Saved notes for ${linkedCase}`}>Saved notes</a>{/if}
+                <a href={caseWorkspaceHref(record.id)} aria-label={`Open Case for ${linkedCase}`}>Case</a>
+              {:else if !commonReason}<span>{item.source}</span>{/if}
             </div>
-            {#if record}
-              {const linkedCase = $derived(reference ? `${record.domain} · ${reference}` : record.domain)}
-              <div class="case-actions">
-                <a href={caseWorkspaceHref(record.id)}>Open Case<span class="sr-only"> for {linkedCase}</span></a>
-                {#if item.savedNotesHref}
-                  <a href={item.savedNotesHref}>Saved notes<span class="sr-only"> for {linkedCase}</span></a>
-                {/if}
-              </div>
-            {/if}
-            {#if !commonReason}<span class="source">{item.source}{#if item.dueAt} · Due {formatEvidenceDate(item.dueAt)}{/if}</span>
-            <small>{item.detail}</small>{/if}
           </li>
         {/each}
       </ol>
-      {#if summary.truncated || preview.length < summary.items.length}<p>Showing the first {preview.length} items. Open the review inbox for more.</p>{/if}
+      {#if preview.length < summary.attentionNeeded}<p>First {preview.length} of {summary.attentionNeeded}. Open the review inbox for the rest.</p>{/if}
     {:else if summary.limitedReview}
       <p>No displayed Review Item requires attention.</p>
     {:else}
@@ -68,64 +59,32 @@
     {/if}
     {#if summary.limitedReview}<p>The review inbox reached a display or source limit. Review counts do not cover omitted items.</p>{/if}
   </div>
-  {#if hasCounts}<div class="attention-grid" role="group" aria-label="Review counts">
-    {#each counts as metric}
-      <article>
-        <strong>{metric.value}</strong>
-        <span>{metric.label}</span>
-        <span class="sr-only">{metric.detail}</span>
-      </article>
-    {/each}
-    {#if empty.length}
-      <details>
-        <summary>Categories with no items ({empty.length})</summary>
-        {#each empty as metric}<p><strong>0</strong> {metric.label} · {metric.detail}</p>{/each}
-      </details>
-    {/if}
-  </div>{/if}
-  </div>
 </section>
 
 <style>
-  .attention { container-type:inline-size; min-width:0; display:grid; gap:6px; margin-bottom:var(--section-gap); padding:clamp(12px,1.6vw,20px); }
-  .attention>header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 16px; }
-  .attention>header a { display:flex; min-height:44px; align-items:center; font-size:var(--text-xs); font-weight:620; }
+  .attention { container-type:inline-size; min-width:0; margin-bottom:var(--section-gap); padding:clamp(12px,1.6vw,20px); }
+  .attention>header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 16px; }
+  .attention>header a { display:flex; min-height:44px; align-items:center; font-size:var(--text-sm); font-weight:620; }
   .attention h2 { margin:0; font-size:var(--text-lg); }
-  .attention >p { margin:-4px 0 6px; color:var(--muted); font-size:var(--text-xs); line-height:1.4; }
-  .attention-body { display:grid; gap:8px; min-width:0; }
+  .attention>p,.contributors>p { margin:0 0 8px; color:var(--muted); font-size:var(--text-sm); font-variant-numeric:tabular-nums; line-height:1.45; }
   .contributors { min-width:0; }
-  .attention-grid { display:flex; flex-wrap:wrap; gap:6px 16px; padding-top:10px; border-top:1px solid var(--border); }
-  .attention-grid article { display:flex; min-width:0; align-items:baseline; gap:6px; }
-  .attention-grid strong { font-variant-numeric:tabular-nums; font-size:var(--text-sm); }
-  .attention-grid span { color:var(--muted); font-size:var(--text-xs); overflow-wrap:anywhere; }
-  .contributors ol { margin:0; padding:0; list-style:none; }
-  .contributors li { display:grid; gap:3px 14px; align-items:baseline; padding:10px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
-  .contributors a { justify-self:start; color:var(--accent);font-size:var(--text-sm); font-weight:650; text-decoration:underline; text-underline-offset:.18em; }
-  .contributors .subject>a{font-size:var(--text-md,var(--text-sm));font-weight:680;text-decoration-thickness:.09em}
-  .contributors .case-actions a{color:var(--text);font-weight:500;text-decoration-color:var(--muted)}
-  .contributors .case-actions a:is(:hover,:focus-visible){color:var(--interface-accent)}
-  .subject { display:grid; min-width:0; gap:3px; }
-  .case-actions { display:flex; flex-wrap:wrap; gap:0 14px; }
-  .case-actions a { display:inline-flex; align-items:center; min-height:44px; font-size:var(--text-xs); }
-  .contributors span,.contributors small,.contributors>p { color:var(--muted); font-size:var(--text-xs); line-height:1.45; }
-  .contributors>p { margin:4px 0; }
-  .contributors a{font-weight:600;text-decoration-thickness:1px;text-decoration-color:color-mix(in srgb,currentColor 52%,transparent)}
-  .contributors a:is(:hover,:focus-visible){text-decoration-color:currentColor}
-  .contributors .shared-reason{margin-block:4px 10px}
-  .contributors .compact li{align-items:center;min-height:48px;padding:8px 0}
-  .attention-grid details{grid-column:1/-1;min-width:0;color:var(--muted);font-size:var(--text-xs)}
-  .attention-grid details[open]{flex-basis:100%}
-  .attention-grid summary{min-height:44px;align-content:center}
-  .attention-grid{align-items:center}
-  @container(min-width:430px) {
-    .contributors li { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
-    .contributors small { grid-column:1/-1; }
-    .contributors li:has(.case-actions) .source { grid-column:1; }
-    .contributors li:has(.case-actions) { align-items:center; row-gap:0; }
-    .case-actions { grid-column:2; grid-row:1; justify-self:end; }
-  }
-  @container(max-width:600px) {
-    .attention-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; }
-    .attention-grid span { font-size:var(--text-2xs); }
+  .contributors>p { margin:8px 0 0; }
+  .contributors>.shared-reason { margin:0 0 8px; }
+  ol { margin:0; padding:0; list-style:none; border-bottom:1px solid var(--border); }
+  /* The subject, its reason and where it opens share one line while they fit. */
+  li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 14px; align-items:center; min-height:52px; padding:6px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+  li p { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; min-width:0; margin:0; }
+  li a { color:var(--interface-accent); font-size:var(--text-sm); font-weight:600; text-decoration:underline; text-decoration-thickness:1px; text-decoration-color:color-mix(in srgb,currentColor 52%,transparent); text-underline-offset:.18em; }
+  li a:is(:hover,:focus-visible) { text-decoration-color:currentColor; }
+  li p>a { font-size:var(--text-md); font-weight:680; }
+  li span { color:var(--muted); font-size:var(--text-sm); line-height:1.4; }
+  li .due { color:var(--text); font-weight:620; }
+  .destination { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:0 14px; max-width:14rem; text-align:end; }
+  .destination a { display:inline-flex; align-items:center; min-height:44px; }
+  @container (max-width:430px) {
+    li:not(:has(.destination a)) { grid-template-columns:minmax(0,1fr); gap:4px; padding-block:10px; }
+    .destination { justify-content:flex-start; max-width:none; text-align:start; }
+    .destination span { font-size:var(--text-xs); }
+    .destination:empty { display:none; }
   }
 </style>

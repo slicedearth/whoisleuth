@@ -1,3 +1,4 @@
+import type { BulkSessionSourceCoverage } from './bulk-session-model.ts';
 import type { BulkRiskPresentation } from './bulk-route-model.ts';
 
 export type BulkReviewCockpitRow = Readonly<{
@@ -15,7 +16,7 @@ export type BulkReviewCockpitRow = Readonly<{
   trusted: boolean | null;
   profileContextReady: boolean;
   profileContextLimitation: string;
-  sourceCoverage: readonly { source: string; state: string }[];
+  sourceCoverage: readonly BulkSessionSourceCoverage[];
   error: string;
   caseRecord: { id: string; disposition: string } | null;
 }>;

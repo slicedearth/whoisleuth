@@ -4,12 +4,20 @@
     fetchScheduledMonitoring,
     mutateScheduledMonitoring,
     SCHEDULED_MONITOR_PRECONDITION_FAILED,
+    scheduledMutationResult,
     ScheduledMonitoringRequestError,
+    type ScheduledMutationResult,
     type ScheduledMonitoringCommand,
     type ScheduledMonitoringResponse,
     type ScheduledWatchlist,
   } from '#lib/scheduled-monitoring.ts';
   import type { Capability } from '#lib/capabilities.ts';
+  import OutstandingChanges from './OutstandingChanges.svelte';
+  import HostedWatchlistChoice from './HostedWatchlistChoice.svelte';
+  import { monitorChoiceDelivery, type MonitorChoice, type MonitorChoiceComparison, type MonitorChoiceNote, type SentMonitorChoice } from '#lib/monitor-choice-note.ts';
+  import { waitingWatchlistRows } from '#lib/analysis/watchlist-review-rows.ts';
+  import { watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
+  import { shorteningText } from '../../../../packages/workspace/watchlist-storage-review.mts';
   import { planHostedWatchlistRestore, type HostedWatchlistRestorePreview, type Watchlists } from '#lib/watchlists.ts';
   import { planHostedWatchlistReplacement, type HostedWatchlistReplacementPlan } from '../../../../packages/monitoring/scheduled-watchlist-replacement.mts';
 
@@ -32,6 +40,8 @@
   let response = $state<ScheduledMonitoringResponse | null>(null);
   let selectedLocal = $state('');
   let intervalHours = $state(24);
+  // The analyst chose or submitted this interval for the selected list. It then stays when the hosted lists are read again.
+  let intervalChosen = $state(false);
   let loading = $state(false);
   let busy = $state(false);
   let loaded = $state(false);
@@ -44,13 +54,14 @@
   let restoreHeading = $state<HTMLHeadingElement>();
   let restoreTrigger: HTMLButtonElement | null = null;
   // A replacement is reviewed before anything is sent. `source` keeps the path's own
-  // inputs so the same plan can be re-derived and compared before saving.
+  // inputs so the same plan can be re-derived and compared before saving. Its interval is
+  // the one that was asked for, or null to keep the hosted interval, whatever that is by then.
   // `delivery` records what happened to this exact review: not yet sent, refused by the
   // hosted precondition (never confirmable again), opened from a hosted snapshot that a
   // refusal showed to be out of date, or sent without a confirmed outcome.
   type ReplacementReview = Readonly<{
     plan: HostedWatchlistReplacementPlan;
-    source: Readonly<{ localName: string; changeInterval: boolean }>;
+    source: Readonly<{ localName: string; fromForm: boolean; interval: number | null }>;
     success: string;
     delivery: 'not_sent' | 'refused' | 'refresh_required' | 'unconfirmed';
     refusal: string;
@@ -68,6 +79,35 @@
   // a later snapshot is accepted. The refused watchlist keeps the server's exact refusal.
   let refusedSnapshot: Readonly<{ id: string; snapshot: number; refusal: string }> | null = null;
   const hosted = $derived(response?.state.watchlists || []);
+  // Set when the host answers in another version, until it answers in this one again.
+  let otherVersion = $state(false);
+  // By saved watchlist, the last change that was sent without a confirmed result, or null when only a note says that there was
+  // one. A later snapshot, or a refusal of another request, does not show that it was not saved. A confirmed save ends the doubt.
+  let unconfirmed = $state.raw<ReadonlyMap<string, SentMonitorChoice | null>>(new Map());
+  // The reload that a version mismatch needs would lose this choice, so a comparison note is offered for it.
+  const choice = $derived.by((): MonitorChoice | null => {
+    if (!otherVersion || !response || localSourceState !== 'ready') return null;
+    const localName = replacement?.source.localName ?? selectedLocal, entry = localWatchlists[localName];
+    const item = replacement ? hosted.find((candidate) => candidate.id === replacement?.plan.id) : selectedHosted;
+    if (!entry || entry.membershipRecovery || (replacement && !item)) return null;
+    // Selecting a scheduled list without a new interval is not a change yet.
+    if (!replacement && item?.intervalHours === intervalHours) return null;
+    const chosen = { entry, hostedId: item?.id ?? null, intervalHours: replacement ? wantedInterval(replacement) : intervalHours };
+    return { localName, entry, hosted: item ?? null, intervalHours: chosen.intervalHours, delivery: monitorChoiceDelivery(chosen, unconfirmed.get(localName)) };
+  });
+  let choiceNote = $state<ReturnType<typeof HostedWatchlistChoice>>();
+  let scheduleButton = $state<HTMLButtonElement>();
+  let comparedName = '';
+  let openReviews = $state<Record<string, boolean>>({});
+  // Each hosted list has one review that everyone signed in here shares, so no private decision or Brand applies.
+  const reviews = $derived(new Map(hosted.map((item) => {
+    const entry = { ...item.entry, domainMetadata: [] };
+    return [item.id, {
+      rows: waitingWatchlistRows({ [item.name]: entry }, new Date().toISOString()).lists.get(item.name) ?? [],
+      record: watchlistOutstanding(entry),
+      checked: new Map(entry.results.map((row) => [row.domain, row] as const)),
+    }] as const;
+  })));
   const selectedEntry = $derived(selectedLocal ? localWatchlists[selectedLocal] || null : null);
   const selectedHosted = $derived(selectedLocal
     ? hosted.find((item) => item.name.toLowerCase() === selectedLocal.toLowerCase()) || null
@@ -98,7 +138,7 @@
     }
   });
   $effect(() => {
-    if (selectedHosted) intervalHours = selectedHosted.intervalHours;
+    if (selectedHosted && !intervalChosen) intervalHours = selectedHosted.intervalHours;
   });
 
   function localNameFor(name: string) {
@@ -111,6 +151,11 @@
     return localName ? localWatchlists[localName] || null : null;
   }
 
+  /** What this review should ask for now. A later interval choice in the form counts while the form still shows the same list. */
+  function wantedInterval({ source }: ReplacementReview): number | null {
+    return source.fromForm && intervalChosen && selectedLocal === source.localName ? intervalHours : source.interval;
+  }
+
   /** Re-derive a reviewed plan from the current hosted and saved lists, or null if it no longer applies. */
   function currentPlan(review: ReplacementReview): HostedWatchlistReplacementPlan | null {
     const hostedItem = hosted.find((item) => item.id === review.plan.id);
@@ -119,28 +164,28 @@
     try {
       return planHostedWatchlistReplacement({
         hosted: hostedItem, localEntry,
-        intervalHours: review.source.changeInterval ? review.plan.intervalHours : undefined,
+        intervalHours: review.source.interval ?? undefined,
       });
     } catch { return null; }
   }
 
   const replacementStale = $derived(replacement !== null
-    && ((replacement.source.changeInterval && intervalHours !== replacement.plan.intervalHours)
+    && (wantedInterval(replacement) !== replacement.source.interval
       || JSON.stringify(currentPlan(replacement)) !== JSON.stringify(replacement.plan)));
 
-  async function openReplacement(item: ScheduledWatchlist, localName: string, changeInterval: boolean, trigger: HTMLElement | null) {
+  async function openReplacement(item: ScheduledWatchlist, source: ReplacementReview['source'], trigger: HTMLElement | null) {
     if (busy || loading) return;
-    const localEntry = localWatchlists[localName];
+    const localEntry = localWatchlists[source.localName];
     if (!localEntry) return;
     error = '';
     message = '';
     try {
-      const plan = planHostedWatchlistReplacement({ hosted: item, localEntry, intervalHours: changeInterval ? intervalHours : undefined });
+      const plan = planHostedWatchlistReplacement({ hosted: item, localEntry, intervalHours: source.interval ?? undefined });
       restorePreview = null;
       const stale = refusedSnapshot && refusedSnapshot.snapshot >= hostedSnapshot ? refusedSnapshot : null;
       const exact = stale?.id === item.id;
       replacement = {
-        plan, source: { localName, changeInterval }, success: `Updated the hosted snapshot for "${item.name}".`,
+        plan, source, success: `Updated the hosted snapshot for "${item.name}".`,
         delivery: stale ? (exact ? 'refused' : 'refresh_required') : 'not_sent',
         refusal: exact ? stale.refusal : '', refusedAtSnapshot: stale?.snapshot ?? 0,
       };
@@ -153,9 +198,14 @@
     }
   }
 
+  /** A comparison is drawn again after a refresh, so the button that opened a review may be gone. */
+  function focusReplacementTrigger() {
+    (replacementTrigger?.isConnected ? replacementTrigger : scheduleButton)?.focus();
+  }
+
   function cancelReplacement() {
     replacement = null;
-    replacementTrigger?.focus();
+    focusReplacementTrigger();
   }
 
   async function reviewReplacementAgain() {
@@ -170,7 +220,8 @@
     const current = replacement;
     const item = current ? hosted.find((candidate) => candidate.id === current.plan.id) : null;
     if (!current || !item) { cancelReplacement(); return; }
-    await openReplacement(item, current.source.localName, current.source.changeInterval, replacementTrigger);
+    // Only the request is kept: the lists, their differences and the content check are all planned again.
+    await openReplacement(item, { ...current.source, interval: wantedInterval(current) }, replacementTrigger);
   }
 
   function retired(review: ReplacementReview): boolean {
@@ -181,18 +232,20 @@
     const review = replacement;
     if (!review || busy || loading || retired(review)) return;
     if (replacementStale) return;
-    const { plan } = review;
-    const failed = await execute({
+    const { plan, source } = review, localEntry = localWatchlists[source.localName];
+    if (!localEntry) return;
+    const result = await execute({
       action: 'update', id: plan.id, entry: plan.entry,
-      ...(review.source.changeInterval ? { intervalHours: plan.intervalHours } : {}),
+      ...(source.interval === null ? {} : { intervalHours: source.interval }),
       expectedContent: plan.expectedContent,
     }, review.success);
+    settle(result, source.localName, { entry: localEntry, hostedId: plan.id, intervalHours: source.interval });
     if (replacement !== review) return;
-    if (!failed) {
+    if (result.outcome === 'committed') {
       replacement = null;
       await tick();
-      replacementTrigger?.focus();
-    } else if (failed === SCHEDULED_MONITOR_PRECONDITION_FAILED) {
+      focusReplacementTrigger();
+    } else if (result.code === SCHEDULED_MONITOR_PRECONDITION_FAILED) {
       // Retire this exact review at once and keep the server's refusal with it, independent
       // of the refresh that follows; only a fresh review can be confirmed afterwards.
       replacement = { ...review, delivery: 'refused', refusal: error, refusedAtSnapshot: hostedSnapshot };
@@ -201,11 +254,52 @@
       await tick();
       replacementHeading?.focus();
       await refresh();
-    } else if (failed !== 'busy') {
-      // The request was sent but no saved outcome was confirmed. Retrying repeats the same
-      // reviewed-content precondition, so a replacement that was saved is refused, not repeated.
+    } else if (result.outcome === 'unknown') {
+      // A deliberate retry keeps the reviewed-content precondition, so a saved
+      // replacement is refused, not repeated.
       replacement = { ...review, delivery: 'unconfirmed' };
     }
+  }
+
+  /** Keep what is known about a sent change. A saved one no longer needs the note that it was compared with. */
+  function settle({ outcome }: ScheduledMutationResult, localName: string, sent: SentMonitorChoice) {
+    if (outcome === 'committed') {
+      unconfirmed = new Map([...unconfirmed].filter(([name]) => name !== localName));
+      if (selectedLocal === localName) intervalChosen = false;
+      if (comparedName === localName) {
+        comparedName = '';
+        choiceNote?.forget();
+      }
+    } else if (outcome === 'unknown') {
+      unconfirmed = new Map([...unconfirmed, [localName, sent]]);
+    }
+  }
+
+  function accept(next: ScheduledMonitoringResponse) {
+    response = next;
+    hostedSnapshot += 1;
+    loaded = true;
+    otherVersion = false;
+  }
+
+  function reject(cause: unknown, fallback: string) {
+    error = cause instanceof Error ? cause.message : fallback;
+    if (cause instanceof ScheduledMonitoringRequestError && cause.otherVersion) otherVersion = true;
+  }
+
+  /** Start again from the current lists. A hosted copy opens its ordinary review; otherwise only the form is filled in. */
+  async function reviewChoice(note: MonitorChoiceNote, compared: MonitorChoiceComparison, trigger: HTMLElement) {
+    const { localName, item } = compared;
+    if (busy || loading || localName === null) return;
+    const chosenInterval = note.interval?.to ?? null;
+    if (note.delivery !== 'not_accepted' && !unconfirmed.has(localName)) unconfirmed = new Map([...unconfirmed, [localName, null]]);
+    comparedName = localName;
+    selectedLocal = localName;
+    intervalChosen = chosenInterval !== null;
+    if (chosenInterval !== null) intervalHours = chosenInterval;
+    if (item) { await openReplacement(item, { localName, fromForm: true, interval: chosenInterval }, trigger); return; }
+    await tick();
+    scheduleButton?.focus();
   }
 
   /** Returns true only when a hosted snapshot was received and accepted. */
@@ -217,41 +311,46 @@
     try {
       const next = await fetchScheduledMonitoring();
       if (generation !== requestGeneration) return false;
-      response = next;
-      hostedSnapshot += 1;
-      loaded = true;
+      accept(next);
       return true;
     } catch (cause) {
       if (generation !== requestGeneration) return false;
-      error = cause instanceof Error ? cause.message : 'Could not load hosted monitoring.';
+      reject(cause, 'Could not load hosted monitoring.');
       return false;
     } finally {
       if (generation === requestGeneration) loading = false;
     }
   }
 
-  /** Returns null on success, otherwise the bounded server error code (or 'error'). */
-  async function execute(command: ScheduledMonitoringCommand, success: string): Promise<string | null> {
-    if (busy || loading) return 'busy';
+  async function execute(command: ScheduledMonitoringCommand, success: string): Promise<ScheduledMutationResult> {
+    if (busy || loading) return scheduledMutationResult('busy');
     const generation = ++requestGeneration;
     busy = true;
     error = '';
     message = '';
     try {
       const next = await mutateScheduledMonitoring(command);
-      if (generation !== requestGeneration) return 'superseded';
-      response = next;
-      hostedSnapshot += 1;
-      loaded = true;
+      if (generation !== requestGeneration) return scheduledMutationResult('superseded');
+      accept(next);
       message = success;
-      return null;
+      return scheduledMutationResult('accepted');
     } catch (cause) {
-      if (generation !== requestGeneration) return 'superseded';
-      error = cause instanceof Error ? cause.message : 'Could not update hosted monitoring.';
-      return cause instanceof ScheduledMonitoringRequestError && cause.code ? cause.code : 'error';
+      if (generation !== requestGeneration) return scheduledMutationResult('superseded');
+      reject(cause, 'Could not update hosted monitoring.');
+      return scheduledMutationResult({ cause });
     } finally {
       if (generation === requestGeneration) busy = false;
     }
+  }
+
+  /** Mark exactly the shown changes as reviewed for everyone. A refused request keeps the panel and loads the newer changes. */
+  async function reviewChanges(item: ScheduledWatchlist, shown: readonly { domain: string; token: string }[]) {
+    const result = await execute({ action: 'review', id: item.id, reviews: shown.map(({ domain, token }) => ({ domain, token })) }, '');
+    if (result.outcome === 'committed') return;
+    const reason = result.code === 'busy' ? 'Another hosted change is still being saved. Try again when it is finished.' : error || 'The review was not confirmed. Refresh hosted monitoring before trying again.';
+    error = '';
+    if (result.code === SCHEDULED_MONITOR_PRECONDITION_FAILED) await refresh();
+    throw new Error(reason);
   }
 
   async function scheduleSelected() {
@@ -260,15 +359,17 @@
       return;
     }
     if (selectedHosted) {
-      await openReplacement(selectedHosted, selectedLocal, true, document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      await openReplacement(selectedHosted, { localName: selectedLocal, fromForm: true, interval: intervalChosen ? intervalHours : null }, document.activeElement instanceof HTMLElement ? document.activeElement : null);
       return;
     }
-    await execute({
+    const localName = selectedLocal, sent = { entry: selectedEntry, hostedId: null, intervalHours };
+    intervalChosen = true;
+    settle(await execute({
       action: 'create',
-      name: selectedLocal,
-      entry: selectedEntry,
-      intervalHours,
-    }, `Scheduled "${selectedLocal}" for hosted monitoring.`);
+      name: localName,
+      entry: sent.entry,
+      intervalHours: sent.intervalHours,
+    }, `Scheduled "${localName}" for hosted monitoring.`), localName, sent);
   }
 
   async function toggle(item: ScheduledWatchlist) {
@@ -279,7 +380,7 @@
   async function replace(item: ScheduledWatchlist, trigger: HTMLButtonElement) {
     const localName = localNameFor(item.name);
     if (!localName) return;
-    await openReplacement(item, localName, false, trigger);
+    await openReplacement(item, { localName, fromForm: false, interval: null }, trigger);
   }
 
   async function restore(item: ScheduledWatchlist, trigger: HTMLButtonElement) {
@@ -326,8 +427,15 @@
   }
 
   async function remove(item: ScheduledWatchlist) {
-    if (!confirm(`Delete the hosted copy of "${item.name}" and its hosted history? The saved watchlist is not deleted.`)) return;
-    await execute({ action: 'delete', id: item.id }, `Deleted the hosted copy of "${item.name}".`);
+    const waiting = reviews.get(item.id)?.rows.length ?? 0;
+    if (!confirm(`Delete the hosted copy of "${item.name}" and its hosted history?${waiting ? ` Unreviewed changes to ${waiting} ${waiting === 1 ? 'domain' : 'domains'} are deleted with it.` : ''} The saved watchlist is not deleted.`)) return;
+    const result = await execute({ action: 'delete', id: item.id, expectedContent: item.contentToken },
+      `Deleted the hosted copy of "${item.name}".`);
+    if (result.code !== SCHEDULED_MONITOR_PRECONDITION_FAILED) return;
+    // Load what the deletion would have removed unseen. The next confirmation then counts it.
+    const refusal = error;
+    if (await refresh()) error = refusal;
+    else error = `${refusal} ${error || 'Refresh hosted monitoring first.'}`;
   }
 
   function intervalLabel(hours: number) {
@@ -363,6 +471,10 @@
         <h3 id="restore-preview-title" bind:this={restoreHeading} tabindex="-1">Review hosted restore: {restorePreview.name}</h3>
         <p>The hosted snapshot replaces current evidence and history. All local active domains, candidate records and Brand contexts remain. Restoring does not run a scan.</p>
         <p>{restorePreview.retained.length} retained · {restorePreview.added.length} added · {restorePreview.removed.length} removed. The next Bulk queue contains {restorePreview.retained.length + restorePreview.added.length} of {restorePreview.capacity} permitted domains.</p>
+        {#if restorePreview.waiting.after !== restorePreview.waiting.before || restorePreview.waiting.reviewedThere}
+          <p>{restorePreview.waiting.after} {restorePreview.waiting.after === 1 ? 'domain' : 'domains'} will have changes awaiting review here; {restorePreview.waiting.before} {restorePreview.waiting.before === 1 ? 'has' : 'have'} now.{#if restorePreview.waiting.reviewedThere}{' '}This includes {restorePreview.waiting.reviewedThere} already marked as reviewed in hosted monitoring, because a shared review does not count as your own.{/if}</p>
+        {/if}
+        {#if shorteningText(restorePreview.waiting.shortened)}<p>To fit the storage limit of this browser, this restore would shorten waiting changes. {shorteningText(restorePreview.waiting.shortened)}</p>{/if}
         {#each [{label:'Retained domains',domains:restorePreview.retained},{label:'Added domains',domains:restorePreview.added}] as group}
           <details><summary>{group.label} ({group.domains.length})</summary><ul>{#each group.domains as domain}<li>{domain}</li>{/each}</ul></details>
         {/each}
@@ -373,10 +485,12 @@
       {const plan = $derived(replacement.plan)}
       <section class="restore-preview replacement-preview" aria-labelledby="replacement-preview-title">
         <h3 id="replacement-preview-title" bind:this={replacementHeading} tabindex="-1">Review hosted replacement: {plan.name}</h3>
-        {#if replacement.delivery === 'refused'}
+        {#if replacement.delivery === 'refused' && unconfirmed.has(replacement.source.localName)}
+          <p class="error" role="alert">The hosted watchlist changed after review, so this request was refused. An earlier request had no confirmed result and may have been saved. This review can’t be sent again. Choose Review again to compare the saved watchlist with the current hosted watchlist.</p>
+        {:else if replacement.delivery === 'refused'}
           <p class="error" role="alert">{replacement.refusal || 'The hosted watchlist changed after review.'} No replacement was saved, and this review can’t be sent again. Choose Review again to compare the saved watchlist with the current hosted watchlist.</p>
         {:else if replacement.delivery === 'refresh_required'}
-          <p class="error" role="alert">Hosted monitoring refused a replacement reviewed from this hosted snapshot, so it may be out of date. Nothing was sent for this watchlist. Choose Review again to refresh hosted monitoring and review this replacement before saving.</p>
+          <p class="error" role="alert">Hosted monitoring refused a replacement reviewed from this hosted snapshot, so it may be out of date. This review was not sent. Choose Review again to refresh hosted monitoring and review this replacement before saving.</p>
         {:else if replacement.delivery === 'unconfirmed'}
           <p class="error" role="alert">The save request was sent, but no saved replacement was confirmed. Sending again repeats this review’s content check, so a replacement that was already saved, or any other hosted change, is refused rather than overwritten.</p>
         {/if}
@@ -386,6 +500,7 @@
           <details><summary>{group.label} ({group.domains.length})</summary>{#if group.domains.length}<ul>{#each group.domains as domain}<li>{domain}</li>{/each}</ul>{:else}<p>None.</p>{/if}</details>
         {/each}
         <dl class="replacement-effects">
+          <div><dt>Awaiting review</dt><dd>{plan.waiting.kept || plan.waiting.removed.length ? `Hosted changes to ${plan.waiting.kept} ${plan.waiting.kept === 1 ? 'domain stay' : 'domains stay'} for review.` : 'No hosted change is waiting for a review.'}{#if plan.waiting.removed.length}{' '}Unreviewed changes to {plan.waiting.removed.length} removed {plan.waiting.removed.length === 1 ? 'domain are' : 'domains are'} deleted: {plan.waiting.removed.join(', ')}.{/if}</dd></div>
           <div><dt>Interval</dt><dd>{plan.cadence.from === plan.cadence.to ? `${intervalLabel(plan.cadence.to)} (unchanged)` : `${intervalLabel(plan.cadence.from)} → ${intervalLabel(plan.cadence.to)}`}</dd></div>
           <div><dt>Hosted history</dt><dd>{plan.history.hostedEvents} saved hosted check{plan.history.hostedEvents === 1 ? '' : 's'}{plan.history.latestHostedCheck ? `, latest ${formatDate(plan.history.latestHostedCheck)},` : ''} replaced by {plan.history.replacementEvents} from this browser.{plan.history.prunedHostedEvents ? ` The count of ${plan.history.prunedHostedEvents} older pruned events is kept.` : ''}</dd></div>
           <div><dt>Active work</dt><dd>{plan.activeRun ? `The hosted scan in progress (${plan.activeRun.completed} of ${plan.activeRun.total} checked) stops, and its partial results are discarded.` : 'No hosted scan is in progress.'} {plan.enabled ? 'The next hosted scan becomes due when you save.' : 'The watchlist stays paused.'}</dd></div>
@@ -412,20 +527,20 @@
     <p class="hint" id="hosted-watchlist-audience">Anyone signed in to this deployment can view and manage hosted watchlists and their retained evidence.</p>
     <div class="schedule-form">
       <label>Saved watchlist
-        <select bind:value={selectedLocal} disabled={loading || busy || localSourceState !== 'ready' || !localNames.length}>
+        <select bind:value={selectedLocal} onchange={() => { intervalChosen = false; }} disabled={loading || busy || localSourceState !== 'ready' || !localNames.length}>
           <option value="">Choose a watchlist</option>
           {#each localNames as name}<option value={name}>{name} ({localWatchlists[name]?.results.length ?? 0})</option>{/each}
         </select>
       </label>
       <label>Interval
-        <select bind:value={intervalHours} disabled={loading || busy}>
+        <select bind:value={intervalHours} onchange={() => { intervalChosen = true; }} disabled={loading || busy}>
           <option value={6}>Every 6 hours</option>
           <option value={12}>Every 12 hours</option>
           <option value={24}>Daily</option>
           <option value={168}>Weekly</option>
         </select>
       </label>
-      <button class="primary" aria-describedby="hosted-watchlist-audience" onclick={scheduleSelected} disabled={loading || busy || localSourceState !== 'ready' || !selectedEntry || Boolean(selectedEntry.membershipRecovery)}>
+      <button class="primary" bind:this={scheduleButton} aria-describedby="hosted-watchlist-audience" onclick={scheduleSelected} disabled={loading || busy || localSourceState !== 'ready' || !selectedEntry || Boolean(selectedEntry.membershipRecovery)}>
         {selectedHosted ? 'Replace hosted snapshot' : 'Schedule watchlist'}
       </button>
     </div>
@@ -437,6 +552,8 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if recoveryMessage}<p class="recovery" role="status" aria-live="polite">{recoveryMessage} No malformed values were included in this status or displayed.</p>{/if}
     {#if message}<p class="message" role="status" aria-live="polite">{message}</p>{/if}
+    <HostedWatchlistChoice bind:this={choiceNote} {choice} hosted={otherVersion ? null : response?.state.watchlists ?? null}
+      localWatchlists={localSourceState === 'ready' ? localWatchlists : null} disabled={busy || loading} onreview={reviewChoice} {formatDate} {intervalLabel} />
 
     {#if hosted.length}
       <div class="hosted-list">
@@ -453,6 +570,17 @@
             </dl>
             {#if item.lastError}<p class="item-error">{item.lastError}</p>{/if}
             {#if item.prunedHistoryEvents}<p class="hint">{item.prunedHistoryEvents} older hosted history event{item.prunedHistoryEvents === 1 ? '' : 's'} pruned.</p>{/if}
+            {#if reviews.get(item.id)}
+              {const review = $derived(reviews.get(item.id)!)}
+              {const waiting = $derived(new Set(review.rows.map(row => row.domain)).size)}
+              <details class="hosted-review" bind:open={() => openReviews[item.id] ?? false, value => { openReviews[item.id] = value; }}>
+                <summary>{waiting ? `Changes awaiting review: ${waiting} ${waiting === 1 ? 'domain' : 'domains'}` : 'No recorded change awaits review'}</summary>
+                {#if openReviews[item.id]}
+                  <OutstandingChanges id={`hosted-review-${item.id}`} name={item.name} rows={review.rows} entry={item.entry} record={review.record} checked={review.checked} shared
+                    disabled={loading || busy} onreview={shown => reviewChanges(item, shown)} />
+                {/if}
+              </details>
+            {/if}
             <div class="toolbar actions">
               <button class="btn small" onclick={() => toggle(item)} disabled={loading || busy}>{item.enabled ? 'Pause' : 'Resume'}</button>
               <button class="btn small" aria-describedby="hosted-watchlist-audience" onclick={event => replace(item, event.currentTarget)} disabled={loading || busy || localSourceState !== 'ready' || !localEntryFor(item.name) || Boolean(localEntryFor(item.name)?.membershipRecovery)}>Replace from browser</button>
@@ -494,6 +622,9 @@
   .error,.item-error{color:var(--danger);font-size:var(--text-xs)}
   .hosted-list{display:grid;gap:10px;margin-top:18px}
   .hosted-list article{padding:15px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .hosted-review{margin-bottom:12px}
+  .hosted-review summary{cursor:pointer;font-size:var(--text-xs)}
+  .hosted-review[open] summary{margin-bottom:12px}
   .hosted-summary{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
   .hosted-summary>div{display:grid;gap:4px;min-width:0}
   .hosted-summary strong{overflow-wrap:anywhere}

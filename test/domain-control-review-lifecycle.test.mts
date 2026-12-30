@@ -9,6 +9,8 @@ import * as monitorModule from '../cli/domain-control-monitor.mts';
 import * as cliReviewModule from '../cli/domain-control-observations.mts';
 import { formatJsonDocument } from '../cli/formatters/json.mts';
 import * as jsonFormatterModule from '../cli/formatters/json.mts';
+import { validateWorkflowResult } from '../cli/investigation-artifacts.mts';
+import { buildInvestigationPlan } from '../cli/investigation-plan.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import * as nodeReviewModule from '../lib/domain-control-manifest.mts';
@@ -67,6 +69,7 @@ import { DOMAIN_CONTROL_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-co
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
 import { defineSchemaLifecycleFamily } from '../packages/contracts/schema-lifecycle.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
+import { schemaLifecycleShapeIssues } from '../tools/schema-lifecycle-repository.mts';
 
 const GENERATED_AT = '2026-08-20T00:00:00.000Z';
 
@@ -171,6 +174,72 @@ describe('domain-control review schema lifecycle', () => {
     assert.equal(cliReviewModule.buildCliDomainControlReview(
       rawById.get('cli-domain-control-review-input-v1')!, GENERATED_AT,
     ).version, CLI_DOMAIN_CONTROL_REVIEW_VERSION);
+  });
+
+  test('each frozen review holds exactly what its own version declares, and no other version accepts it', async () => {
+    const shapeOf = (schema: string, version: number) => {
+      const shape = DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE.metadata.shapes
+        .find((candidate) => candidate.schema === schema && candidate.versions.includes(version));
+      assert.ok(shape, `${schema} ${version}`);
+      return shape;
+    };
+    for (const [schema, prefix] of [
+      [DOMAIN_CONTROL_REVIEW_SCHEMA, 'domain-control-review-v'],
+      [CLI_DOMAIN_CONTROL_REVIEW_SCHEMA, 'cli-domain-control-review-v'],
+    ] as const) {
+      for (const version of [1, 2, 3]) {
+        const fixture = DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE.fixtures.find((candidate) => candidate.id === `${prefix}${version}`);
+        assert.ok(fixture, `${prefix}${version}`);
+        const document = JSON.parse(await readFile(new URL(`../${fixture.path}`, import.meta.url), 'utf8')) as Record<string, unknown>;
+        assert.deepEqual(schemaLifecycleShapeIssues(document, shapeOf(schema, version)), [], fixture.id);
+        for (const other of [1, 2, 3].filter((candidate) => candidate !== version)) {
+          assert.notDeepEqual(schemaLifecycleShapeIssues(document, shapeOf(schema, other)), [], `${fixture.id} against version ${other}`);
+        }
+        const { counts, limitations } = (schema === CLI_DOMAIN_CONTROL_REVIEW_SCHEMA ? document.review : document) as {
+          counts: Record<string, unknown>; limitations: unknown[];
+        };
+        assert.equal(Object.hasOwn(counts, 'not_due'), version === 3, fixture.id);
+        delete counts[Object.keys(counts)[0]!];
+        limitations.pop();
+        assert.equal(schemaLifecycleShapeIssues(document, shapeOf(schema, version)).length, 2, fixture.id);
+      }
+    }
+  });
+
+  test('reads back a review of CAA records that name no issuer', () => {
+    const caa = (values: readonly string[]) => nodeReviewModule.buildDomainControlManifest({
+      schema: DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA, version: DOMAIN_CONTROL_MANIFEST_INPUT_VERSION,
+      expiresAt: '2026-09-20T00:00:00.000Z', entries: [{ domain: 'example.test', caa: values }],
+    }, '2026-08-19T00:00:00.000Z');
+    const field = (review: { domains: readonly { comparisons: readonly { field: string; desired: readonly string[]; state: string }[] }[] }) =>
+      review.domains[0]!.comparisons.find((item) => item.field === 'caa')!;
+    for (const values of [
+      ['0 issue ";"'], ['0 issue ;'], ['0 issuewild ";"'], ['128 issue "ca.example;"'], ['0 issue ";"', '0 issuewild ca.example', '0 iodef mailto:review@example.test'],
+      ['0 issue "ca.example; policy=ev"'], ['0 issue ca.example'],
+    ]) {
+      const manifest = caa(values);
+      const review = nodeReviewModule.reviewDomainControlManifest({
+        schema: DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: DOMAIN_CONTROL_REVIEW_VERSION, manifest,
+        observations: [{ domain: 'example.test', fields: { caa: { state: 'observed', values, source: 'Saved DNS evidence', observedAt: GENERATED_AT } } }],
+      }, GENERATED_AT);
+      const saved = JSON.parse(formatJsonDocument(review));
+      assert.deepEqual(nodeReviewModule.validateDomainControlReviewDocument(saved), review, values.join(', '));
+      assert.equal(field(review).state, 'aligned');
+      assert.deepEqual(field(review).desired, manifest.entries[0]!.caa);
+      const step = buildInvestigationPlan('owned-domain-review', 'example.test', GENERATED_AT).steps.find((item) => item.command === 'domain-control')!;
+      assert.equal(validateWorkflowResult(step, saved, false).version, DOMAIN_CONTROL_REVIEW_VERSION);
+
+      // Only a CAA record in its own canonical form may keep that ending.
+      for (const change of [(item: string) => ` ${item}`, (item: string) => `${item}  `, (item: string) => `${item}\n`]) {
+        const altered = structuredClone(saved);
+        field(altered).desired = [change(field(altered).desired[0]!)];
+        assert.throws(() => nodeReviewModule.validateDomainControlReviewDocument(altered), /canonical/u);
+      }
+      const elsewhere = structuredClone(saved);
+      elsewhere.domains[0].comparisons.find((item: { field: string }) => item.field === 'mx').observed = ['0 issue ; '];
+      assert.throws(() => nodeReviewModule.validateDomainControlReviewDocument(elsewhere), /canonical/u);
+    }
+    assert.throws(() => caa(['0 issue ""']));
   });
 
   test('validates supported supplied manifest order and maximum DS and CAA presentations', () => {
@@ -305,9 +374,9 @@ describe('domain-control review schema lifecycle', () => {
         .map((bound) => [bound.id, bound.maximum, bound.handling]),
       [
         ['nameserver-input-text', MAX_DOMAIN_CONTROL_REVIEW_DOMAIN_INPUT_LENGTH, 'reject'],
-        ['nameserver-text', MAX_DOMAIN_CONTROL_DOMAIN_LENGTH, 'truncate'],
+        ['nameserver-text', MAX_DOMAIN_CONTROL_DOMAIN_LENGTH, 'reject'],
         ['tls-issuer-input-text', MAX_DOMAIN_CONTROL_REVIEW_TEXT_INPUT_LENGTH, 'reject'],
-        ['tls-issuer-text', MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH, 'truncate'],
+        ['tls-issuer-text', MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH, 'reject'],
         ['tls-spki-input-text', MAX_DOMAIN_CONTROL_REVIEW_SPKI_INPUT_LENGTH, 'reject'],
         ['tls-spki-text', DOMAIN_CONTROL_SPKI_SHA256_HEX_LENGTH, 'reject'],
       ],

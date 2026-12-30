@@ -10,6 +10,7 @@
     onpreload,
     id,
     initiallyExpanded = false,
+    inline = false,
   }: {
     title: string;
     description: string;
@@ -18,6 +19,8 @@
     onpreload?: () => void;
     id?: string;
     initiallyExpanded?: boolean;
+    /** Sits in a row of controls, with its content below the whole row. */
+    inline?: boolean;
   } = $props();
 
   let expanded = $state(untrack(() => initiallyExpanded));
@@ -27,10 +30,9 @@
   }
 </script>
 
-<section class="mobile-disclosure" {id}>
+<section class={['mobile-disclosure', { inline }]} {id}>
   <button
-    class="mobile-disclosure-toggle"
-    data-console-action={id === 'result-filters' ? 'filters' : undefined}
+    class={['mobile-disclosure-toggle', { 'utility-action': inline }]}
     type="button"
     aria-expanded={expanded}
     id={id ? `${id}-toggle` : undefined}
@@ -38,8 +40,8 @@
     onfocus={onpreload}
     onclick={toggle}
   >
-    <span><strong>{title}</strong><small>{description}</small></span>
-    <span aria-hidden="true"><DisclosureToggleIcon {expanded} /></span>
+    <span><strong>{title}</strong>{#if !inline}<small>{description}</small>{/if}</span>
+    {#if !inline}<span aria-hidden="true"><DisclosureToggleIcon {expanded} /></span>{/if}
   </button>
   {#if expanded}<div class="mobile-disclosure-content">{@render children()}</div>{/if}
 </section>
@@ -51,10 +53,9 @@
   .mobile-disclosure-toggle strong{overflow-wrap:anywhere;font:650 var(--text-sm) var(--font-sans)}
   .mobile-disclosure-toggle small{color:var(--muted);font-size:var(--text-xs);font-weight:400;line-height:1.4}
   .mobile-disclosure-toggle span:last-child{flex:0 0 auto;color:var(--accent)}
-  @media(max-width:700px){
-    :global(.result-tools) .mobile-disclosure-toggle{min-height:44px;gap:6px;padding:8px}
-    :global(.result-tools) .mobile-disclosure-toggle strong{font-size:var(--text-xs)}
-    :global(.result-tools) .mobile-disclosure-toggle[aria-expanded="false"] small{display:none}
-  }
+  .inline{display:contents}
+  .inline .mobile-disclosure-toggle{width:auto;min-height:44px;gap:6px;padding:0;border:0;background:none}
+  .inline .mobile-disclosure-toggle strong{color:var(--interface-accent)}
+  .inline .mobile-disclosure-content{flex:1 0 100%}
   .mobile-disclosure-content{min-width:0}
 </style>

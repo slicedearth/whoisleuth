@@ -30,7 +30,7 @@ test('contact handoff keeps the draft local and reveals only the selected role r
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ category: 'privacy', route: 'privacy@example.test' }),
+      body: JSON.stringify({ category: 'privacy', route: 'privacy!office+report@example.test' }),
     });
   });
   await page.route(
@@ -67,7 +67,7 @@ test('contact handoff keeps the draft local and reveals only the selected role r
   });
   await expect(challenge).toHaveCSS('width', '300px');
   expect(await fits()).toBe(true);
-  await expect(page.locator('body')).not.toContainText('privacy@example.test');
+  await expect(page.locator('body')).not.toContainText('privacy!office+report@example.test');
 
   await page.getByLabel('Subject').fill('A bounded privacy request');
   await page.getByLabel('Message').fill('This private draft must not cross the application boundary.');
@@ -87,6 +87,7 @@ test('contact handoff keeps the draft local and reveals only the selected role r
   ]);
   const draftLink = page.getByRole('link', { name: 'Open email draft' });
   await expect(draftLink).toBeVisible();
+  await expect(page.getByText('privacy!office+report@example.test', { exact: true })).toBeVisible();
   await expect(draftLink).toHaveAttribute(
     'href',
     /subject=A%20bounded%20privacy%20request&body=Contact%20category%3A%20Privacy%20request/u,
@@ -97,7 +98,7 @@ test('contact handoff keeps the draft local and reveals only the selected role r
   await page.getByLabel('Message').fill('Updated local message.');
   await expect(draftLink).toHaveAttribute(
     'href',
-    'mailto:privacy@example.test?subject=Updated%20local%20subject&body=Contact%20category%3A%20Privacy%20request%0A%0AUpdated%20local%20message.',
+    'mailto:privacy!office%2Breport@example.test?subject=Updated%20local%20subject&body=Contact%20category%3A%20Privacy%20request%0A%0AUpdated%20local%20message.',
   );
   expect(submissions).toEqual([{ category: 'privacy', token: 'fixture' }]);
   await expectNoHorizontalOverflow(page);

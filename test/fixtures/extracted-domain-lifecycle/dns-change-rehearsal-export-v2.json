@@ -1,0 +1,146 @@
+{
+  "schema": "whoisleuth.dns-change-rehearsal",
+  "schemaVersion": 2,
+  "generatedAt": "2026-08-20T00:00:00.000Z",
+  "domain": "example.test",
+  "reviewState": "unresolved",
+  "observed": {
+    "nameservers": [
+      "ns-before.example"
+    ],
+    "registryNameservers": [
+      "ns-before.example"
+    ],
+    "glue": [],
+    "ds": [],
+    "mx": [],
+    "caa": [],
+    "criticalAddresses": [],
+    "registrarLock": "unknown",
+    "tlsSpkiSha256": null,
+    "complete": true
+  },
+  "analystProposed": {
+    "nameservers": [
+      "ns-intended.example"
+    ],
+    "glue": [],
+    "ds": [
+      "251 13 2 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "mx": [],
+    "caa": [],
+    "criticalAddresses": [],
+    "dnssecChange": "rotate",
+    "registrarLockChange": "unchanged",
+    "certificateKeyChange": "unchanged",
+    "tlsSpkiSha256": null,
+    "certificateReplacementReady": false
+  },
+  "findings": [
+    {
+      "id": "intended_input",
+      "state": "ready",
+      "label": "Intended values fit the rehearsal contract",
+      "detail": "Every entered DNS record and public address was admitted to the bounded intended configuration."
+    },
+    {
+      "id": "current_evidence",
+      "state": "ready",
+      "label": "Current nameserver observations agree",
+      "detail": "The retained recursive resolver observation and registry nameserver publication are equivalent; no direct parent-server observation is inferred."
+    },
+    {
+      "id": "proposed_nameservers",
+      "state": "review",
+      "label": "Nameserver change proposed",
+      "detail": "1 proposed nameserver differ from the retained recursive observation."
+    },
+    {
+      "id": "glue",
+      "state": "ready",
+      "label": "No proposed in-bailiwick glue dependency",
+      "detail": "None of the proposed nameservers is inside the domain being changed."
+    },
+    {
+      "id": "ttl",
+      "state": "ready",
+      "label": "TTL preparation confirmed",
+      "detail": "The analyst confirmed that relevant TTL preparation was completed."
+    },
+    {
+      "id": "zone",
+      "state": "ready",
+      "label": "Proposed zone readiness confirmed",
+      "detail": "The analyst confirmed that the proposed authorities are already serving the intended zone."
+    },
+    {
+      "id": "dnssec",
+      "state": "review",
+      "label": "DNSSEC rotation needs overlap",
+      "detail": "Maintain the required overlap by publishing and validating the new signing material before retiring the previous DS or key according to the chosen rollover method."
+    },
+    {
+      "id": "ds",
+      "state": "unknown",
+      "label": "Current ds publication is unavailable",
+      "detail": "The intended set contains 1 record, but no compatible current observation was retained for comparison."
+    },
+    {
+      "id": "mx",
+      "state": "unknown",
+      "label": "MX routing is not represented",
+      "detail": "No intended mx routing set was entered. An empty field is not interpreted as a request to remove current records."
+    },
+    {
+      "id": "caa",
+      "state": "unknown",
+      "label": "CAA policy is not represented",
+      "detail": "No intended caa policy set was entered. An empty field is not interpreted as a request to remove current records."
+    },
+    {
+      "id": "critical_addresses",
+      "state": "unknown",
+      "label": "Critical address is not represented",
+      "detail": "No intended critical address set was entered. An empty field is not interpreted as a request to remove current records."
+    },
+    {
+      "id": "registrar_lock",
+      "state": "ready",
+      "label": "No registrar transfer-lock change declared",
+      "detail": "The retained evidence does not prove the lock state; this rehearsal makes no change to it."
+    },
+    {
+      "id": "certificate_key",
+      "state": "ready",
+      "label": "No certificate key change declared",
+      "detail": "No compatible leaf-certificate key fingerprint was retained; this rehearsal does not infer that a certificate is absent."
+    }
+  ],
+  "sequence": [
+    "Confirm the retained current parent, registry, and direct-authority evidence is fresh enough for the planned change.",
+    "Lower relevant TTLs and wait for the prior cache window when the operating plan requires it.",
+    "Publish the complete intended zone on every proposed authority and verify it directly.",
+    "Maintain the required DNSSEC overlap until old validation paths can be retired safely.",
+    "Submit the parent nameserver change only after all readiness gates are reviewed.",
+    "Re-run a complete external check after the change and keep failed or location-dependent observations inconclusive."
+  ],
+  "rollback": [
+    "Retain the previous nameserver, glue, zone, DS, registrar-lock state, and certificate key fingerprint in the approved change record.",
+    "Define the condition that triggers rollback before making a parent or DNSSEC change.",
+    "Restore the last reviewed parent and DNSSEC publication only through the registry or DNS provider control plane.",
+    "Verify the rolled-back state directly and through recursive observations; cached disagreement can persist temporarily."
+  ],
+  "unknowns": [
+    "Current ds publication is unavailable: The intended set contains 1 record, but no compatible current observation was retained for comparison.",
+    "MX routing is not represented: No intended mx routing set was entered. An empty field is not interpreted as a request to remove current records.",
+    "CAA policy is not represented: No intended caa policy set was entered. An empty field is not interpreted as a request to remove current records.",
+    "Critical address is not represented: No intended critical address set was entered. An empty field is not interpreted as a request to remove current records."
+  ],
+  "limitations": [
+    "This is a local planning aid. It does not change DNS, query a provider account, submit a registry update, or verify authorisation.",
+    "Entered nameservers, glue, registrar-lock intent, and replacement key fingerprint are analyst assertions, not observed evidence.",
+    "Point-in-time observations and generic sequencing cannot replace the registry, DNS operator, and DNSSEC rollover procedures for the affected zone.",
+    "A ready rehearsal means the entered gates are represented; it does not guarantee propagation, correctness, availability, or a successful change."
+  ]
+}

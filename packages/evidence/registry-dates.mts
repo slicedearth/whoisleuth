@@ -272,6 +272,20 @@ export function registrationClockRejected(source: 'rdap' | 'whois', diagnostic: 
   return diagnostic.status === 'partial' && diagnostic[source === 'rdap' ? 'fetchedAt' : 'queriedAt'] === null;
 }
 
+/** When one server in a WHOIS chain gave its own answer, so that its contact never takes another server's time.
+ * Null when that time is missing, is after the boundary, or does not follow the queries before it. */
+export function whoisAnswerTime(chain: unknown, hop: unknown, boundary?: unknown): string | null {
+  if (!Array.isArray(chain) || typeof hop !== 'number' || !Number.isInteger(hop) || hop < 1 || hop >= chain.length) return null;
+  let previous = '', time: string | null = null;
+  for (const answer of chain.slice(0, hop + 1) as (Publication | null | undefined)[]) {
+    if (typeof answer?.server !== 'string' || !answer.server.trim()) return null;
+    time = answer.queriedAt == null ? null : normalizeExplicitIsoTimestamp(answer.queriedAt);
+    if (answer.queriedAt != null && (!time || time < previous)) return null;
+    previous = time ?? previous;
+  }
+  return chain[hop].error == null ? registrationTime(time, boundary ?? time).observedAt : null;
+}
+
 /** A cleared or contradictory clock must not be treated like a field omitted
  * by an older writer. The empty string keeps registrationDate constrained. */
 export function rdapPublicationTime(source: Publication, diagnostic: Publication, boundary?: unknown) {

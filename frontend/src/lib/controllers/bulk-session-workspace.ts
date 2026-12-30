@@ -9,6 +9,7 @@ import { summarizeBulkProfileContexts } from '../analysis/bulk-session-model.ts'
 import type { BulkSession, BulkSessionSavePreview } from '../bulk-sessions.ts';
 import type { BrowserLocalCollectionLoadState } from '../browser-local-data-service.ts';
 import { failedLocalMutationOutcome } from '../local-mutation-outcome.ts';
+import { unavailableNextStep } from '../local-context-load.ts';
 import { MAX_BULK_SESSION_ROWS } from '../../../../packages/contracts/workspace-portability.mts';
 import { normalizeDomain } from '../../../../packages/evidence/domain-name.mts';
 import { bulkLookupTarget } from '../analysis/utils.ts';
@@ -254,7 +255,7 @@ export class BulkSessionWorkspace {
       await this.ensureLoaded();
       if (this.#disposed) return;
       if (this.#state.sourceState !== 'ready') {
-        this.setStatus('Saved Bulk sessions are unavailable. Reload before saving.');
+        this.setStatus(`Saved Bulk sessions are unavailable. ${unavailableNextStep(['bulk_sessions'], () => 'Reload before saving.')}`);
         return;
       }
       await this.#persist({

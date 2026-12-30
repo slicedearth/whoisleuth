@@ -57,6 +57,8 @@ import {
 } from '../packages/contracts/capability-manifest.mts';
 import { CLI_COMMAND_SEMANTICS } from '../packages/contracts/cli-command-semantics.mts';
 import { buildBulkCollectionPreflight, buildLookupCollectionPreflight } from '../frontend/src/lib/analysis/collection-preflight.ts';
+import { WORKFLOW_BOUNDARIES, checkWorkflowBoundaries } from '../tools/workflow-boundaries.mts';
+import { protectedDestinations, monitorViewNavigation, publicReferenceSectionNavigation } from '../frontend/src/lib/workspaces.ts';
 import { renderCapabilityManifestMarkdown } from '../tools/capability-manifest-renderer.mts';
 import { OUTPUT_PATH, retainedDocument, writeAtomically } from '../tools/capability-manifest.mts';
 
@@ -548,6 +550,24 @@ describe('canonical capability manifest', () => {
         assert.ok(capabilityForSourceId(source), source);
       }
     }
+  });
+
+  test('workflow inventory rejects an unreviewed route or a missing or repeated command', () => {
+    const workflowDestinations = [...new Set([
+      ...protectedDestinations.map(item => item.href),
+      ...monitorViewNavigation.flatMap(group => group.views.map(({ view }) =>
+        view === 'inbox' ? '/monitor' : '/monitor?view=' + view)),
+      ...publicReferenceSectionNavigation.map(item => item.href),
+    ])];
+    const check = (rows: typeof WORKFLOW_BOUNDARIES) =>
+      checkWorkflowBoundaries(CAPABILITY_MANIFEST, workflowDestinations, rows);
+    check(WORKFLOW_BOUNDARIES);
+    const first = WORKFLOW_BOUNDARIES[0]!;
+    assert.throws(() => check([...WORKFLOW_BOUNDARIES, first]), /repeated CLI entry/);
+    assert.throws(() => check(WORKFLOW_BOUNDARIES.slice(1)), /Unreviewed workflow entries: .*lookup/);
+    assert.throws(() => checkWorkflowBoundaries(CAPABILITY_MANIFEST, [...workflowDestinations, '/fixture']),
+      /Unreviewed workflow entries: .*fixture/);
+    assert.throws(() => check([{ ...first, difference: '' }]), /reason/);
   });
 
   test('keeps the generated contract byte-identical to its canonical renderer', () => {

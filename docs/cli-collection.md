@@ -25,7 +25,8 @@ their focused help. They do not use the hosted login or hosted usage controls.
 `lookup --plan` lists planned source families and disclosure targets before
 collection. An example target such as `example.test` is reserved for practice;
 the plan describes requests without sending them or saying they would succeed.
-`doctor` is offline unless `--network` is selected.
+`doctor` is offline unless `--network` is selected. With `--upgrade-from`, it
+runs no checks and gives a [fixed list of changes for scripts](cli.md#check-scripts-after-an-upgrade).
 
 For troubleshooting that you intend to share, use
 `whoisleuth doctor --summary-json > diagnostics.json`. This summary keeps numeric

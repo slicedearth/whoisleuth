@@ -62,6 +62,22 @@ test('registration history explains an imprecise date without implying a date wa
   if (captureVisualEvidenceEnabled()) await history.screenshot({ path: testInfo.outputPath('registration-history-390.png') });
 });
 
+test('registration history presents an unused WHOIS instant in UTC and retains its reported value', async ({ page }) => {
+  const fixture = sectionedLookupFixture(DOMAIN);
+  const reported = '2019-12-31T19:30:00.000Z';
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+    ...fixture, whois: { ...fixture.whois, parsed: { domain: DOMAIN, createdDate: reported } },
+  } }));
+  await page.goto('/lookup');
+  await page.locator('#query').fill(DOMAIN);
+  await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  await expandLookupFamilies(page);
+  const unused = page.getByRole('region', { name: 'Registration history' }).locator('[data-fact="created"] small').filter({ hasText: 'WHOIS reported' });
+  await expect(unused).toContainText('not used');
+  await expect(unused.locator('time')).toHaveAttribute('datetime', reported);
+  await expect(unused.locator('time')).toHaveText(/31 Dec 2019.*19:30:00 UTC/u);
+});
+
 test('web archive history shows captures and compares the earliest with the registration date', async ({ page }, testInfo) => {
   await enableArchiveCapability(page);
   let lookups = 0;

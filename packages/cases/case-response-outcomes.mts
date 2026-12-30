@@ -243,7 +243,7 @@ function normalizeClosure(
   if (!summary) return null;
   const createdAt = iso(item.createdAt, fallback, options);
   const responseObject = readCaseResponseObject(item.responseObject, options.sourceVersion);
-  const observedEffectReviewId = typeof item.observedEffectReviewId === 'string'
+  const reviewId = typeof item.observedEffectReviewId === 'string'
     && SAFE_ID_RE.test(item.observedEffectReviewId)
     && (!validReviewIds || validReviewIds.has(item.observedEffectReviewId))
     ? item.observedEffectReviewId
@@ -253,7 +253,12 @@ function normalizeClosure(
     && (!validActionIds || validActionIds.has(item.actionId))
     ? item.actionId
     : null;
-  const linkedReview = observedEffectReviewId ? linkContext.reviewEvidence?.get(observedEffectReviewId) : undefined;
+  const retainedReview = reviewId ? linkContext.reviewEvidence?.get(reviewId) : undefined;
+  // A review that names its object is evidence about that object only, not another one or the whole Case.
+  // An older review that names none stays linked: its scope is unknown, which is not a contradiction.
+  const otherObject = Boolean(retainedReview?.responseObject && !sameCaseResponseObject(retainedReview.responseObject, responseObject));
+  const linkedReview = otherObject ? undefined : retainedReview;
+  const observedEffectReviewId = otherObject ? null : reviewId;
   const reviewPredatesClosure = linkedReview !== undefined
     && Date.parse(linkedReview.observedAt) <= Date.parse(createdAt)
     && Date.parse(linkedReview.createdAt) <= Date.parse(createdAt);
@@ -266,7 +271,8 @@ function normalizeClosure(
     && !linkedProviderEvents.some((event) => Date.parse(event.occurredAt) <= Date.parse(createdAt)
       && (responseObject ? event.responseObjects?.some(object => sameCaseResponseObject(object, responseObject)) : !event.responseObjects?.length))) return null;
   const linkLimitations = [
-    ...(item.observedEffectReviewId != null && !observedEffectReviewId ? ['A malformed or dangling observed-effect review reference was omitted from this closure.'] : []),
+    ...(otherObject ? ['A review of a different object was omitted as support for this closure.']
+      : item.observedEffectReviewId != null && !observedEffectReviewId ? ['A malformed or dangling observed-effect review reference was omitted from this closure.'] : []),
     ...(item.actionId != null && !actionId ? ['A malformed or dangling response-action reference was omitted from this closure.'] : []),
   ];
   return {
@@ -290,6 +296,7 @@ export function buildCaseClosureLinkContext(
       state: review.state,
       observedAt: review.observedAt,
       createdAt: review.createdAt,
+      ...(review.responseObject === undefined ? {} : { responseObject: review.responseObject }),
     }] as const)),
     providerResolutionEvents: new Map(actions.map((action) => [action.id, action.history
       // Reconciliation can change projection, but not the identity of a retained

@@ -5,7 +5,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { openInboxReview, inboxReviewControls } from './console-navigation';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, expectCentredStatusMarks, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
+import { convertWorkspace, currentBrandProfileBrowserStore, expectCentredStatusMarks, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { PUBLIC_BRAND_PROFILE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { brandPostureObservationContext, normalizeBrandProfile } from '../packages/workspace/brand-profile-model.mts';
@@ -1008,6 +1008,7 @@ test('Brand Profile v6 change windows migrate to stable v7 identities and round-
     [PROFILES_KEY]: { version: PUBLIC_BRAND_PROFILE_SCHEMA_VERSION, profiles: [storedProfile] },
     [ACTIVE_KEY]: 'profile-1',
   });
+  await convertWorkspace(page);
   await openBrandWorkbench(page, 'baselines');
   const baseline = page.locator('#desired-posture-baseline');
   const existingWindow = baseline.locator('.change-window-row').first();

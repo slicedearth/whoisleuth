@@ -105,7 +105,7 @@ function addressDomain(value: string): string | null {
   const separators: number[] = [];
   for (const character of value) {
     if (escaped) {
-      candidate += character;
+      if (!commentDepth) candidate += character;
       escaped = false;
       continue;
     }

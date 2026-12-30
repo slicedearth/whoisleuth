@@ -4,7 +4,7 @@
 
 import { compactWatchlistResults } from './watchlist-history.mts';
 import { normalizeOpportunityModelVersion } from '../analysis/opportunity-scoring.mts';
-import { normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
+import { normalizeRetainedScore, normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorkspacePortableVersion, ordinaryWorkspaceRecord } from './hostile-input.mts';
 import {
@@ -81,12 +81,6 @@ export function shortlistStoreVersion(raw: unknown): number | null {
     : null;
 }
 
-function score(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, Math.min(100, Math.round(value)))
-    : null;
-}
-
 function timestamp(value: unknown, fallback: string = EPOCH): string {
   return normalizeExplicitIsoTimestamp(value) ?? fallback;
 }
@@ -117,20 +111,20 @@ export function normalizeShortlistRecord(
   if (!value) return null;
   const compact = compactWatchlistResults([value])[0];
   if (!compact) return null;
-  // Shortlist's published schema does not retain the newer local watch evidence, or a watch row's check time and sources.
+  // Shortlist's published schema does not retain the newer local watch evidence, or a watch row's sources, check time and what that time is based on.
   const {
-    hasExternalPasswordForm: _localWatchEvidence, observedAt: _checked, registrationSource: _source, registrationFieldSources: _fieldSources,
+    hasExternalPasswordForm: _localWatchEvidence, observedAt: _checked, observedAtBasis: _basis, registrationSource: _source, registrationFieldSources: _fieldSources,
     ...shortlistCompact
   } = compact;
-  const riskScore = score(value.riskScore);
+  const riskScore = normalizeRetainedScore(value.riskScore), opportunityScore = normalizeRetainedScore(value.opportunityScore);
   return {
     ...shortlistCompact,
     availability: typeof compact.availability === 'string' ? compact.availability : 'unknown',
     riskModelVersion: riskScore === null ? null : normalizeRiskModelVersion(value.riskModelVersion),
     riskScore,
     riskFactors: factors(value.riskFactors),
-    opportunityScore: score(value.opportunityScore),
-    opportunityModelVersion: score(value.opportunityScore) === null
+    opportunityScore,
+    opportunityModelVersion: opportunityScore === null
       ? null
       : normalizeOpportunityModelVersion(value.opportunityModelVersion),
     savedAt: timestamp(

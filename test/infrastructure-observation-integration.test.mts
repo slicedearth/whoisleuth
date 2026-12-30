@@ -66,6 +66,26 @@ test('Case retention, export and full projection preserve snapshot material whil
   assert.equal(reviewRetainedInfrastructureSnapshots(future).partial, true);
   assert.equal(reviewRetainedInfrastructureSnapshots(null).partial, true);
 });
+test('DNS outcomes retain their source health after import, storage and projection', () => {
+  const now = '2026-10-03T00:00:00.000Z';
+  for (const outcome of ['failed', 'not_checked', 'no_data', 'nxdomain'] as const) {
+    const source = fixture();
+    source.coverage.state = 'partial';
+    const dns = source.dns[2]!;
+    Object.assign(dns, { outcome, values: [], complete: true });
+    const imported = mergeExternalFindingsIntoCases([], convertInfrastructureObservation(source), now);
+    const cases = normalizeCaseStore(JSON.parse(serializeCaseStore(imported.cases)));
+    const projection = buildInvestigationProjection({ cases }, { generatedAt: now });
+    const row = projection.observations.find(item => item.limitations.some(text =>
+      text.startsWith(`Queried ${dns.queriedName} ${dns.type};`) && text.includes(`outcome ${outcome}.`)));
+    const conclusive = outcome === 'no_data' || outcome === 'nxdomain';
+    assert.equal(row?.status, conclusive ? 'success' : 'partial');
+    assert.equal(row?.complete, conclusive);
+    assert.equal(row?.observedAt, dns.observedAt);
+    assert.deepEqual(projection.observations.find(item => item.infrastructureObservation)?.infrastructureObservation, source);
+  }
+});
+
 test('existing offline review command reads exact snapshots and comparisons without collection', () => {
   const review = buildOfflineEvidenceReview(raw, '2026-10-03T00:00:00.000Z');
   assert.equal(review.kind, 'infrastructure'); assert.match(formatOfflineEvidenceReview(review), /Wildcard patterns are not enumerated/u);

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import {
+  assertPlaywrightExecution,
   renderPlaywrightResultSummary,
   summarizePlaywrightResults,
   isCleanPlaywrightRun,
+  playwrightReportedSpecFiles,
   readPlaywrightResultData,
   MAX_PLAYWRIGHT_RESULTS_BYTES,
 } from '../tools/playwright-results-summary.mts';
@@ -15,8 +18,12 @@ import {
   aggregatePlaywrightShardTimings,
   renderBrowserShardTimingSummary,
 } from '../tools/playwright-shard-aggregate.mts';
-import { PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS } from '../tools/playwright-execution-contract.mts';
-import { VERIFICATION_BROWSER_SHARD_COUNT, type VerificationTimingProfile } from '../tools/verification-timing-profile.mts';
+import { scheduledBrowserPlan, verifyScheduledBrowserShard } from '../tools/scheduled-browser-shard.mts';
+import { PLAYWRIGHT_PERFORMANCE_AUTHORITY_PROJECT, PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS } from '../tools/playwright-execution-contract.mts';
+import { criticalBrowserInventory } from '../tools/playwright-browser-requirements.mts';
+import { runPerformanceMeasurements } from '../tools/playwright-performance-authority.mts';
+import { parsePlaywrightTimingData, VERIFICATION_BROWSER_SHARD_COUNT, type VerificationTimingProfile } from '../tools/verification-timing-profile.mts';
+import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 
 function fixture(attachmentBody?: string) {
   return {
@@ -51,6 +58,214 @@ function fixture(attachmentBody?: string) {
     }],
   };
 }
+
+type Row = readonly [project: string, file: string, title?: string];
+const SETUP: Row = ['setup', 'auth.setup.ts'];
+/** A finished run as the reporter writes it, with every file reported relative to the browser test directory. */
+function execution(rows: readonly Row[], stats: object = {}) {
+  return {
+    errors: [], stats: { expected: rows.length, unexpected: 0, flaky: 0, skipped: 0, duration: 1_500, ...stats },
+    suites: rows.map(([projectName, file, title = 'works']) => ({
+      title: file, file, specs: [{
+        title, file, ok: true, tests: [{ projectName, expectedStatus: 'passed', status: 'expected', results: [{ status: 'passed', duration: 10, retry: 0, errors: [] }] }],
+      }],
+    })),
+  };
+}
+const rowsOf = (inventory: Readonly<Record<string, readonly string[]>>): Row[] => Object.entries(inventory)
+  .flatMap(([project, files]) => files.map((file): Row => [project, file.slice('e2e/'.length)]));
+
+describe('scheduled browser shards', () => {
+  function discovery(rows: Row[]) {
+    const report = execution(rows);
+    for (const suite of report.suites) for (const spec of suite.specs) for (const test of spec.tests) {
+      test.results = [];
+      test.status = 'skipped';
+    }
+    return { ...report, stats: { ...report.stats, expected: 0, skipped: rows.length } };
+  }
+
+  for (const lane of ['stress', 'firefox', 'webkit'] as const) {
+    test(`${lane} places each file once, retains setup and verifies each execution, not just totals`, () => {
+      const project = lane === 'stress' ? 'chromium' : lane;
+      const rows = ['auth', 'cases', 'workspace-recovery', 'new-file', 'new-file-2']
+        .flatMap(name => ['read', 'write'].flatMap(title => Array.from({ length: lane === 'stress' ? 10 : 1 },
+          (): Row => [project, name + '.spec.ts', title])));
+      const shards = scheduledBrowserPlan(lane, discovery([SETUP, ...rows]));
+      assert.deepEqual(shards.flatMap(shard => shard.files).sort(), [...new Set(rows.map(row => 'e2e/' + row[1]))].sort());
+      for (const shard of shards) {
+        const selected = rows.filter(row => shard.files.includes('e2e/' + row[1]));
+        verifyScheduledBrowserShard(shard.expected, execution([SETUP, ...selected.slice().reverse()]));
+        const substituted = selected.map((row, index): Row => index ? row : [row[0], row[1], 'write']);
+        assert.throws(() => verifyScheduledBrowserShard(shard.expected, execution([SETUP, ...substituted])), /planned test/u);
+        assert.throws(() => verifyScheduledBrowserShard(shard.expected, execution(selected)), /planned test/u);
+        assert.throws(() => verifyScheduledBrowserShard(shard.expected, execution([SETUP, ...selected.slice(1)])), /planned test/u);
+      }
+      if (lane === 'stress') assert.throws(() => scheduledBrowserPlan(lane, discovery([SETUP, ...rows.slice(1)])), /repeat count/u);
+      assert.throws(() => scheduledBrowserPlan(lane, discovery(rows)), /setup/u);
+    });
+  }
+});
+
+describe('browser execution evidence', () => {
+  const root = path.join(import.meta.dirname, '..');
+  const performance = { [PLAYWRIGHT_PERFORMANCE_AUTHORITY_PROJECT]: PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS };
+  const critical = criticalBrowserInventory(root);
+  const clean = (report: unknown) => isCleanPlaywrightRun(summarizePlaywrightResults(report));
+
+  test('a lane is complete only when each of its projects ran all of its specifications once', () => {
+    assert.deepEqual(Object.keys(critical), ['firefox', 'webkit']);
+    for (const lane of [performance, critical]) {
+      const complete = [SETUP, ...rowsOf(lane)];
+      assert.doesNotThrow(() => assertPlaywrightExecution(execution(complete), lane));
+      for (const [index, row] of complete.entries()) {
+        const without = execution(complete.filter((_, position) => position !== index));
+        assert.equal(clean(without), true, 'the summary alone cannot show what is absent');
+        assert.throws(() => assertPlaywrightExecution(without, lane), /does not cover/u, row.join(' '));
+      }
+      assert.throws(() => assertPlaywrightExecution(execution([SETUP]), lane), /does not cover/u);
+      assert.throws(() => assertPlaywrightExecution(execution([...complete, [complete[1]![0], 'auth.spec.ts']]), lane), /unexpected e2e\/auth\.spec\.ts/u);
+      assert.throws(() => assertPlaywrightExecution(execution([...complete, complete[1]!]), lane), /repeats a test/u);
+      assert.doesNotThrow(() => assertPlaywrightExecution(execution([...complete, [complete[1]![0], complete[1]![1], 'also works']]), lane));
+    }
+    const firefoxOnly = [SETUP, ...rowsOf(critical).filter(([project]) => project === 'firefox')];
+    assert.throws(() => assertPlaywrightExecution(execution(firefoxOnly), critical), /webkit: missing/u);
+    // The same specifications under another name are not the engine that was asked for.
+    const renamed = rowsOf(critical).map(([project, file]): Row => [project === 'webkit' ? 'chromium' : project, file]);
+    assert.throws(() => assertPlaywrightExecution(execution([SETUP, ...renamed]), critical), /webkit: missing/u);
+    assert.throws(() => assertPlaywrightExecution(execution([SETUP]), {}), /at least one project/u);
+    assert.throws(() => assertPlaywrightExecution(execution([SETUP]), { firefox: [] }), /at least one project/u);
+  });
+
+  test('a partial or contradictory report cannot be accepted for the part that passed', () => {
+    const complete = [SETUP, ...rowsOf(performance)];
+    for (const report of [
+      execution(complete, { expected: complete.length - 1, unexpected: 1 }), execution(complete, { expected: complete.length + 1 }),
+      execution(complete, { skipped: 1 }), execution(complete, { flaky: 1 }), { ...execution(complete), stats: undefined },
+    ]) {
+      assert.equal(clean(report), true, 'the readable rows all passed');
+      assert.throws(() => assertPlaywrightExecution(report, performance), TypeError);
+    }
+    type Fields = Record<string, unknown>;
+    type Change = (parts: Readonly<Record<'report' | 'suite' | 'spec' | 'test' | 'attempt', Fields>>) => void;
+    const changes: Readonly<Record<string, Change>> = {
+      'an unreadable suite': ({ report }) => { (report.suites as unknown[]).push(null); },
+      'unreadable specifications': ({ suite }) => { suite.specs = {}; },
+      'unreadable nested suites': ({ suite }) => { suite.suites = 'none'; },
+      'a missing error list': ({ report }) => { delete report.errors; },
+      'a specification that is not ok': ({ spec }) => { spec.ok = false; },
+      'a specification without its outcome': ({ spec }) => { delete spec.ok; },
+      'a specification without tests': ({ spec }) => { spec.tests = []; },
+      'a specification without a title': ({ spec }) => { delete spec.title; },
+      'a specification with a blank title': ({ spec }) => { spec.title = ' '; },
+      'a specification without a file': ({ spec }) => { delete spec.file; },
+      'an unreadable test': ({ spec }) => { spec.tests = [null]; },
+      'a test without a project': ({ test }) => { delete test.projectName; },
+      'an expected failure': ({ test }) => { test.expectedStatus = 'failed'; },
+      'a test without its expectation': ({ test }) => { delete test.expectedStatus; },
+      'a flaky test': ({ test }) => { test.status = 'flaky'; },
+      'a test without attempts': ({ test }) => { test.results = []; },
+      'an unreadable extra attempt': ({ test, attempt }) => { test.results = [attempt, null]; },
+      'a pass that holds an error': ({ attempt }) => { attempt.errors = [{ message: 'synthetic' }]; },
+      'a pass with a single error': ({ attempt }) => { attempt.error = { message: 'synthetic' }; },
+      'a retried pass': ({ attempt }) => { attempt.retry = 1; },
+      'a failed attempt': ({ attempt }) => { attempt.status = 'failed'; },
+    };
+    for (const [label, change] of Object.entries(changes)) {
+      const report = execution(complete), suite = report.suites.at(-1)!, spec = suite.specs[0]!, test = spec.tests[0]!;
+      assert.doesNotThrow(() => assertPlaywrightExecution(report, performance));
+      change({ report, suite, spec, test, attempt: test.results[0]! });
+      assert.throws(() => assertPlaywrightExecution(report, performance), TypeError, label);
+      assert.doesNotThrow(() => summarizePlaywrightResults(report), label);
+    }
+  });
+
+  test('execution evidence keeps the bounds of a summary, and the other readers still accept a compact report', () => {
+    const complete = [SETUP, ...rowsOf(performance)];
+    const [, first] = complete;
+    const sized = (total: number) => execution([...complete, ...Array.from({ length: total - complete.length }, (_, index): Row => [first![0], first![1], `case ${index}`])]);
+    const nested = (levels: number) => {
+      const report = execution(complete);
+      for (let level = 1; level < levels; level += 1) report.suites = [{ title: 'group', file: '', specs: [], suites: report.suites }] as never;
+      return report;
+    };
+    for (const [within, beyond] of [[sized(4_000), sized(4_001)], [nested(32), nested(33)]]) {
+      assert.equal(clean(within), true);
+      assert.doesNotThrow(() => assertPlaywrightExecution(within, performance));
+      assert.equal(clean(beyond), false);
+      assert.throws(() => assertPlaywrightExecution(beyond, performance), /bound/u);
+    }
+    // Discovery and timing data identify files. They never needed the fields that prove an outcome.
+    const compact = { stats: { expected: 1, unexpected: 0, flaky: 0, skipped: 0 }, suites: [{ specs: [{ file: 'cases.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed', duration: 10 }] }] }] }] };
+    assert.deepEqual([...parsePlaywrightTimingData(compact)], [['e2e/cases.spec.ts', 10]]);
+    assert.deepEqual(playwrightReportedSpecFiles(compact), ['e2e/cases.spec.ts']);
+    assert.throws(() => assertPlaywrightExecution(compact, { chromium: ['e2e/cases.spec.ts'] }), TypeError);
+  });
+
+  test('the performance command accepts the report of its own run and nothing older', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'browser-performance-run-'));
+    const complete = execution([SETUP, ...rowsOf(performance)]);
+    try {
+      const measure = (report: unknown, status = 0, environment: NodeJS.ProcessEnv = {}) => {
+        let started: readonly string[] = [];
+        const result = () => runPerformanceMeasurements(environment, (args, child) => {
+          started = args;
+          const filename = child.PLAYWRIGHT_JSON_OUTPUT_FILE!;
+          assert.equal(existsSync(filename), false, 'an earlier report is gone before the run starts');
+          if (report) {
+            mkdirSync(path.dirname(filename), { recursive: true });
+            writeFileSync(filename, JSON.stringify(report));
+          }
+          return status;
+        }, directory);
+        return { result, started: () => started };
+      };
+      const local = measure(complete);
+      assert.equal(local.result(), 0);
+      assert.ok(local.started().some(argument => /^--reporter=.*json/u.test(argument)), 'a local run has to write the report as well');
+      const hosted = measure(complete, 0, { CI: '1' });
+      assert.equal(hosted.result(), 0);
+      assert.ok(!hosted.started().some(argument => argument.startsWith('--reporter')), 'the hosted configuration keeps its own reporters');
+      assert.throws(measure(null).result, /ENOENT|no such file/iu);
+      assert.throws(measure(execution([SETUP, ...rowsOf(performance).slice(0, 1)])).result, /missing e2e\/deferred-interactions/u);
+      assert.equal(measure(null, 3).result(), 3);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('a local run writes its report through the ordinary configuration, and half of the lane is refused although the runner succeeds', () => {
+    const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'browser-local-performance-')));
+    const runner = JSON.stringify(path.join(root, 'node_modules/@playwright/test/index.js'));
+    const environment = environmentWithoutV8Coverage();
+    for (const name of ['CI', 'WHOISLEUTH_E2E_USE_BUILD', 'WHOISLEUTH_PLAYWRIGHT_SHARD']) delete environment[name];
+    let status: number | null = null;
+    const measure = () => runPerformanceMeasurements(environment, (args, env) => {
+      const child = spawnSync(process.execPath, args, { cwd: directory, env, encoding: 'utf8' });
+      assert.ifError(child.error);
+      status = child.status;
+      return child.status ?? 2;
+    }, directory);
+    try {
+      // Only the server and the locations differ. These files open no page, so no browser starts.
+      writeFileSync(path.join(directory, 'playwright.config.ts'), [
+        `import { defineConfig } from ${runner};`,
+        `import ordinary from ${JSON.stringify(path.join(root, 'playwright.config.ts'))};`,
+        "export default defineConfig({ ...ordinary, testDir: './e2e', outputDir: './results', webServer: undefined, globalTeardown: undefined });",
+      ].join('\n'));
+      mkdirSync(path.join(directory, 'e2e'));
+      for (const file of ['e2e/auth.setup.ts', ...PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS]) {
+        writeFileSync(path.join(directory, file), `import { test } from ${runner};\ntest('works', () => {});\n`);
+      }
+      assert.equal(measure(), 0);
+      rmSync(path.join(directory, PLAYWRIGHT_PERFORMANCE_AUTHORITY_SPECS[1]!));
+      assert.throws(measure, /performance-measurement: missing e2e\/deferred-interactions/u);
+      assert.equal(status, 0, 'the runner itself reports success');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('Playwright result summary', () => {
   test('accepts one executed success, not expected failures, absent attempts or run errors', () => {

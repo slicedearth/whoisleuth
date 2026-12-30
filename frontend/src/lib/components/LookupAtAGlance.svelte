@@ -9,16 +9,17 @@
   import type { LookupSummarySignal } from '#lib/analysis/lookup-summary-model.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness } from '#lib/analysis/lookup-claim-readiness.ts';
   import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
-  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import StatusMark from './StatusMark.svelte';
 
   let {
+    compact = false, fast = false, reviewDeep,
     reviewActions,
     glance,
     signals,
     readiness,
     omittedComparisons = { conflicts: 0, uncertainties: 0 },
   }: {
+    compact?: boolean; fast?: boolean; reviewDeep?:()=>void;
     reviewActions: LookupReviewActionModel;
     glance: LookupAtAGlanceModel;
     signals: readonly LookupSummarySignal[];
@@ -40,8 +41,20 @@
   const factsById = $derived(new Map(glance.items.map((item) => [item.factId, item])));
   let selectedMetricId = $state<LookupAtAGlanceGroupId | null>(null);
   const selectedMetric = $derived(
-    metricGroups.find((metric) => metric.id === selectedMetricId) ?? null,
+    metricGroups.find((metric) => metric.id === selectedMetricId && metric.count > 0) ?? null,
   );
+  // A limitation that several listed facts share is stated once, above them.
+  const sharedLimitations = $derived.by(() => {
+    const labels = new Map<string, string[]>();
+    for (const item of selectedMetric?.displayedItems ?? []) {
+      for (const text of new Set([...item.limitations, ...item.contributors.flatMap((source) => source.limitations)])) {
+        const known = labels.get(text);
+        if (known) known.push(item.label); else labels.set(text, [item.label]);
+      }
+    }
+    return new Map([...labels].filter(([, names]) => names.length > 1));
+  });
+  const NOTHING_SHARED: ReadonlyMap<string, readonly string[]> = new Map();
   const descriptionId = $props.id();
 
   // One existing unresolved question to check first: the existing ranking's
@@ -74,6 +87,10 @@
     const question = openQuestions.find((item) => item.requirements.length > 0);
     const requirement = question?.requirements[0];
     if (!question || !requirement) return null;
+    if (requirementStateLabel(requirement, fast)==='Not requested in Fast') return {
+      kind:'requirement', question:'Need website or DNS evidence?', sourceLabel:'Review Deep lookup options',
+      stateLabel:'Not requested', detail:'Website checks are off in Fast.', href:requirement.href, more:openQuestions.length-1
+    };
     const limitation = requirement.limitations[0] ?? '';
     return {
       kind: 'requirement',
@@ -110,7 +127,8 @@
   }
 </script>
 
-{#snippet factDetail(item: LookupAtAGlanceItem)}
+{#snippet factDetail(item: LookupAtAGlanceItem, shared: ReadonlyMap<string, readonly string[]>)}
+  {const sourceLimitations = $derived(new Set(item.contributors.flatMap((source) => source.limitations)))}
   <a class="metric-item-link" href={item.destination}>
     <strong>{item.label}</strong>
     <small><span class="state-label">{item.statePresentation.label}</span> · {item.detail}</small>
@@ -124,7 +142,7 @@
             <small>{contributor.provenancePresentation.label} · {contributor.evidencePresentation.label}</small>
           </span>
           <p class="source-time">Observed {#if contributor.observedAt}<time datetime={contributor.observedAt}>{formatDate(contributor.observedAt)}</time>{:else}time unavailable{/if}</p>
-          {#each contributor.limitations as limitation}
+          {#each contributor.limitations.filter((text) => !shared.has(text)) as limitation}
             <p class="limitation"><strong>Limitation:</strong> {limitation}</p>
           {/each}
           {#if contributor.references.length}
@@ -139,7 +157,7 @@
   {#each item.contradictions as contradiction}
     <p class="limitation"><strong>Disagreement:</strong> {contradiction}</p>
   {/each}
-  {#each item.limitations as limitation}
+  {#each item.limitations.filter((text) => !shared.has(text) && !sourceLimitations.has(text)) as limitation}
     <p class="limitation fact-limitation"><strong>Limitation:</strong> {limitation}</p>
   {/each}
   <p class="action-facts">Technical reference: <code>{item.factId}</code></p>
@@ -170,7 +188,7 @@
           {#each nextAction.contributingFactIds as factId (factId)}
             {const item = $derived(factsById.get(factId))}
             <li class="metric-item" data-fact-id={factId}>
-              {#if item}{@render factDetail(item)}{:else}<p>Source details unavailable for <code>{factId}</code>.</p>{/if}
+              {#if item}{@render factDetail(item, NOTHING_SHARED)}{:else}<p>Source details unavailable for <code>{factId}</code>.</p>{/if}
             </li>
           {/each}
         </ul>
@@ -181,52 +199,68 @@
   </article>
 {/snippet}
 
-<section class="at-a-glance card" aria-labelledby="lookup-at-a-glance-title">
+<section class={['at-a-glance card',{compact}]} aria-labelledby="lookup-at-a-glance-title">
   <header class="glance-header">
-    <div class="finding-controls">
+    <div class={['finding-controls',{'sr-only':compact}]}>
       <h4 class="glance-intro" id="lookup-at-a-glance-title">Checks and disagreements</h4>
-      <button type="button" class="text-link" data-console-action="findings" onclick={showFindings}>
+      {#if !compact}<button type="button" class="text-link" data-console-action="findings" onclick={showFindings}>
         {findings ? 'Restore overview' : 'Focus on findings'}
-      </button>
+      </button>{/if}
     </div>
     {#if checkFirst}
-      <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.kind}>
+      <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.stateLabel==='Not requested' ? 'omitted' : checkFirst.kind}>
         <h5 id={`${descriptionId}-check-first`}>Check first</h5>
-        <p class="check-first-question">{checkFirst.question}</p>
+        {#if !compact || checkFirst.kind==='conflict' || !checkFirst.detail}<p class="check-first-question">{checkFirst.question}</p>{/if}
+        {#if checkFirst.stateLabel==='Not requested' && reviewDeep}
+          <button class="text-link" type="button" onclick={reviewDeep}>{checkFirst.sourceLabel}</button>
+        {:else}
         <a class="check-first-link" href={checkFirst.href} data-lookup-question-source>
           <strong>{checkFirst.sourceLabel}</strong>
-          <span class="state-label">{checkFirst.stateLabel}</span>
+          {#if !compact || checkFirst.kind==='conflict' || !checkFirst.detail}<span class="state-label">{checkFirst.stateLabel}</span>{/if}
         </a>
+        {/if}
         {#if checkFirst.detail}<p class="check-first-detail">{checkFirst.detail}</p>{/if}
-        <p class="check-first-more">{checkFirst.kind === 'conflict' ? 'The order shown doesn’t decide which source is right.' : 'Missing evidence doesn’t mean the answer is no.'}{#if checkFirst.more > 0}{' '}{checkFirst.more} more open question{checkFirst.more === 1 ? '' : 's'} below.{/if}</p>
+        {#if !compact && checkFirst.more>0}<p class="check-first-more">{checkFirst.more} more open question{checkFirst.more===1?'':'s'} below.</p>{/if}
       </section>
     {/if}
     <div class="metrics" role="group" aria-label="Evidence coverage and review cues">
-      {#each metricGroups.filter(metric => !findings || metric.id === 'disagreements' || metric.id === 'unresolved') as metric (metric.id)}
-        <button
-          type="button"
-          class={[`metric-trigger tone-${metric.presentation.tone}`, { selected: selectedMetricId === metric.id }]}
-          data-metric-id={metric.id}
-          data-tone={metric.presentation.tone}
-          data-count={metric.count}
-          data-displayed-count={metric.displayedItems.length}
-          data-omitted-count={metric.omittedCount}
-          aria-describedby={`${descriptionId}-${metric.id}`}
-          aria-expanded={selectedMetricId === metric.id}
-          aria-controls={selectedMetric ? 'lookup-metric-detail' : undefined}
-          onclick={() => toggleMetric(metric.id)}
-        >
+      {#if compact}<strong class="coverage-caption">Checks</strong>{/if}
+      {#each metricGroups.filter(metric => (!compact || metric.count || metric.id==='complete' || metric.id==='limited') && (!findings || metric.id === 'disagreements' || metric.id === 'unresolved')) as metric (metric.id)}
+        {const countProps = $derived({
+          'data-metric-id': metric.id,
+          'data-tone': metric.presentation.tone,
+          'data-count': metric.count,
+          'data-displayed-count': metric.displayedItems.length,
+          'data-omitted-count': metric.omittedCount,
+          'aria-describedby': metric.count ? `${descriptionId}-${metric.id}` : undefined,
+        })}
+        {#snippet countLabel()}
           <span class="metric-value">
             <StatusMark name={metric.presentation.icon} size={18} className="metric-icon" />
             <strong>{metric.count}</strong>
           </span>
-          <span class="metric-label">{metric.presentation.label}</span>
-          <span class="metric-action" aria-hidden="true"><DisclosureToggleIcon expanded={selectedMetricId === metric.id} /></span>
+          <span class="metric-label">{#if compact && (metric.id==='complete'||metric.id==='limited')}{metric.id}<span class="sr-only"> checks</span>{:else if compact && metric.id==='unresolved'}unresolved<span class="sr-only"> items</span>{:else}{metric.presentation.label}{/if}</span>
+        {/snippet}
+        {#if metric.count}
+          <button
+            type="button"
+            class={[`metric-trigger tone-${metric.presentation.tone}`, { selected: selectedMetricId === metric.id }]}
+            {...countProps}
+            aria-expanded={selectedMetricId === metric.id}
+            aria-controls={selectedMetric ? 'lookup-metric-detail' : undefined}
+            onclick={() => toggleMetric(metric.id)}
+          >
+            {@render countLabel()}
             <span class="sr-only">{selectedMetricId === metric.id ? 'Close' : 'Details'}</span>
-        </button>
-        <span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.assistiveText}</span>
+          </button>
+        {:else}
+          <span class="metric-trigger" role="group" aria-label={`0 ${metric.presentation.label}`} title={metric.emptyMessage} {...countProps}>
+            {@render countLabel()}
+          </span>
+        {/if}
+        {#if metric.count}<span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.explanation}</span>{/if}
       {/each}
-      <p class="metric-note">{findings ? 'Showing findings first. Restore overview to see all coverage counts.' : 'Complete and limited describe evidence coverage; neither state establishes safety.'}</p>
+      {#if findings}<p class="metric-note">Showing disagreements and unresolved items.</p>{/if}
     </div>
   </header>
 
@@ -244,12 +278,15 @@
       <header>
         <strong>{selectedMetric.count} {selectedMetric.presentation.label}</strong>
         <p>{selectedMetric.presentation.explanation}</p>
+        {#each sharedLimitations as [limitation, labels] (limitation)}
+          <p class="limitation"><strong>Limitation for {labels.length === selectedMetric.displayedItems.length ? 'every fact below' : labels.join(', ')}:</strong> {limitation}</p>
+        {/each}
       </header>
       {#if selectedMetric.displayedItems.length}
         <ul class="metric-items">
           {#each selectedMetric.displayedItems as item (item.factId)}
             <li class="metric-item" data-fact-id={item.factId}>
-              {@render factDetail(item)}
+              {@render factDetail(item, sharedLimitations)}
             </li>
           {/each}
         </ul>
@@ -265,6 +302,7 @@
     </section>
   {/if}
 
+  {#if !compact}
   {#if openQuestions.length}
     <details class="open-questions" bind:this={questionsPanel}>
       <summary>Questions needing evidence ({openQuestions.length})</summary>
@@ -282,7 +320,7 @@
             <strong>{question.question}</strong>
             {#if question.requirements.length}
               <ul>{#each question.requirements as requirement (requirement.id)}
-                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirementStateLabel(requirement)}</span></li>
+                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirementStateLabel(requirement, fast)}</span></li>
               {/each}</ul>
             {:else}<a href={question.href} data-lookup-question-source>Review the conflicting or limited sources</a>{/if}
           </li>
@@ -295,6 +333,7 @@
     <summary>Observations and next reviews</summary>
     {@render overviewReviews()}
   </details>
+  {/if}
 </section>
 
 {#snippet overviewReviews()}
@@ -353,6 +392,23 @@
 {/snippet}
 
 <style>
+  .compact.at-a-glance .glance-header{display:flex;gap:10px;flex-direction:column;align-items:stretch}
+  .compact.at-a-glance .glance-header .metrics{border:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:0 25px;width:100%;max-width:none}
+  .compact.at-a-glance .check-first{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;border:0;border-left:3px solid var(--amber);padding:8px 14px;border-radius:0}
+  .compact.at-a-glance .check-first :is(p,h5,a){margin:0;font-size:.89rem;line-height:1.6}
+  .compact.at-a-glance .check-first h5,.compact.at-a-glance .metric-note{display:none}
+  .compact.at-a-glance .check-first .check-first-question{font-weight:560}
+  .compact.at-a-glance .check-first a{display:flex;gap:8px}
+  .compact.at-a-glance .metrics .metric-trigger{display:flex;align-items:center;gap:6px;min-width:0;border:0;text-align:start;min-height:38px;margin:0;padding:0;background:none;font-size:.87rem}
+  .compact.at-a-glance .metrics button.metric-trigger:hover{text-decoration:underline;text-underline-offset:4px}
+  .compact.at-a-glance .metrics .metric-trigger strong{font:570 .94rem/1.2 var(--mono)}
+  .compact.at-a-glance .metric-label{font-weight:480}
+  @media(max-width:600px){.compact.at-a-glance .glance-header .metrics{display:grid;grid-template-columns:1fr 1fr;gap:0 5px}.compact.at-a-glance .metrics .metric-trigger{min-height:40px}}
+  @media(max-width:400px){
+    .compact.at-a-glance .metrics .metric-trigger :global(.metric-icon){display:none}
+    .compact.at-a-glance .metrics .metric-label{font-size:.8rem}
+  }
+
   .finding-controls,.question-nav { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; justify-content:space-between }
   .finding-controls button,.question-nav button { font-size:var(--text-xs); min-height:40px }
   .question-nav { justify-content:start; font-size:var(--text-xs); margin-block:8px }
@@ -380,12 +436,13 @@
   .glance-header:has(.check-first) .metrics{padding-left:20px;border-left:1px solid var(--border)}
   h4{margin:0;min-width:0;font:700 var(--text-lg) var(--font-heading)}
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
-  .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
-  .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
+  .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr);min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
+  span.metric-trigger{cursor:default;border-color:transparent;background:none}
+  button.metric-trigger .metric-label{color:var(--interface-accent);font-weight:650}
+  button.metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
   .metric-trigger.selected{border-color:var(--accent);background:var(--selection-surface)}
   .metric-trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .metric-action{display:grid;place-items:center;justify-self:center;color:var(--muted)}
-  .metric-trigger:is(:hover,:focus-visible,.selected) .metric-action{color:var(--interface-accent)}
+
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
   .metric-label{font-weight:560;min-width:0;overflow-wrap:break-word}
   .metric-value>strong{color:var(--text);font:700 var(--text-md) var(--font-heading);font-variant-numeric:tabular-nums}
@@ -448,11 +505,10 @@
   @container(max-width:420px){
     .glance-header{gap:var(--space-2);margin-bottom:var(--space-2)}
     .check-first{padding-bottom:var(--space-2)}
-    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:4px}
+    .metric-trigger{grid-template-columns:minmax(0,1fr);grid-template-areas:"value" "label";gap:2px 6px;padding-block:4px}
     .metric-trigger,.metric-value>strong{line-height:1.2}
     .metric-value{grid-area:value}
     .metric-label{grid-area:label}
-    .metric-action{grid-area:action}
   }
   @container(max-width:280px){
     .metric-trigger{padding-inline:5px}
@@ -464,5 +520,19 @@
   @media(max-width:520px){
     .signals{grid-template-columns:minmax(0,1fr)}
     .metric-items{grid-template-columns:minmax(0,1fr)}
+  }
+  .compact.at-a-glance {padding:0; background:transparent; border:0; border-radius:0; box-shadow:none}
+  .compact.at-a-glance .glance-header{gap:4px}
+  .compact.at-a-glance .glance-header .metrics{display:flex; gap:0 14px;justify-content:flex-start;flex-wrap:wrap;align-items:center}
+  .coverage-caption{font:650 .85rem/1.45 var(--font-sans)}
+  .compact.at-a-glance .metrics .metric-trigger strong{font:650 .87rem/1.3 var(--font-sans);font-variant-numeric:tabular-nums}
+  .compact.at-a-glance .metrics .metric-trigger{gap:4px;min-height:42px}
+  .compact.at-a-glance .metrics button.metric-trigger .metric-label{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;text-decoration-color:var(--border-strong)}
+  .compact.at-a-glance .metrics .metric-trigger.selected .metric-label{text-decoration-color:var(--interface-accent);text-decoration-thickness:2px}
+  .compact.at-a-glance .check-first{padding:4px 10px;gap:0 10px}
+  .compact.at-a-glance .check-first[data-check-first-kind=omitted]{border:0;padding:0;gap:0 8px;color:var(--muted)}
+  @media(max-width:600px){
+    .compact.at-a-glance .glance-header .metrics{gap:0 10px}
+    .compact .coverage-caption {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   }
 </style>

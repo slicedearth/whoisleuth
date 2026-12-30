@@ -1,0 +1,19 @@
+{
+  "read": {
+    "watchlist-00000001": "watchlist-content-v1:ecc1555aa723e2bc217f42b858214edd9c0c8c52939645a02fc4661a5968029f",
+    "watchlist-00000002": "watchlist-content-v1:7607e4186e3c0c256ff147920c01084dec2cbb0a28c607c0ccb48b98d3636887",
+    "watchlist-00000003": "watchlist-content-v1:119b01bc1b5a631a61290e6748d3d7f0dd917f31e38d7d02a8a72a94b52ea726"
+  },
+  "replaced": {
+    "watchlist-00000001": "watchlist-content-v1:ecc1555aa723e2bc217f42b858214edd9c0c8c52939645a02fc4661a5968029f",
+    "watchlist-00000002": "watchlist-content-v1:62057163e7772b16d6813946cc3cf56c4f8a3e52d8a466fc8c0004e25b4dba9b",
+    "watchlist-00000003": "watchlist-content-v1:119b01bc1b5a631a61290e6748d3d7f0dd917f31e38d7d02a8a72a94b52ea726"
+  },
+  "released": {
+    "local-p2-monitor-fast-24": "watchlist-content-v1:3b329af954035a6b41a0223da22fd1a93e9961b4cc9cefad9a206752d9ddd1e6"
+  },
+  "reviews": {
+    "alpha.invalid": "9.7aac784e6713592f9d082f0a",
+    "beta.invalid": "1.15f6c8f8e15c0fdc3ccc275a"
+  }
+}

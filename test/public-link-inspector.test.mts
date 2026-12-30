@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inspectPublicLinks, MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES, publicLinkParts } from '../frontend/src/lib/analysis/public-link-inspector.ts';
-import { MAX_INTAKE_LINKS } from '../packages/contracts/message-intake.mts';
+import { inspectPublicLinks, MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES, publicLinkParts, publicLinkScopeNote } from '../frontend/src/lib/analysis/public-link-inspector.ts';
+import { MAX_EMBEDDED_LINK_DEPTH, MAX_INTAKE_LINKS } from '../packages/contracts/message-intake.mts';
 
 test('public link review distinguishes supplied spelling, normalised host and displayed destination without collection', () => {
   const supplied = 'hxxps://EXAMPLE[.]COM/private?token=private-marker#local';
@@ -71,7 +71,7 @@ test('public input byte admission accepts its exact boundary and refuses multiby
   assert.equal(inspectPublicLinks('text', '').state, 'unavailable');
 });
 
-test('pasted text uses existing prose cleanup, Unicode admission and bounded output without favourable conclusions', () => {
+test('pasted text uses existing prose cleanup and Unicode admission without retaining page markup', () => {
   const result = inspectPublicLinks('text', 'Supplied <script>private-marker</script> (https://example.com/path). https://b\u00fccher.example/');
   assert.equal(result.state, 'reviewed');
   if (result.state !== 'reviewed') return;
@@ -79,9 +79,33 @@ test('pasted text uses existing prose cleanup, Unicode admission and bounded out
   const retainedLinks = JSON.stringify(result.intake.links);
   assert.equal(retainedLinks.includes('<script>'), false);
   assert.equal(retainedLinks.includes('private-marker'), false);
-  const bounded = inspectPublicLinks('text', Array.from({ length: MAX_INTAKE_LINKS + 1 }, (_, index) => `https://link-${index}.example/`).join('\n'));
-  assert.equal(bounded.state, 'reviewed');
-  if (bounded.state !== 'reviewed') return;
-  assert.equal(bounded.intake.links.length, MAX_INTAKE_LINKS);
-  assert.equal(bounded.intake.bounded, true);
+});
+
+test('a full link list says more may be left out, and a shorter one makes no such claim', () => {
+  const review = (input: string) => {
+    const result = inspectPublicLinks('text', input);
+    assert.ok(result.state === 'reviewed');
+    return result.intake;
+  };
+  const pasted = (count: number) => review(Array.from({ length: count }, (_, index) => `https://link-${index}.example/`).join('\n'));
+  const cases: readonly (readonly [count: number, listed: number, bounded: boolean])[] = [
+    [MAX_INTAKE_LINKS - 1, MAX_INTAKE_LINKS - 1, false],
+    [MAX_INTAKE_LINKS, MAX_INTAKE_LINKS, true],
+    [MAX_INTAKE_LINKS + 1, MAX_INTAKE_LINKS, true],
+  ];
+  for (const [count, listed, bounded] of cases) {
+    const intake = pasted(count);
+    assert.equal(intake.links.length, listed, String(count));
+    assert.equal(intake.bounded, bounded, String(count));
+    const note = publicLinkScopeNote(intake);
+    if (!bounded) { assert.equal(note, null); continue; }
+    // The same intake cannot tell an exact fit from an overflow, so neither may claim that something was missed.
+    assert.match(note!, new RegExp(`up to ${MAX_INTAKE_LINKS} addresses.*may be left out`, 'u'), String(count));
+    assert.doesNotMatch(note!, /only part/iu, String(count));
+  }
+  // A nested link past the depth limit really was left unexamined.
+  let nested = 'https://notice.example/';
+  for (let depth = 0; depth <= MAX_EMBEDDED_LINK_DEPTH; depth++) nested = `https://portal.example/?next=${encodeURIComponent(nested)}`;
+  assert.match(publicLinkScopeNote(review(nested))!, /only part/iu);
+  assert.match(publicLinkScopeNote(review('https://portal.example:8443/'))!, /excluded/iu);
 });

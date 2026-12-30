@@ -3,6 +3,7 @@ import {
   areBulkActivitiesComparable,
   areBulkRiskScoresComparable,
   bulkAvailabilityComparison,
+  bulkSourceOrder,
   compareBulkSessions,
   normalizeBulkSession,
   type BulkSession,
@@ -150,6 +151,17 @@ function bulkFieldDecision(field: BulkField, earlier: BulkSessionResult, later: 
   }
   if (field.family === 'certificate' && (!comparisonLedgerValuePresent(before) || !comparisonLedgerValuePresent(after))) {
     return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'A missing TLS field does not establish an addition or removal.' };
+  }
+  if (field.source && field.source !== 'availability') {
+    const order = bulkSourceOrder(earlier, later, field.source, exactEqual(before, after));
+    if (order === 'unordered') {
+      return { state: 'not_compared', completeness: 'partial', earlierState, laterState,
+        limitation: 'The source times do not establish the selected observation order.' };
+    }
+    if (order === 'retained_only') {
+      return { state: comparisonLedgerValueState(before, after, true), completeness: 'complete', earlierState, laterState,
+        limitation: 'Only saved values are compared. Observation order is unknown.' };
+    }
   }
   return { state: comparisonLedgerValueState(before, after, true), completeness: 'complete', earlierState, laterState, limitation: null };
 }

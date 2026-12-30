@@ -74,11 +74,12 @@ describe('registrar reporting-route catalogue', () => {
   });
 
   test('adds the catalogue route after the routes registration sources published', () => {
+    const publicationTime = '2026-01-01T01:02:03.000Z';
     const resolution = resolveAbuseRecipients({
       registryInsights: {
         version: 1,
         publications: [],
-        abuseRouting: [{ kind: 'registrar', channel: 'email', contact: 'abuse@registrar.example', source: 'Registry RDAP registrar entity' }],
+        abuseRouting: [{ kind: 'registrar', channel: 'email', contact: 'abuse@registrar.example', source: 'Registry RDAP registrar entity', observedAt: publicationTime }],
       },
       registrarIanaId: IANA_ID,
       registrationObservedAt: withinReview.toISOString(),
@@ -86,6 +87,7 @@ describe('registrar reporting-route catalogue', () => {
     });
     const registrarRoutes = resolution.recipients.filter((item) => item.kind === 'registrar');
     assert.equal(registrarRoutes[0]?.contact, 'abuse@registrar.example');
+    assert.equal(registrarRoutes[0]?.observedAt, publicationTime);
     const catalogued = registrarRoutes.find((item) => item.routeGuidance?.sourceUrl === ENTRY.officialSourceUrl);
     assert.ok(catalogued, 'catalogue route should be offered alongside the published route');
     assert.equal(catalogued.actionType, 'registrar_report');
@@ -107,8 +109,8 @@ describe('registrar reporting-route catalogue', () => {
       registrationObservedAt: withinReview.toISOString(),
       registryInsights: {
         version: 1,
-        publications: [{ source: 'registry_rdap', observedAt: publicationTime }],
-        abuseRouting: [{ kind: 'registrar', channel: ENTRY.channel, contact: ENTRY.contact, source: 'Registry RDAP registrar entity' }],
+        publications: [],
+        abuseRouting: [{ kind: 'registrar', channel: ENTRY.channel, contact: ENTRY.contact, source: 'Registry RDAP registrar entity', observedAt: publicationTime }],
       },
     };
     const routes = resolveAbuseRecipients({ ...evidence, now: withinReview }).recipients;

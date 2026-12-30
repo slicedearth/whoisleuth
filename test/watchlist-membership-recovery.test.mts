@@ -12,10 +12,11 @@ import {
   planWatchlistUpdate,
   applyReviewedWatchlistUpdate,
   planHostedWatchlistRestore,
+  watchlistStorageUse,
   type WatchlistCollection,
 } from '../packages/workspace/watchlist-store.mts';
 import { watchlistActiveDomains } from '../packages/workspace/watchlist-history.mts';
-import { MAX_WATCHLIST_STORE_BYTES, MAX_WATCHLIST_PORTABLE_BYTES, WATCHLIST_RECOVERY_METADATA_BYTES } from '../packages/contracts/workspace-portability.mts';
+import { MAX_WATCHLIST_STORE_BYTES, MAX_WATCHLIST_PORTABLE_BYTES, WATCHLIST_EXCHANGE_VERSION, WATCHLIST_RECOVERY_METADATA_BYTES, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { watchlistV5Boundary } from './helpers/watchlist-v5-boundary.mts';
 import { createBrowserWorkspaceEncryption, unlockBrowserWorkspaceEncryption } from '../frontend/src/lib/browser-workspace-encryption.ts';
 import { planCandidateWatchHandoff } from '../packages/workspace/candidate-watch-handoff.mts';
@@ -87,7 +88,7 @@ test('independent schema-5 writer bytes reconstruct cold without pruning or acti
   assert.deepEqual(watchlistActiveDomains(read.Unaffected!), ['unaffected.example']);
   assert.equal(projectHostedWatchlistEntry(recovered), null);
   const exported = buildWatchlistExport(read, '2026-10-04T00:00:00.000Z');
-  assert.equal(exported.version, 7);
+  assert.equal(exported.version, WATCHLIST_EXCHANGE_VERSION);
   assert.deepEqual(mergeWatchlistStores({}, JSON.parse(JSON.stringify(exported))).watchlists, read);
   assert.deepEqual(mergeWatchlistStores({}, old).watchlists, read);
   const written = await prepareLocalDataContent(WATCHLISTS_COLLECTION, read, plaintextJsonCodec);
@@ -95,7 +96,7 @@ test('independent schema-5 writer bytes reconstruct cold without pruning or acti
     records: written.records,
     manifest: {
       ...manifest,
-      schemaVersion: 7,
+      schemaVersion: WATCHLIST_SCHEMA_VERSION,
       serializedBytes: written.serializedBytes,
       digest: written.digest,
       recordCount: written.records.length,
@@ -113,7 +114,7 @@ const boundaryEvidence = JSON.parse(await readFile(new URL('./fixtures/workspace
   vectors: Array<{ bytes: number; recoveredLists: number; sha256: string; manifestDigest: string }>;
 };
 
-test('old byte-ceiling stores remain readable and exportable through plaintext and encrypted migration without admitting new data', async () => {
+test('old byte-ceiling stores remain readable and exportable through plaintext and encrypted migration', async () => {
   const workspace = '00000000-0000-4000-8000-000000000001', passphrase = 'synthetic boundary recovery phrase';
   const encryption = await createBrowserWorkspaceEncryption(workspace, passphrase);
   const unlocked = await unlockBrowserWorkspaceEncryption(workspace, encryption, passphrase);
@@ -125,10 +126,11 @@ test('old byte-ceiling stores remain readable and exportable through plaintext a
       assert.equal(createHash('sha256').update(historicalBytes).digest('hex'), vector.sha256);
       // Encoding the independently verified old bytes is not a current-model
       // migration. The real current reader below owns that migration.
+      const { open: _open, pack: _pack, ...ownership } = WATCHLISTS_COLLECTION;
       const oldDefinition: LocalDataCollectionDefinition<WatchlistCollection> = {
-        ...WATCHLISTS_COLLECTION, schemaVersion: 5, maximumBytes: 2097152,
+        ...ownership, schemaVersion: 5, maximumBytes: 2097152,
         normalize: raw => raw as WatchlistCollection,
-        serialize: watchlists => JSON.stringify({ schema: 'whoisleuth.watchlists', version: 5, watchlists }),
+        serialize: watchlists => JSON.stringify({ schema: 'whoisleuth.watchlists', version: 5, watchlists }), storageRecords: WATCHLISTS_COLLECTION.split,
       };
       for (const codec of [plaintextJsonCodec, unlocked.codec]) {
         const content = await prepareLocalDataContent(oldDefinition, historical.watchlists, codec);
@@ -137,8 +139,7 @@ test('old byte-ceiling stores remain readable and exportable through plaintext a
         const oldCapture = { records: content.records, manifest: { ...manifest, codec: codec.id, recordCount: content.records.length, serializedBytes: content.serializedBytes, digest: content.digest } };
         const [recovered] = await decodeLocalDataSnapshots<WatchlistCollection>([WATCHLISTS_COLLECTION], [oldCapture], codec);
         assert.ok(recovered);
-        assert.equal(Buffer.byteLength(serializeWatchlistStore(recovered)), vector.bytes + vector.recoveredLists * 39);
-        assert.equal(WATCHLIST_RECOVERY_METADATA_BYTES, 39);
+        assert.ok(Buffer.byteLength(serializeWatchlistStore(recovered)) < vector.bytes, 'the current form is smaller');
         for (const [name, entry] of Object.entries(recovered)) {
           const { membershipRecovery, ...preserved } = entry;
           assert.deepEqual(preserved, historical.watchlists[name]);
@@ -151,40 +152,47 @@ test('old byte-ceiling stores remain readable and exportable through plaintext a
         assert.deepEqual(mergeWatchlistStores({}, parseWatchlistExport(historicalBytes)).watchlists, recovered);
         const exported = serializeWatchlistExport(recovered, '2026-10-04T00:00:00.000Z');
         assert.ok(Buffer.byteLength(exported) <= MAX_WATCHLIST_PORTABLE_BYTES);
-        assert.ok(!exported.includes('\n'));
         assert.deepEqual(mergeWatchlistStores({}, parseWatchlistExport(exported)).watchlists, recovered);
         const rewritten = await prepareLocalDataContent(WATCHLISTS_COLLECTION, recovered, codec);
-        const newCapture = { records: rewritten.records, manifest: { ...oldCapture.manifest, schemaVersion: 7, serializedBytes: rewritten.serializedBytes, digest: rewritten.digest } };
+        const newCapture = { records: rewritten.records, manifest: { ...oldCapture.manifest, schemaVersion: WATCHLIST_SCHEMA_VERSION, serializedBytes: rewritten.serializedBytes, digest: rewritten.digest } };
         assert.deepEqual(await decodeLocalDataSnapshots([WATCHLISTS_COLLECTION], [newCapture], codec), [recovered]);
         const before = structuredClone(recovered);
         const edit = planWatchlistUpdate(recovered, 'Unaffected', [{ domain: 'extra.example', availability: 'registered', scanDepth: 'fast' }], 'fast', 'merge');
-        assert.throws(() => applyReviewedWatchlistUpdate(recovered, edit), /storage is full/);
+        const edited = applyReviewedWatchlistUpdate(recovered, edit).watchlists;
         assert.deepEqual(recovered, before);
-        const { Unaffected: _removed, ...reduced } = recovered;
-        assert.ok(Buffer.byteLength(serializeWatchlistStore(reduced)) < Buffer.byteLength(serializeWatchlistStore(recovered)));
+        assert.deepEqual({ ...edited, Unaffected: null }, { ...recovered, Unaffected: null }, 'the lists that await recovery are left as they were');
       }
     }
-    // An unused recovery reserve cannot carry one extra ordinary data byte,
-    // whether there are recovery entries or an entirely ordinary collection.
-    const tooLarge = normalizeWatchlistStore(watchlistV5Boundary(fixture, 2097153)).watchlists;
-    assert.throws(() => serializeWatchlistStore(tooLarge), /storage is full/);
-    for (const entry of Object.values(tooLarge)) {
-      if (!entry.membershipRecovery) continue;
-      delete entry.membershipRecovery;
-      entry.results = entry.results.map(row => ({ ...row, domain: 'member-0.example' }));
-    }
-    const ordinary = normalizeWatchlistStore(tooLarge).watchlists;
-    const context = ordinary.Retained!.domainMetadata[0]!.contexts[0]!;
-    // Retain a legal ordinary shape precisely one byte over its unchanged cap.
-    const shortage = MAX_WATCHLIST_STORE_BYTES + 1 - Buffer.byteLength(JSON.stringify({ schema: 'whoisleuth.watchlists', version: 7, watchlists: ordinary }));
-    assert.ok(shortage >= 0 && context.reason.length + shortage <= 300);
-    (context as { reason: string }).reason += 'x'.repeat(shortage);
-    assert.throws(() => serializeWatchlistStore(ordinary), /storage is full/);
     assert.match(serializeWatchlistExport({}, '2026-10-04T00:00:00.000Z'), /\n/);
     assert.throws(() => parseWatchlistExport(' '.repeat(MAX_WATCHLIST_PORTABLE_BYTES + 1)), /between 1 byte/);
     assert.throws(() => parseWatchlistExport('['.repeat(50) + '0' + ']'.repeat(50)), /nesting/);
     assert.throws(() => parseWatchlistExport('{"__proto__":{}}'), /unsafe/i);
   } finally { unlocked.lock(); }
+});
+
+test('the marks of recovered lists have room of their own, which no other data can use', () => {
+  assert.equal(WATCHLIST_RECOVERY_METADATA_BYTES, 39);
+  const retained = normalizeWatchlistStore(old).watchlists;
+  const text = (index: number) => Array.from({ length: 4 }, (_, part) => createHash('sha512').update(`${index} ${part}`).digest('base64url')).join('').slice(0, 300);
+  const context = (index: number, reason = text(index)) => ({ brandProfileId: `brand-${index % 4}`, priority: 'unassigned', reason, changedAt: null, reviewDueAt: null });
+  /** Reasons that differ everywhere, with a last one of the given length. */
+  const lists = (contexts: number, last: number, others: WatchlistCollection) => normalizeWatchlistStore({ schema: 'whoisleuth.watchlists', version: 5, watchlists: { ...others,
+    Notes: { updatedAt: null, results: [], history: [], domainMetadata: Array.from({ length: Math.ceil(contexts / 4) }, (_, member) => ({ domain: `note-${member}.example`, candidate: null,
+      contexts: Array.from({ length: Math.min(4, contexts - member * 4) }, (_, index) => context(member * 4 + index, member || index ? undefined : 'x'.repeat(last))) })) } } }).watchlists;
+  for (const others of [{}, retained] as WatchlistCollection[]) {
+    const marks: number = Object.values(others).filter(entry => entry.membershipRecovery).length * WATCHLIST_RECOVERY_METADATA_BYTES;
+    const plain = Object.fromEntries(Object.entries(others).map(([name, { membershipRecovery: _mark, ...entry }]) => [name, entry])) as WatchlistCollection;
+    const left = (contexts: number) => MAX_WATCHLIST_STORE_BYTES - watchlistStorageUse(lists(contexts, 1, plain)).bytes;
+    let contexts = 6_400, room = left(contexts);
+    for (; room < 0 || room > 299; room = left(contexts)) contexts += Math.floor(room / 312) || Math.sign(room);
+    const full = lists(contexts, 1 + room, plain);
+    assert.equal(Buffer.byteLength(serializeWatchlistStore(full)), MAX_WATCHLIST_STORE_BYTES + marks);
+    assert.deepEqual(normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(full))).watchlists, full);
+    assert.throws(() => serializeWatchlistStore(lists(contexts, 2 + room, plain)), /storage is full/);
+    const exported = serializeWatchlistExport(full, '2026-10-04T00:00:00.000Z');
+    assert.ok(Buffer.byteLength(exported) <= MAX_WATCHLIST_PORTABLE_BYTES);
+    assert.deepEqual(mergeWatchlistStores({}, parseWatchlistExport(exported)).watchlists, full);
+  }
 });
 
 test('recovery is read-only while ordinary watchlists remain editable and new overflow writes fail atomically', () => {

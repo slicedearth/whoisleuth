@@ -1,4 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow,
@@ -13,7 +14,7 @@ function savedProfile(index: number): WebsiteProfileSnapshot {
     id: `saved-profile-${index}`, domain, observedAt: '2026-09-01T00:00:00.000Z', savedAt: '2026-09-01T00:00:00.000Z',
     complete: true, truncated: false,
     profileProvenance: { technology: { version: 11, state: 'known' }, securityPosture: { version: 2, state: 'known' }, pageFingerprint: { version: 1, state: 'known' } },
-    technologies: Array.from({ length: 10 }, (_, offset) => ({ id: `platform-${offset}`, name: `Platform ${offset}`, category: 'framework', confidence: 'high', roles: ['framework_runtime'] })),
+    technologies: Array.from({ length: 10 }, (_, offset) => ({ id: `platform-${offset}`, name: `Platform ${offset}`, category: 'framework', confidence: index === 0 ? 'medium' : 'high', roles: ['framework_runtime'] })),
     posture: [], sources: [{ source: 'http', state: 'success' }], dependencies: [], certificate: null,
     identity: { normalizedHtml: 'a'.repeat(64), visibleText: null, domStructure: null, formStructure: null, resourceHosts: null, trackingIdentifiers: null, faviconHash: 'b'.repeat(64) },
     identityValues: {
@@ -36,19 +37,57 @@ test('website relationship leads require a deliberate same-domain incident selec
   await workspace.getByRole('combobox', { name: 'Relationship type' }).selectOption('technology');
   const cluster = workspace.getByRole('list', { name: 'Saved website relationship results' }).locator(':scope > li').first();
   const target = cluster.locator(':scope > ul > li').filter({ has: page.getByRole('link', { name: 'target-00.example', exact: true }) });
+  await expect(target).toContainText('medium signature strength');
+  await expect(target).not.toContainText('high signature strength');
   await expect(target.getByRole('button', { name: 'Record review lead', exact: true })).toBeDisabled();
   await target.getByRole('combobox', { name: 'Incident Case', exact: true }).selectOption('second-incident');
   await target.getByRole('button', { name: 'Record review lead', exact: true }).click();
   await expect(workspace.getByRole('status').last()).toContainText('Recorded');
   const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
   expect(saved.records.find(item => item.value.id === 'first-incident')!.value.assertions).toHaveLength(0);
-  expect(saved.records.find(item => item.value.id === 'second-incident')!.value.assertions).toHaveLength(1);
+  expect(saved.records.find(item => item.value.id === 'second-incident')!.value.assertions)
+    .toMatchObject([{ rationale: expect.stringContaining('medium signature strength') }]);
   await page.setViewportSize({ width: 320, height: 700 });
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
     await expect(target.getByRole('combobox', { name: 'Incident Case', exact: true })).toHaveValue('second-incident');
   }
+});
+
+test('a review lead does not join a Case that another tab saved after the relationships were shown', async ({ context, page }) => {
+  await migrateLegacyBrowserData(page, {
+    'whoisleuth-website-snapshots-v1': currentBrowserLocalDocument('website_snapshots', { snapshots: [savedProfile(0), savedProfile(1)] }),
+  }, { clearStorage: true, destination: '/monitor?view=relationships' });
+  const workspaceIn = (tab: Page) => tab.getByRole('region', { name: 'Cross-domain website pivots' });
+  const record = async (tab: Page) => {
+    await workspaceIn(tab).getByRole('combobox', { name: 'Relationship type' }).selectOption('technology');
+    const cluster = workspaceIn(tab).getByRole('list', { name: 'Saved website relationship results' }).locator(':scope > li').first();
+    return cluster.locator(':scope > ul > li').filter({ has: tab.getByRole('link', { name: 'target-00.example', exact: true }) })
+      .getByRole('button', { name: 'Record review lead', exact: true });
+  };
+  const button = await record(page);
+  await expect(button).toBeEnabled();
+  const peer = await context.newPage();
+  try {
+    await peer.goto('/monitor?view=relationships');
+    await (await record(peer)).click();
+    await expect(workspaceIn(peer).getByRole('status').last()).toContainText('Recorded');
+    const saved = await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 1 });
+    expect(saved.records[0]!.value.assertions).toHaveLength(1);
+    await page.bringToFront();
+    await button.click();
+    await expect(workspaceIn(page).getByRole('status').last()).toContainText('saved after this view was read');
+    const unchanged = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+    expect(unchanged.manifest.revision).toBe(saved.manifest.revision);
+    expect(unchanged.records).toEqual(saved.records);
+    // The row now names the Case that the next click is about, and links to it.
+    const id = saved.records[0]!.value.id;
+    await expect(workspaceIn(page).locator(`a[href="/cases?case=${id}"]`).first()).toContainText('target-00.example');
+    await button.click();
+    await expect(workspaceIn(page).getByRole('status').last()).toContainText('already open');
+    expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(saved.records);
+  } finally { await peer.close(); }
 });
 
 test('saved website relationships retain complete membership and reach the last result page', async ({ page }) => {

@@ -28,8 +28,13 @@ can show the reason once.
 
 If the selected tab is closed or replaced, navigates anywhere whose address the
 companion cannot see or on another origin, or is no longer the active tab when
-you save, the selection is discarded and you are asked to select again. Going
-away and coming back does not restore it.
+you save, the selection is discarded and you are asked to select again. A popup
+that is still open saves only the selection it shows: if that one was cleared or
+replaced meanwhile, no file is saved and the newer selection is kept. Going
+away and coming back does not restore it. The popup and the service worker take
+turns to change a tab's selection. If a change is under way when you save, no
+file is saved and the popup asks you to try again. The popup cannot notice a
+change that the browser reports after its last check.
 
 ## Permissions
 

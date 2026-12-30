@@ -4,8 +4,10 @@
 import { withoutHttpDeliveryMetadata } from './http-intelligence.mts';
 import { FULL_ONLY_AVAILABILITY_FIELDS } from './lookup-contract-primitives.mts';
 import { buildBulkComparisonEvidence } from './bulk-comparison-evidence.mts';
+import { recordOrNull } from './json-record.mts';
+import { boundObservation } from './lookup-collection-times.mts';
 import { registrationDate } from '../packages/evidence/registry-dates.mts';
-import { publishedRegistration, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
+import { publishedRegistration, registrationContactScope, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import {
   failedReverseDnsIntelligence,
   skippedReverseDnsIntelligence,
@@ -76,6 +78,12 @@ function compactWhoisDates(whois: WhoisEnvelope, domain: string, queriedAt: stri
   const createdDateIso = creation.complete ? creation.iso : null;
   const expiryDateIso = expiry.complete ? expiry.iso : null;
   return createdDateIso || expiryDateIso ? { domainName: domain, createdDateIso, expiryDateIso } : null;
+}
+
+// A compact response has no clock notes, so a DNS answer whose time is refused says so in its own state.
+function compactDns(value: unknown) {
+  const dns = recordOrNull(boundObservation(value, new Date().toISOString()));
+  return dns?.observedAt === null && dns.status === 'success' ? { ...dns, status: 'partial' } : dns ?? value;
 }
 
 type LookupResponseOptions = {
@@ -227,7 +235,8 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     whois = whoisStatus === 'unsupported' || whoisStatus === 'skipped'
       ? { status: whoisStatus, chain: whoisChain,
           detail: whoisChain[0]?.detail ?? 'IANA did not publish a domain WHOIS referral for this target.' }
-      : { chain: whoisChain, parsed: parseWhoisChain(whoisChain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined),
+      : { chain: whoisChain, parsed: parseWhoisChain(whoisChain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined,
+          registrationCutoffs.whois ?? new Date().toISOString()),
           ...(whoisStatus === 'error' ? { error: boundedSourceDetail({ message: whoisChain[0]?.error }, 'WHOIS lookup failed') } : {}) };
   } else {
     whois = {
@@ -417,6 +426,13 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     } : {}),
   };
 
+  // Check before dropping the publications: a compact row can otherwise
+  // offer a draft for the contact of a different registration.
+  if (classified.type === 'domain' && (availability.registrant || availability.abuse)
+    && !registrationContactScope({ registrableDomain: classified.registrableDomain ?? classified.value,
+      rdap, whois, diagnostics, availability }).decision) {
+    availability = { ...availability, registrant: null, abuse: null };
+  }
   // Bulk triage only consumes the derived availability evidence and source
   // diagnostics. Omitting raw RDAP JSON and multi-hop WHOIS bodies from that
   // opt-in response prevents large scans from downloading and retaining the
@@ -430,6 +446,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
       http: richHttp,
       ...compactAvailability
     } = availability;
+    if (compactAvailability.dns !== undefined) compactAvailability.dns = compactDns(compactAvailability.dns);
     for (const key of FULL_ONLY_AVAILABILITY_FIELDS) delete compactAvailability[key];
     const whoisDates = options.includeCompactWhoisDates === true && !fast
       && classified.type === 'domain' && availability.source === 'rdap'
@@ -498,6 +515,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
         registrarRdapParsed,
         registrarRdapStatus: diagnostics.rdap.registrar?.status,
         registrarRdapFetchedAt: diagnostics.rdap.registrar?.fetchedAt,
+        contactTimes: registrationContactScope({ registrableDomain: targetDomain, rdap, whois, diagnostics, availability }).contactTimes,
       })
     : null;
   const registrarStanding = classified.type === 'domain' && !compact

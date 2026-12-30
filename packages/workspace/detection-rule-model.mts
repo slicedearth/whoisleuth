@@ -149,7 +149,9 @@ function makeId(): string {
 }
 
 function normalizeInteger(value: unknown, min: number, max: number): number | null {
-  const parsed = typeof value === 'number' ? value : Number(value);
+  // Text from the rule editor is valid; missing values, arrays and booleans are not thresholds.
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max ? parsed : null;
 }
 

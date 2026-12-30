@@ -1,5 +1,5 @@
 import type { CaseRecord } from './case-record-contracts.mts';
-import { caseRecheckQuestions } from './case-recheck-model.mts';
+import { buildCaseObjectResults } from './case-object-results.mts';
 import { latestObservationCohort } from '../evidence/latest-observations.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { responseRouteFreshness } from './response-route-freshness.mts';
@@ -50,13 +50,5 @@ export function caseResponseQueue(record: CaseRecord, now: string) {
   }).sort((left, right) => Number(left.action.state === 'terminal') - Number(right.action.state === 'terminal')
     || (left.nextAt === null ? right.nextAt === null ? 0 : 1 : right.nextAt === null ? -1 : Date.parse(left.nextAt) - Date.parse(right.nextAt))
     || (left.action.id < right.action.id ? -1 : left.action.id > right.action.id ? 1 : 0));
-  const questions = caseRecheckQuestions(record.assertions).map(question => {
-    const answers = record.observedEffects.reviews.filter(review => review.recheck?.questionId === question.id);
-    return { question, answers, latest: latestObservationCohort(answers, answer => answer.observedAt) };
-  });
-  return {
-    actions, questions,
-    requestedEvidence: caseRequestedEvidenceQueue(record, now),
-    independentReviews: latestObservationCohort(record.observedEffects.reviews, review => review.observedAt),
-  };
+  return { actions, requestedEvidence: caseRequestedEvidenceQueue(record, now), results: buildCaseObjectResults(record, now) };
 }

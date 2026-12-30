@@ -5,13 +5,14 @@
   import type { CaseRecord } from '#lib/cases.ts';
   import type { LocalMutationOutcome } from '#lib/local-mutation-outcome.ts';
 
-  let { label, facts, record, ready, busy, status, oncreate, onsave }: {
+  let { label, facts, record, ready, busy, status, selectionNotice, oncreate, onsave }: {
     label: string;
     facts: readonly CheckpointFact[];
     record: CaseRecord | null;
     ready: boolean;
     busy: boolean;
     status: string;
+    selectionNotice: string;
     oncreate: () => Promise<void>;
     onsave: (fields: string[]) => Promise<LocalMutationOutcome>;
   } = $props();
@@ -45,12 +46,14 @@
           <p class="destination">Saving to the Case for <strong>{record.domain}</strong>.</p>
           <LookupEvidenceCheckpoint {facts} {pins} onsave={save} actionBusy={busy || !ready}
             headingId={`${id}-facts`} title={`${label} facts`} allowTransition={false} />
+        {:else if selectionNotice}
+          <p role="status">{selectionNotice} <a href="#case-response">Open Case and response</a></p>
         {:else}
           <p>Save this observation to a Case before selecting facts for later review.</p>
           <button class="btn" type="button" disabled={busy || !ready} onclick={() => void create()}>Save lookup to Case</button>
         {/if}
         {#if !ready}<p>Case storage is not ready. Review the storage status in Case and response before saving.</p>{/if}
-        {#if message}<p role="status">{message}</p>{/if}
+        {#if message && message !== selectionNotice}<p role="status">{message}</p>{/if}
       </div>
     {/if}
   </details>

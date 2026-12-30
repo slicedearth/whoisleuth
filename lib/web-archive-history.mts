@@ -71,7 +71,12 @@ async function collectQuery(kind: WebArchiveQueryKind, domain: string, signal: A
         limits: { maximumDepth: 3, maximumKeys: 0, maximumValues: 16, maximumContainerItems: 2, maximumStringCodeUnits: 64 } }); },
     });
     if (!response.ok) throw new TypeError('Archive HTTP request failed.');
-    return { kind, observedAt: now(), requestStarted: true, ...parseCaptures(body) };
+    const observedAt = now();
+    const capture = parseCaptures(body);
+    if (capture.capturedAt && Date.parse(capture.capturedAt) > Date.parse(observedAt)) {
+      return { kind, observedAt, requestStarted: true, outcome: 'invalid_response', capturedAt: null, capturedStatus: null };
+    }
+    return { kind, observedAt, requestStarted: true, ...capture };
   } catch (error) {
     options.signal?.throwIfAborted();
     const timeout = signal.aborted || error instanceof Error && 'code' in error && error.code === 'timeout';

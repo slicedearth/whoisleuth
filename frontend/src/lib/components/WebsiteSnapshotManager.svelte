@@ -3,6 +3,9 @@
   import { onMount } from 'svelte';
   import ComparisonFrame from './ComparisonFrame.svelte';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
+  import { LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
   import { websiteSnapshotTimeline, websiteSnapshotComparisonEvidenceComplete } from '#lib/analysis/website-snapshot-model.ts';
   import {
     compareWebsiteSnapshots,
@@ -113,14 +116,15 @@
       if (owns(generation, expectedDomain)) operation = 'ready';
     }
   }
-  async function remove(id: string) {
+  async function remove(shown: WebsiteProfileSnapshot) {
+    const { id } = shown;
     if (operation !== 'ready' || !confirm('Delete this compact website-profile snapshot?')) return;
     const expectedDomain = domain;
     const generation = ++operationGeneration;
     operation = 'busy';
     message = '';
     try {
-      const next = await deleteWebsiteSnapshot(id);
+      const next = await deleteWebsiteSnapshot(shown);
       if (!owns(generation, expectedDomain)) return;
       snapshots = next;
       if (beforeId === id || afterId === id) selectLatest();
@@ -128,6 +132,16 @@
     } catch (cause) {
       if (!owns(generation, expectedDomain)) return;
       message = cause instanceof Error ? cause.message : 'Could not delete the website snapshot.';
+      if (!(cause instanceof LocalRecordConflictError)) return;
+      // Show what is saved now, so the next confirmation is for that snapshot.
+      try {
+        const next = await loadWebsiteSnapshots();
+        if (!owns(generation, expectedDomain)) return;
+        snapshots = next;
+        if (![beforeId, afterId].every((selected) => !selected || next.some((item) => item.id === selected))) selectLatest();
+      } catch {
+        if (owns(generation, expectedDomain)) message += ' Reload to read the current snapshots.';
+      }
     } finally {
       if (owns(generation, expectedDomain)) operation = 'ready';
     }
@@ -208,8 +222,8 @@
   {#if operation === 'loading'}
     <p role="status">Loading retained website snapshots…</p>
   {:else if operation === 'unavailable'}
-    <p role="alert">Saved website snapshots could not be read. Existing snapshots may still be retained in this workspace.</p>
-    <button class="btn" type="button" onclick={() => void refresh(domain)}>Retry snapshot read</button>
+    <p role="alert">Saved website snapshots could not be read. {unavailableNextStep(['website_snapshots'], () => 'Existing snapshots may still be retained in this workspace.')}</p>
+    {#if !closedBrowserLocalCollection('website_snapshots')}<button class="btn" type="button" onclick={() => void refresh(domain)}>Retry snapshot read</button>{/if}
   {:else if domainSnapshots.length}
     <div class="comparison-controls">
       <label class="field">Earlier snapshot<select bind:value={beforeId} disabled={operation !== 'ready'}><option value="">Choose snapshot</option>{#each domainSnapshots as item, index}<option value={item.id}>{index + 1} · {when(item.observedAt)} · {item.id}</option>{/each}</select></label>
@@ -255,11 +269,10 @@
             {#each comparison.changes as change}
               <li>
                 <span>{change.state}</span><code>{change.field}</code>
-                {#if change.field === 'completeness'}
-                  <small>{collectionLabel(before)} → {collectionLabel(after)}</small>
-                {:else}
-                  <small>{change.before || 'Unavailable'} → {change.after || 'Unavailable'}</small>
-                {/if}
+                <small class="value-pair">
+                  <b>Earlier</b><bdi>{change.field === 'completeness' ? collectionLabel(before) : change.before || 'Unavailable'}</bdi>
+                  <b>Later</b><bdi class={{ changed: comparison.compatible && !!change.after }}>{change.field === 'completeness' ? collectionLabel(after) : change.after || 'Unavailable'}</bdi>
+                </small>
               </li>
             {/each}
           </ul>
@@ -289,7 +302,7 @@
           <li>
             <span>{when(item.observedAt)} · {collectionLabel(item)} · <code>{item.id}</code></span>
             <button class="btn small danger" type="button" aria-label={`Delete snapshot observed ${when(item.observedAt)} · ${item.id}`}
-              onclick={() => remove(item.id)} disabled={operation !== 'ready'}>Delete</button>
+              onclick={() => remove(item)} disabled={operation !== 'ready'}>Delete</button>
           </li>
         {/each}
       </ul>
@@ -361,6 +374,9 @@
   .comparison ul,.saved-list{display:grid;gap:6px;margin:9px 0 0;padding:0;list-style:none}
   .comparison li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 8px}
   .comparison li span{color:var(--accent);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}
+  .value-pair{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin-block:6px;font-size:var(--text-xs)}
+  .value-pair b{font-weight:500}
+  .value-pair .changed{color:var(--text);font-weight:680;text-decoration:underline var(--interface-accent);text-underline-offset:3px}
   .comparison li small{grid-column:2;overflow-wrap:anywhere;color:var(--muted)}
   .dependency-transitions{margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
   .dependency-transitions h4{margin:0;font:700 var(--text-xs) var(--mono)}

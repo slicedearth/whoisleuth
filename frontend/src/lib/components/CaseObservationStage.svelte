@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { caseReading } from '#lib/case-reading.ts';
+  const navigateEvidence = caseReading();
   import { untrack } from 'svelte';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import {
@@ -165,8 +167,16 @@
       <ol class="records">
         {#each [...record.evidencePins].reverse() as pin}
           {const anchorId = $derived(sourcePinTarget?.pinId === pin.id ? sourcePinTarget.anchorId : undefined)}
-          <li id={anchorId} tabindex="-1">
+          <li id={anchorId} data-pin={pin.id} tabindex="-1">
             <CaseEvidenceFact {pin} copyable />
+            {#if navigateEvidence}
+              {#if pin.checkpointId}
+                <small class="checkpoint-context">Checkpoint <code>{pin.checkpointId}</code>{pin.collectionDepth==='unknown'?'':' · '+pin.collectionDepth+' collection'}</small>
+              {/if}
+              {#each record.decisions.filter(d=>d.evidencePinIds.includes(pin.id)) as decision}
+                <button type="button" class="text-link" onclick={()=>void navigateEvidence?.reveal('decision', decision.id)}>Decision: {decision.summary}</button>
+              {/each}
+            {/if}
           </li>
         {/each}
       </ol>
@@ -277,6 +287,7 @@
 </section>
 
 <style>
+  .checkpoint-context{display:block;overflow-wrap:anywhere;margin-block:8px;color:var(--muted);font-size:var(--text-xs)}
   .sighting-context{min-width:0}.sighting-context>p{font-size:var(--text-xs);line-height:1.6;color:var(--muted)}.sighting-context .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}.sighting-context .field{min-width:0}.sighting-context-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:10px}.sighting-context-facts>div{min-width:0}.sighting-context-facts dt{font-size:var(--text-xs);color:var(--muted)}.sighting-context-facts dd{margin:3px 0 0;font-size:var(--text-xs);overflow-wrap:anywhere}@media(max-width:600px){.sighting-context .fields,.sighting-context-facts{grid-template-columns:minmax(0,1fr)}}
   .observation-columns{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;min-width:0}
   .observation-fields{display:grid;align-content:start;gap:14px;margin:0;padding:0;min-width:0;border:0}

@@ -1,15 +1,22 @@
 import { readFile } from 'node:fs/promises';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { boundingBox, expandLookupFamilies, expectNoHorizontalOverflow, expectOptionTextFits, openLookupOverviewReviews, useTheme } from './helpers';
+import { boundingBox, expandLookupFamilies, expectNoHorizontalOverflow, openLookupOverviewReviews, useTheme } from './helpers';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { RISK_MODEL_VERSION } from '../packages/analysis/risk-scoring.mts';
 
 // Lookup response bounds, disclosure, analyst-task and URL reconciliation coverage.
 
 function analystQuestion(page: import('@playwright/test').Page) {
-  return page.getByRole('region', { name: 'Question and depth guidance' })
-    .getByLabel('Analyst question');
+  return page.locator('.task-guidance').getByLabel('Analyst question');
+}
+
+async function showQuestion(page: import('@playwright/test').Page) {
+  const options = page.getByRole('button', { name: 'Lookup options', exact: true });
+  if (await options.isVisible() && await options.getAttribute('aria-expanded') === 'false') await options.click();
+  const choice = page.getByRole('button', { name: 'Analyst question', exact: true });
+  if (await choice.getAttribute('aria-pressed') === 'false') await choice.click();
+  await expect(analystQuestion(page)).toBeVisible();
 }
 
 test('the comparison shelf follows one observation and a presentation never opens with facts revealed', async ({ page }) => {
@@ -28,17 +35,22 @@ test('the comparison shelf follows one observation and a presentation never open
   const shelf = page.getByRole('region', { name:'Comparison shelf' });
   const present = shelf.getByRole('button', { name: 'Present facts' });
   const room = page.getByRole('dialog', { name: 'Selected Lookup facts' });
-  const value = facts.locator('.value').first();
+  await facts.getByRole('button', { name: 'Select facts' }).click();
+  const value = facts.locator('[data-fact-id] bdi').first();
   await expect(value).toBeVisible();
   const registrar = await value.innerText();
   // Exercise an unassisted pointer click as the first fact scrolls into view.
   await selected.first().check();
   await selected.nth(1).check();
-  await expect(shelf).toContainText(registrar);
-  await expect(shelf.locator('dt').filter({ hasText: 'Created' }).locator('..')).toContainText('Check time not recorded');
-  await shelf.getByRole('button', { name:'Hide shelf (2)' }).click();
-  await expect(shelf.locator('dl')).toBeHidden();
-  await shelf.getByRole('button', { name:'Show shelf (2)' }).click();
+  const selection = page.locator('#selection-panel');
+  await shelf.getByRole('button', { name: 'Show shelf (2)' }).click();
+  await expect(selection).toContainText(registrar);
+  await shelf.getByRole('button', { name: 'Hide shelf (2)' }).click();
+  await expect(selection).toHaveCount(0);
+  await shelf.getByRole('button', { name: 'Review side by side' }).click();
+  const comparison = page.getByRole('dialog', { name: /^Review selected facts/u });
+  await expect(comparison.locator('dt').filter({ hasText: 'Created' }).locator('..')).toContainText('Check time not recorded');
+  await comparison.getByRole('button', { name: 'Close review' }).click();
   for (const width of [320, 1366]) {
     await page.setViewportSize({ width, height:740 });
     await present.press('Enter');
@@ -96,6 +108,8 @@ test('the comparison shelf follows one observation and a presentation never open
   await run.click();
   await expect.poll(() => lookups).toBe(2);
   await expect(shelf).toHaveCount(0);
+  await expect(selected).toHaveCount(0);
+  await facts.getByRole('button', { name: 'Select facts' }).click();
   await expect(selected.first()).not.toBeChecked();
 });
 
@@ -126,11 +140,13 @@ test('compact comparison and field return keep both ends of Key facts readable w
         && document.elementFromPoint(checkbox.x + checkbox.width / 2, checkbox.y + checkbox.height / 2) === input;
     })).toBe(true);
   };
+  await facts.getByRole('button', { name: 'Select facts' }).click();
   await expect(controls).toHaveCount(10);
   await first.check();
   await expect(shelf.getByRole('button', { name: 'Review (1)' })).toBeVisible();
   await expect(shelf.getByRole('button', { name: 'Present facts' })).toBeVisible();
-  await expect(shelf.getByRole('region', { name: 'Selected facts', includeHidden: true })).toBeHidden();
+  await expect(shelf.getByRole('button', { name: 'Review (1)' })).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(page.locator('#review-facts')).toBeHidden();
   await first.focus();
   await readable(first);
   await last.press('Space');
@@ -199,22 +215,28 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   await expect(header).toContainText(`Registration: ${domain}. DNS, TLS and web observation target: ${hostname}.`);
   await expect(overview).toBeVisible();
   await expect(coverage).toBeVisible();
-  await expect(reviewToggle.locator('..')).toHaveJSProperty('open', false);
+  await expect(reviewToggle).toBeHidden();
   await expect(facts).toBeVisible();
-  await expect(nextReview).toHaveCount(1);
   await expect(nextReview).toBeHidden();
   const limited = overview.locator('button[data-metric-id="limited"]');
   await expect(limited).toHaveAttribute('data-count', /^[1-9]\d*$/u);
+  const reviews = page.getByRole('button', { name: 'Review checks and questions' });
+  const back = page.getByRole('button', { name: 'Back to key facts' });
+  await reviews.click();
+  await expect(reviewToggle.locator('..')).toHaveJSProperty('open', false);
+  await expect(nextReview).toHaveCount(1);
   await page.keyboard.press('Control+k');
   const palette = page.locator('.command-palette');
   await palette.getByRole('button', { name:'Focus on findings', exact:true }).press('Enter');
-  await expect(coverage.getByRole('button')).toHaveCount(2);
+  await expect(coverage.locator('[data-metric-id]')).toHaveCount(2);
   await expect(nextReview).toBeVisible();
   await overview.locator('button[data-console-action="findings"]').press('Enter');
-  await expect(coverage.getByRole('button')).toHaveCount(4);
+  await expect(coverage.locator('[data-metric-id]')).toHaveCount(4);
   await expect(nextReview).toBeHidden();
-  const wide = result.getByRole('button', { name:/^Read wide:/u }).first();
-  await wide.press('Enter');
+  await back.click();
+  const wide = page.getByRole('button', { name: /^Workspace:/u });
+  await wide.click();
+  await page.getByRole('button', { name: 'Reading mode', exact: true }).press('Enter');
   await expect(page.locator('.shell')).toHaveClass(/\breading\b/u);
   await page.locator('.exit-reading').press('Enter');
   await expect(wide).toBeFocused();
@@ -228,13 +250,16 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
       await expect(subject).toBeVisible();
       const readingLink = result.locator('.reading-subject');
       await expect(readingLink).toHaveAttribute('href', '#overview');
-      await expect(readingLink.locator('bdi')).toHaveText(hostname);
+      await expect(readingLink.locator('bdi[dir=ltr]')).toHaveText(hostname);
       await expect(depth).toBeVisible();
       await expect(keepCase).toBeVisible();
       await expect(exportControl).toBeVisible();
-      for (const name of [/complete checks?/u, /limited checks?/u, /disagreements?/u, /unresolved items?/u]) {
-        await expect(coverage.getByRole('button', { name })).toBeVisible();
-      }
+        await expect(coverage.locator('[data-metric-id="complete"]')).toBeVisible();
+        await expect(coverage.locator('[data-metric-id="limited"]')).toBeVisible();
+        for (const id of ['disagreements', 'unresolved']) {
+          const metric = coverage.locator(`[data-metric-id="${id}"]`);
+          if (await metric.count()) await expect(metric).not.toHaveAttribute('data-count', '0');
+        }
       await expect.poll(async () => {
         const [titleBox, depthBox, overviewBox, factsBox, keepBox, exportBox] = await Promise.all([
           subject.boundingBox(), depth.boundingBox(), overview.boundingBox(), facts.boundingBox(),
@@ -247,11 +272,7 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
         return contextFits && overviewBox.y + overviewBox.height <= factsBox.y + 1
           && Math.abs(keepBox.y - exportBox.y) <= 1;
       }).toBe(true);
-      if (width === 320) {
-        await expect(result.getByLabel('Jump to section')).toBeVisible();
-      } else {
-        await expect(result.getByRole('navigation', { name: 'Result sections' })).toBeVisible();
-      }
+      await expect(result.getByRole('navigation', { name: 'Result sections' })).toBeVisible();
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled()) {
         await result.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
@@ -265,6 +286,7 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   await expect(overview.getByRole('region', { name: /limited checks? detail/u })).toBeVisible();
   await expect(nextReview).toBeHidden();
   await limited.click();
+  await reviews.click();
   const compactHeight = (await boundingBox(overview)).height;
   await reviewToggle.focus();
   await reviewToggle.press('Enter');
@@ -275,6 +297,7 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   await reviewToggle.press('Enter');
   await expect(nextReview).toBeHidden();
   await expect(limited).toBeVisible();
+  await back.click();
   await expect(facts).toBeVisible();
   const readingLink = result.locator('.reading-subject');
   // At intermediate widths the docked subject has its own row. Adding or
@@ -290,7 +313,9 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   for (const width of [600, 521, 520, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     await readingLink.focus();
-    await expectOptionTextFits(result.getByLabel('Jump to section'), 'all');
+    const sections = result.getByRole('navigation', { name: 'Result sections' });
+    await expect(sections).toBeVisible();
+    await expect(sections.getByRole('link', { name: 'Overview' })).toBeInViewport();
   }
   await readingLink.press('Enter');
   await expect(page).toHaveURL(/#overview$/u);
@@ -362,7 +387,7 @@ test('Lookup accepts exact HTTP evidence bounds and rejects an over-bound succes
   await expect(page.locator('#result')).toBeVisible();
   await expandLookupFamilies(page);
   const httpCard = page.locator('.http-card');
-  await httpCard.locator(':scope > summary').click();
+  await expect(httpCard.getByRole('heading', { name: 'HTTP response' })).toBeVisible();
   await httpCard.getByText('Redirect chain · 5 hops').click();
   const mobileRedirects = httpCard.getByRole('list', { name: 'HTTP redirect steps' });
   await expect(mobileRedirects.getByRole('listitem')).toHaveCount(5);
@@ -409,6 +434,7 @@ test('Lookup analyst question and disclosure controls change presentation withou
   await expect(task).toHaveValue('general');
   await expect(controls.getByLabel('Detail')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Checks and disagreements' })).toBeVisible();
+  await expandLookupFamilies(page);
   await openLookupOverviewReviews(page);
   const atAGlance = page.locator('.at-a-glance');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -416,11 +442,9 @@ test('Lookup analyst question and disclosure controls change presentation withou
     const controls = section.querySelector('.finding-controls');
     const heading = controls?.querySelector('.glance-intro');
     const action = controls?.querySelector('button');
-    const note = section.querySelector('.metric-note');
-    if (!controls || !heading || !action || !note) throw new Error('Missing Lookup overview controls.');
+    if (!controls || !heading || !action) throw new Error('Missing Lookup overview controls.');
     const range = document.createRange();
     range.selectNodeContents(heading);
-    const sectionBox = section.getBoundingClientRect();
     const headingBox = heading.getBoundingClientRect();
     const text = range.getBoundingClientRect();
     return {
@@ -430,8 +454,6 @@ test('Lookup analyst question and disclosure controls change presentation withou
       headingLines: range.getClientRects().length,
       textFits: text.width > 0 && text.left >= headingBox.left - 1 && text.right <= headingBox.right + 1,
       actionGap: action.getBoundingClientRect().left - headingBox.right,
-      noteRight: note.getBoundingClientRect().right,
-      sectionRight: sectionBox.right,
     };
   });
   expect(glanceGeometry.sectionScrollWidth).toBeLessThanOrEqual(glanceGeometry.sectionClientWidth + 1);
@@ -439,7 +461,6 @@ test('Lookup analyst question and disclosure controls change presentation withou
   expect(glanceGeometry.headingLines).toBe(1);
   expect(glanceGeometry.textFits).toBe(true);
   expect(glanceGeometry.actionGap).toBeGreaterThanOrEqual(0);
-  expect(glanceGeometry.noteRight).toBeLessThanOrEqual(glanceGeometry.sectionRight + 1);
   const glanceMetrics = atAGlance.locator('.metric-trigger');
   await expect(glanceMetrics).toHaveCount(4);
   expect(await glanceMetrics.evaluateAll((metrics) => metrics.map((metric) => metric.getAttribute('data-metric-id')))).toEqual([
@@ -468,7 +489,7 @@ test('Lookup analyst question and disclosure controls change presentation withou
       label: label?.textContent?.trim() ?? '',
       icon: icon?.getAttribute('data-icon') ?? '',
       iconHidden: icon?.getAttribute('aria-hidden'),
-      accessibleExplanation: document.getElementById(metric.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
+      accessibleExplanation: metric.getAttribute('title') ?? document.getElementById(metric.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
     };
   }));
   expect(metricPresentation.every((metric) => (
@@ -505,11 +526,18 @@ test('Lookup analyst question and disclosure controls change presentation withou
   for (const metric of await glanceMetrics.all()) {
     const count = Number(await metric.getAttribute('data-count'));
     const label = await metric.locator('.metric-label').innerText();
-    await expect(metric).toHaveAccessibleName(`${count} ${label} Details`);
     await expect(metric).toHaveAccessibleDescription(/.+/u);
     const displayedCount = Number(await metric.getAttribute('data-displayed-count'));
     const omittedCount = Number(await metric.getAttribute('data-omitted-count'));
     expect(count).toBe(displayedCount + omittedCount);
+    if (count === 0) {
+      await expect(metric).toHaveRole('group');
+      await expect(metric).toHaveAccessibleName(`0 ${label}`);
+      await expect(metric).not.toHaveAttribute('aria-expanded');
+      continue;
+    }
+    await expect(metric).toHaveRole('button');
+    await expect(metric).toHaveAccessibleName(`${count} ${label} Details`);
     await metric.focus();
     await expect(metric).toBeFocused();
     await page.keyboard.press('Enter');
@@ -540,7 +568,7 @@ test('Lookup analyst question and disclosure controls change presentation withou
   ))).toEqual(nextActionsBeforeDisclosure);
   expect(lookupRequests).toHaveLength(1);
   expect(fixtureResponses).toBe(1);
-  await expect(atAGlance.locator('.metric-note')).toContainText('neither state establishes safety');
+  await expect(atAGlance.getByRole('button', { name: 'Focus on findings' })).toBeVisible();
   const detailedAssessment = page.locator('details.detailed-assessment');
   await expect(detailedAssessment).not.toHaveAttribute('open', '');
   await expect(page.getByRole('heading', { name: 'What the current evidence can support' })).toBeHidden();
@@ -604,21 +632,17 @@ test('Lookup analyst question and disclosure controls change presentation withou
   expect(lookupRequests).toHaveLength(requestCountBeforeExport);
   await page.getByText('Close assessment', { exact: true }).click();
   await expect(detailedAssessment).not.toHaveAttribute('open', '');
-  await expect(page.getByRole('button', { name: 'Expand details: Advanced evidence' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Validated lookup response' })).toHaveCount(0);
-
-  await page.getByRole('button', { name: 'Expand details: Registration evidence' }).click();
+  const layout = page.getByRole('group', { name: 'Reading layout' });
+  const oneSection = layout.getByRole('button', { name: 'One section' });
+  await oneSection.click();
+  await expect(page.getByRole('heading', { name: 'Validated lookup response' })).toBeHidden();
+  await localNav.locator('a[href="#registry"]').click();
   await expect(page.locator('#evidence-registry')).toBeVisible();
-  await page.getByRole('button', { name: 'Collapse details: Registration evidence' }).click();
-  await expect(page.locator('#evidence-registry')).toHaveCount(0);
-
-  const visibility = controls.getByRole('group', { name: 'Evidence family visibility' });
-  await expect(page.getByRole('heading', { name: 'Validated lookup response' })).toHaveCount(0);
-  await expect(visibility.getByRole('button', { name: 'Collapse all' })).toBeDisabled();
-  await localNav.getByRole('link', { name: 'Web & DNS' }).click();
+  await localNav.locator('a[href="#web-evidence"]').click();
+  await expect(page.locator('#evidence-registry')).toBeHidden();
   await expect(page.locator('#evidence-dns')).toBeVisible();
   await expect(page).toHaveURL(/#web-evidence$/);
-  await visibility.getByRole('button', { name: 'Expand all' }).click();
+  await expandLookupFamilies(page);
   const advanced = page.getByRole('region', { name: 'Advanced evidence', exact: true });
   const rawHeading = advanced.getByRole('heading', { name: 'Validated lookup response', exact: true });
   await expect(rawHeading).toBeVisible();
@@ -633,31 +657,22 @@ test('Lookup analyst question and disclosure controls change presentation withou
   await expect(validatedResponse).toContainText('complete-response-tail');
   await expect(validatedResponse).not.toContainText('[preview omitted]');
   await expect(page.locator('#raw-data details')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Collapse details: Registration evidence' }).click();
-  await expect(page.locator('#evidence-registry')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Expand details: Registration evidence' }).click();
   await expect(page.locator('#evidence-registry')).toBeVisible();
-
-  await expect(page.locator('#evidence-dns .dns-card')).toHaveJSProperty('open', false);
+  const dns = page.locator('#evidence-dns section.dns-card');
+  await expect(dns).toBeVisible();
+  await showQuestion(page);
   await task.selectOption('acquisition');
-  await expect(page.locator('#evidence-dns .dns-card')).toHaveJSProperty('open', false);
+  await expect(dns).toBeVisible();
   const acquisitionActions = await atAGlance.locator('.next-actions .next-action').allTextContents();
   expect(acquisitionActions.length).toBeLessThanOrEqual(3);
   expect(acquisitionActions.join(' ')).toMatch(/Review transfer dependencies/u);
-  await expect(localNav.getByRole('link').evaluateAll((links) => links.map((link) => link.textContent?.trim()))).resolves.toEqual([
-    'Overview',
-    'Registration',
-    'Relationships & history',
-    'Web & DNS',
-    'Source quality',
-    'Case & response',
-    'Advanced',
+  await expect(localNav.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')))).resolves.toEqual([
+    '#overview', '#registry', '#relationships-history', '#web-evidence', '#source-quality', '#case-response', '#advanced-evidence',
   ]);
-
-  await visibility.getByRole('button', { name: 'Collapse all' }).click();
-  await expect(page.getByRole('button', { name: 'Expand details: Registration evidence' })).toBeVisible();
-  await expect(page.locator('#evidence-registry')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Expand details: Source quality evidence' })).toBeVisible();
+  await oneSection.click();
+  await expect(localNav.locator('a[href="#registry"]')).toBeVisible();
+  await expect(page.locator('#evidence-registry')).toBeHidden();
+  await expect(localNav.locator('a[href="#source-quality"]')).toBeVisible();
   for (const surface of [
     { width: 1280, height: 720, theme: 'light' },
     { width: 1280, height: 720, theme: 'dark' },
@@ -681,7 +696,7 @@ test('Lookup analyst question and disclosure controls change presentation withou
         height: box.height,
       };
     }));
-    if (surface.width <= 390) expect(new Set(metricGeometry.map((metric) => metric.top)).size).toBe(2);
+    if (surface.width <= 390) expect(new Set(metricGeometry.map(metric => metric.top)).size).toBe(1);
     expect(
       metricGeometry.every((metric) => metric.contained && metric.height <= 48),
       `${surface.width}px, ${surface.theme}: ${JSON.stringify(metricGeometry)}`,
@@ -725,6 +740,7 @@ test('Lookup task query context is bounded, transient, and changes only result p
   expect(new URL(lookupRequests[0]!).searchParams.has('task')).toBe(false);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('whoisleuth:lookup-presentation:v1') || '{}').task)).toBe('brand');
 
+  await expandLookupFamilies(page);
   const acquisitionAssessment = page.locator('.availability');
   const acquisitionRisk = acquisitionAssessment.locator('.risk-band');
   const acquisitionOpportunity = acquisitionAssessment.locator('.opportunity-band');
@@ -749,14 +765,15 @@ test('Lookup task query context is bounded, transient, and changes only result p
   await acquisitionRisk.locator('summary').click();
   await acquisitionOpportunity.locator('summary').click();
   await expect(acquisitionDetails.locator('.exact-score')).toHaveCount(2);
-  await expect(acquisitionDetails.locator('.factor-list')).toHaveCount(2);
-  await expect(acquisitionDetails.locator('.factor-list').first()).toBeVisible();
+  await expect(acquisitionAssessment.locator('.factor-list')).toHaveCount(2);
+  await expect(acquisitionAssessment.locator('.factor-list').first()).toBeVisible();
   await openLookupOverviewReviews(page);
   const nextActions = page.locator('.at-a-glance .next-action');
   expect(await nextActions.count()).toBeLessThanOrEqual(3);
   await expect(nextActions.filter({ hasText: 'Review transfer dependencies' })).toHaveCount(1);
   await page.locator('details.detailed-assessment > summary').click();
   await expect(page.getByRole('heading', { name: 'Useful next actions' })).toHaveCount(0);
+  await showQuestion(page);
   const question = analystQuestion(page);
   for (const nonAcquisitionTask of ['general', 'brand', 'incident', 'owned']) {
     await question.selectOption(nonAcquisitionTask);
@@ -777,14 +794,14 @@ test('Lookup task query context is bounded, transient, and changes only result p
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expect(page.locator('#result')).toBeVisible();
   await expect(analystQuestion(page)).toHaveValue('brand');
+  await expandLookupFamilies(page);
   const brandAssessment = page.locator('.availability');
   const brandRisk = brandAssessment.locator('.risk-band');
   await expect(brandRisk).toHaveCount(1);
   await expect(brandAssessment.locator('.opportunity-band')).toHaveCount(0);
   await expect(brandRisk).toContainText('Secondary triage');
   await expect(brandRisk).toHaveAttribute('data-risk-band', 'lower');
-  await expect(brandRisk).toContainText('A lower Risk band is neutral; review the evidence before deciding.');
-  await expect(brandRisk).toContainText(/does not determine maliciousness, safety, ownership, or intent/u);
+  await expect(brandRisk.getByRole('heading', { name: /^Risk · /u })).toBeVisible();
   expect(await brandRisk.evaluate((element) => {
     const probe = document.createElement('span');
     probe.style.borderColor = 'var(--accent2)';
@@ -797,7 +814,7 @@ test('Lookup task query context is bounded, transient, and changes only result p
   const brandDetails = brandAssessment.locator('.score-detail');
   await expect(brandDetails).toHaveCount(1);
   await expect(brandDetails.locator('.exact-score')).toContainText(/\/100/u);
-  await expect(brandDetails.locator('.factor-list')).toBeVisible();
+  await expect(brandRisk.locator('.factor-list')).toBeVisible();
   const scoreCharts = brandDetails.locator('.factor-chart');
   await expect(scoreCharts).toHaveCount(1);
   expect(await scoreCharts.evaluateAll((charts) => charts.every((chart) => {
@@ -816,7 +833,7 @@ test('Lookup task query context is bounded, transient, and changes only result p
     await page.getByRole('button', { name: /^Colour theme,/u }).click();
     await page.getByRole('option', { name: `${theme} theme` }).click();
     await expect(brandRisk).toBeVisible();
-    await expect(brandDetails.locator('.factor-list')).toBeVisible();
+    await expect(brandRisk.locator('.factor-list')).toBeVisible();
     await expectNoHorizontalOverflow(page);
   }
   expect(lookupRequests).toHaveLength(2);
@@ -944,7 +961,7 @@ test('same-route Lookup URL changes reconcile retained evidence, depth, and tran
       await page.getByRole('radio', { name: new RegExp(completedDepth, 'iu') }).check();
       await page.getByRole('button', { name: 'Run lookup' }).click();
       await expect(page.locator('#result')).toBeVisible();
-      await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
+  await page.locator('.local-nav a[href="#relationships-history"]').click();
       await page.getByRole('tab', { name: /^Evidence/u }).click();
       await expect(page.locator('.target-detail-copy')).toContainText(`${targetType} · ${completedDepth} lookup`);
 
@@ -955,7 +972,7 @@ test('same-route Lookup URL changes reconcile retained evidence, depth, and tran
       await page.locator('#console-navigation').getByRole('link', { name: /^Lookup/u }).click();
       await expect(page.locator('#result')).toBeVisible();
       await expect(page.getByRole('radio', { name: new RegExp(otherDepth, 'iu') })).toBeChecked();
-      await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
+  await page.locator('.local-nav a[href="#relationships-history"]').click();
       await page.getByRole('tab', { name: /^Evidence/u }).click();
       await expect(page.locator('.target-detail-copy')).toContainText(`${targetType} · ${completedDepth} lookup`);
 

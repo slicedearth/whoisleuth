@@ -5,8 +5,11 @@ import {
   MAX_TLS_TERMINAL_ALT_NAMES,
   MAX_TLS_TERMINAL_PURPOSES,
   safeTerminalValue,
-  terminalCount,
   terminalCountSummary,
+  terminalCountText,
+  terminalDisplayCount,
+  terminalListCount,
+  terminalMeasuredCount,
   terminalRecord,
   titleCase,
 } from './terminal-shared.mts';
@@ -254,7 +257,7 @@ function formatTerminalHttp(document: TerminalRecord): string {
     `Final URL      ${safeTerminalValue(http.finalUrl)}`,
     `HTTP status    ${safeTerminalValue(response.status)}`,
     `Transport      ${safeTerminalValue(http.transportSecurity)}`,
-    `Redirects      ${safeTerminalValue(http.redirectCount, '0')}`,
+    `Redirects      ${terminalDisplayCount(http.redirectCount)}`,
     `Content type   ${safeTerminalValue(response.contentType)}`,
     `Body inspected ${response.bodyInspected === true ? 'Yes' : response.bodyInspected === false ? 'No' : '—'}`,
     `Security       ${securityHeaders.length ? securityHeaders.join(', ') : 'No selected headers observed'}`,
@@ -272,6 +275,14 @@ function formatTerminalHttp(document: TerminalRecord): string {
   }
   for (const limitation of limitations) lines.push(`Limitation     ${safeTerminalValue(limitation)}`);
   return `${lines.join('\n')}\n`;
+}
+
+/** Declared access locations of one kind, or null when the certificate was read and declares none. */
+function accessLocations(label: string, locations: TerminalRecord): string | null {
+  const total = terminalMeasuredCount(locations.total);
+  if (total === 0) return null;
+  return total === null ? `${label} not recorded`
+    : `${label} ${total} (${terminalCountText(locations.https, 'HTTPS')}, ${terminalCountText(locations.http, 'HTTP')}, ${terminalCountText(locations.other, 'other')})`;
 }
 
 function formatTerminalTls(document: TerminalRecord): string {
@@ -340,16 +351,12 @@ function formatTerminalTls(document: TerminalRecord): string {
       : []),
     ...(Object.keys(aia).length
       ? [`AIA presence   ${[
-        terminalCount(ocsp.total) > 0
-          ? `OCSP ${terminalCount(ocsp.total)} (${terminalCount(ocsp.https)} HTTPS, ${terminalCount(ocsp.http)} HTTP, ${terminalCount(ocsp.other)} other)`
-          : null,
-        terminalCount(caIssuers.total) > 0
-          ? `CA issuers ${terminalCount(caIssuers.total)} (${terminalCount(caIssuers.https)} HTTPS, ${terminalCount(caIssuers.http)} HTTP, ${terminalCount(caIssuers.other)} other)`
-          : null,
-        terminalCount(aia.unknownMethods) > 0 ? `unknown methods ${terminalCount(aia.unknownMethods)}` : null,
+        accessLocations('OCSP', ocsp),
+        accessLocations('CA issuers', caIssuers),
+        terminalMeasuredCount(aia.unknownMethods) === 0 ? null : `unknown methods ${terminalDisplayCount(aia.unknownMethods)}`,
       ].filter(Boolean).join(' · ') || 'None declared'}${aia.truncated ? ' (truncated)' : ''}`]
       : []),
-    `Chain          ${safeTerminalValue(Array.isArray(document.chain) ? document.chain.length : 0, '0')} certificate${Array.isArray(document.chain) && document.chain.length === 1 ? '' : 's'}${document.chainTruncated ? ' (truncated)' : ''}`,
+    `Chain          ${terminalCountText(terminalListCount(document.chain), 'certificate', 'certificates')}${document.chainTruncated ? ' (truncated)' : ''}`,
   ];
   if (authorization.error) lines.push(`Trust detail   ${safeTerminalValue(authorization.error)}`);
   if (hostname.error) lines.push(`Name detail    ${safeTerminalValue(hostname.error)}`);

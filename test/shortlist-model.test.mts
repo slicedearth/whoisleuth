@@ -47,9 +47,9 @@ test('normalizes known shortlist evidence and discards arbitrary imported fields
   assert.deepEqual(source, before);
   assert.ok(normalized);
   assert.equal(normalized.domain, 'example.invalid');
-  assert.equal(normalized.riskScore, 100);
-  assert.equal(normalized.opportunityScore, 0);
-  assert.equal(normalized.opportunityModelVersion, 2);
+  // No model gives these scores, so neither the nearest limit nor a model version stands in for them.
+  assert.deepEqual([normalized.riskScore, normalized.riskModelVersion], [null, null]);
+  assert.deepEqual([normalized.opportunityScore, normalized.opportunityModelVersion], [null, null]);
   const registrarName = normalized.registrarName;
   assert.ok(typeof registrarName === 'string');
   assert.equal(registrarName.length, 300);
@@ -62,6 +62,27 @@ test('normalizes known shortlist evidence and discards arbitrary imported fields
 test('a shortlist record keeps its published shape when it comes from a dated and sourced watch row', () => {
   const watched = { observedAt: NOW, registrationSource: 'whois', registrationFieldSources: { createdDate: 'rdap' }, createdDate: '2026-01-01' };
   assert.deepEqual(normalizeShortlistRecord(record('example.invalid', watched)), normalizeShortlistRecord(record('example.invalid', { createdDate: '2026-01-01' })));
+});
+
+test('saves the same bytes after reopening, without a check time or its basis', () => {
+  const observedAt = '2026-07-14T07:00:00.000Z';
+  const rows: readonly (readonly [string, Record<string, unknown>])[] = [
+    ['an ordinary row', {}],
+    ['an observed row', { observedAt }],
+    ['a received row', { observedAt, observedAtBasis: 'receipt' }],
+    ['a row saved earlier with the basis alone', { observedAtBasis: 'receipt' }],
+  ];
+  const evidence = { hasMx: true, hasSpf: false, hasDmarc: null, riskScore: 0, riskModelVersion: 5, savedAt: NOW };
+  const ordinary = serializeShortlistStore([record('example.invalid', evidence)]);
+  const [entry] = JSON.parse(ordinary).entries;
+  assert.deepEqual(Object.fromEntries(Object.keys(evidence).map((key) => [key, entry[key]])), evidence);
+  for (const [name, check] of rows) {
+    const saved = serializeShortlistStore([record('example.invalid', { ...evidence, ...check })]);
+    assert.equal(saved, ordinary, name);
+    assert.equal(serializeShortlistStore(JSON.parse(saved)), saved, name);
+    const file = { ...buildShortlistExport([], NOW), entries: [{ ...entry, ...check }] };
+    assert.deepEqual(mergeShortlistStores([], file).entries, [entry], name);
+  }
 });
 
 test('internal record collections normalize into the current envelope', () => {

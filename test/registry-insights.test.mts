@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildRegistryInsights } from '../lib/registry-insights.mts';
+import { buildRegistryInsights, publishedContactRoutes } from '../lib/registry-insights.mts';
 import { parseRdap } from '../lib/rdap.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
 
@@ -111,7 +111,7 @@ describe('registry insight interpretation', () => {
       rdapParsed: {
         statuses: ['client transfer prohibited', 'server update prohibited', 'redemption period'],
         registrant: { org: 'Example Privacy Protection Service' },
-        abuse: { email: 'registry-abuse@example.test' },
+        abuse: { email: 'registry-abuse@example.test', abuseContactOf: 'publisher' },
         conformance: ['rdap_level_0'],
         redactions: [],
       },
@@ -141,6 +141,112 @@ describe('registry insight interpretation', () => {
     assert.equal(result.rdapCapabilities.registry.state, 'complete');
     assert.equal(result.rdapCapabilities.registry.reverseSearch.state, 'not_advertised');
     assert.equal(result.rdapCapabilities.registrar.state, 'unavailable');
+  });
+
+  test('contact routes follow the recorded holder, and an unrelated publication cannot hide a valid one', () => {
+    const contact = (abuseContactOf?: string, email = 'desk@example.test') => ({ email, ...(abuseContactOf ? { abuseContactOf } : {}) });
+    const answer = (...abuse: unknown[]) => ({ domain: 'example.test', entitiesByRole: { abuse }, abuse: abuse[0] });
+    const whoisParsed = { domainName: 'example.test', abuseEmail: 'desk@example.test' };
+    const routes = (input: Parameters<typeof buildRegistryInsights>[0], version?: 1 | 2) =>
+      buildRegistryInsights(input, version ? { version } : {}).abuseRouting.map(({ kind, contact: address, source }) => [kind, address, source]);
+    const registry = 'Registry RDAP abuse entity', registrar = 'Registrar RDAP abuse entity', whois = 'WHOIS registrar abuse fields';
+
+    for (const [holder, own, referred] of [['publisher', 'registry', 'registrar'], ['registrar', 'registrar', 'registrar'],
+      ['unresolved', null, null], [undefined, null, null], ['unknown', null, null]] as const) {
+      const parsed = answer(contact(holder));
+      assert.deepEqual(routes({ rdapParsed: parsed }), own ? [[own, 'desk@example.test', registry]] : [], String(holder));
+      assert.deepEqual(routes({ registrarRdapParsed: parsed }), referred ? [[referred, 'desk@example.test', registrar]] : [], String(holder));
+    }
+    const several = { ...answer(contact('registrar')), registrarAmbiguous: true };
+    assert.deepEqual(routes({ rdapParsed: several }), []);
+    // A contact that is not a route does not hide one listed after it, and each role keeps its own.
+    assert.deepEqual(routes({ rdapParsed: answer(contact('unresolved', 'holder@example.test'), contact('registrar'), contact('publisher', 'registry@example.test')) }),
+      [['registry', 'registry@example.test', registry], ['registrar', 'desk@example.test', registry]]);
+
+    // The registrar's own answer and WHOIS keep their attribution. An answer that cannot support a contact is left out first.
+    const at = '2026-08-13T01:02:03.000Z', whoisAt = '2026-08-13T01:02:04.000Z', phone = '+61.212345678';
+    const times = { rdap: at, registrarRdap: at, whois: { email: whoisAt, phone: whoisAt } }, none = { email: null, phone: null };
+    const all = { rdapParsed: answer(contact('registrar')), registrarRdapParsed: answer(contact('publisher')), whoisParsed };
+    for (const [contactTimes, source] of [[times, registrar], [{ ...times, registrarRdap: null }, whois],
+      [{ ...times, registrarRdap: null, whois: none }, registry], [{ rdap: null, registrarRdap: null, whois: none }, null]] as const) {
+      assert.deepEqual(routes({ ...all, contactTimes }), source ? [['registrar', 'desk@example.test', source]] : []);
+    }
+    // Each WHOIS contact needs its own time, and offers nothing where none was established.
+    const directory = { ...whoisParsed, abusePhone: phone };
+    assert.deepEqual(routes({ whoisParsed: directory }), []);
+    assert.deepEqual(routes({ whoisParsed: directory, contactTimes: { ...times, whois: { email: null, phone: whoisAt } } }), [['registrar', phone, whois]]);
+
+    // One destination for both the registry and the registrar establishes neither. Other contacts are kept.
+    const listed = (email: string, telephone: string | null = null, extra: Record<string, unknown> = {}) => ({ domain: 'example.test',
+      abuse: { email, phone: telephone, abuseContactOf: 'publisher' }, ...extra });
+    const root = listed('Desk@Example.test', '+61 2 1234 5678');
+    for (const [referral, kept] of [
+      [listed('desk@example.test', phone), []],
+      [listed('desk@example.test', '+61.299999999'), [['registry', '+61 2 1234 5678', registry], ['registrar', '+61.299999999', registrar]]],
+      [listed('other@example.test', phone), [['registry', 'Desk@Example.test', registry], ['registrar', 'other@example.test', registrar]]],
+      [listed('desk@example.test', phone, { registrar: { email: 'help@example.test' } }), [['registrar', 'help@example.test', 'Registrar RDAP registrar entity']]],
+    ] as const) assert.deepEqual(routes({ rdapParsed: root, registrarRdapParsed: referral, contactTimes: times }), kept);
+    // An answer that is left out contests nothing, and WHOIS contests each channel separately.
+    assert.deepEqual(routes({ rdapParsed: root, registrarRdapParsed: listed('desk@example.test', phone), contactTimes: { ...times, registrarRdap: null } }),
+      [['registry', 'Desk@Example.test', registry], ['registry', '+61 2 1234 5678', registry]]);
+    assert.deepEqual(routes({ rdapParsed: root, whoisParsed: directory, contactTimes: { ...times, whois: { email: null, phone: whoisAt } } }),
+      [['registry', 'Desk@Example.test', registry]]);
+
+    // One answer can also list an address for more than one holder, in either order. Every listed address counts.
+    const holds = (abuseContactOf: string, emails: readonly string[], phones: readonly string[] = []) =>
+      ({ abuseContactOf, email: emails[0] ?? null, emails, phone: phones[0] ?? null, phones });
+    const shared = 'shared@example.test', separate = 'separate@example.test', encoded = 'mailto:Shared%40example.test?subject=Report', own = ['publisher', [shared]] as const;
+    type Holding = Parameters<typeof holds>;
+    const listings: readonly (readonly [string, readonly Holding[], readonly (readonly [string, string])[]])[] = [
+      ['a direct and a registrar contact', [[...own], ['registrar', [shared]]], []],
+      ['another letter case', [[...own], ['registrar', ['Shared@Example.test']]], []],
+      ['a mail link', [['publisher', ['mailto:' + shared]], ['registrar', [shared]]], []],
+      ['a telephone of the direct contact', [['publisher', [shared], [phone]], ['registrar', [shared]]], [['registry', phone]]],
+      ['a telephone of the registrar', [[...own], ['registrar', [shared], [phone]]], [['registrar', phone]]],
+      ['a separate telephone for each', [['publisher', [shared], ['+61 1111 1111']], ['registrar', [shared], [phone]]], [['registrar', phone], ['registry', '+61 1111 1111']]],
+      ['a shared telephone', [['publisher', [shared], ['+61 2 1234 5678']], ['registrar', [separate], [phone]]], [['registrar', separate], ['registry', shared]]],
+      ['an encoded mail link with a subject', [['publisher', [encoded]], ['registrar', [shared]]], []],
+      ['a telephone link', [['publisher', [], ['tel:+61-2-1234-5678']], ['registrar', [], [phone]]], []],
+      ['other telephone separators', [['publisher', [], ['+61 (2) 1234\u20115678']], ['registrar', [], [phone]]], []],
+      ['a number without its prefix', [['publisher', [], ['61 2 1234 5678']], ['registrar', [], [phone]]], [['registrar', phone], ['registry', '61 2 1234 5678']]],
+      ['a national number', [['publisher', [], ['02 1234 5678']], ['registrar', [], [phone]]], [['registrar', phone], ['registry', '02 1234 5678']]],
+      ['an extension', [['publisher', [], ['tel:+61-2-1234-5678;ext=9']], ['registrar', [], [phone]]], [['registrar', phone], ['registry', 'tel:+61-2-1234-5678;ext=9']]],
+      ['a further mail link of the direct contact', [['publisher', [separate, encoded]], ['registrar', [shared]]], [['registry', separate]]],
+      ['a further mail link of the registrar', [[...own], ['registrar', [separate, encoded]]], [['registrar', separate]]],
+      ['a further address of the direct contact', [['publisher', [separate, shared]], ['registrar', [shared]]], [['registry', separate]]],
+      ['a further direct contact', [[...own], ['publisher', [separate]], ['registrar', [shared]]], [['registry', separate]]],
+      ['a contact of another party', [['publisher', [shared], [phone]], ['unresolved', [shared]]], [['registry', phone]]],
+      ['a registrar contact of another party', [['registrar', [shared], [phone]], ['unresolved', [shared]]], [['registrar', phone]]],
+      ['one holder that repeats it', [[...own], [...own]], [['registry', shared]]],
+    ];
+    for (const [label, held, expected] of listings) for (const order of [held, [...held].reverse()]) {
+      const found = routes({ rdapParsed: answer(...order.map(item => holds(...item))), contactTimes: times });
+      assert.deepEqual(found.map(([kind, contact]) => [kind, contact]).sort(), expected, label);
+    }
+    // The registrar's answer lists itself directly and as the registrar, which is one recipient.
+    const both = answer(holds('publisher', [shared]), holds('registrar', [shared]));
+    assert.deepEqual(routes({ registrarRdapParsed: both, contactTimes: times }), [['registrar', shared, registrar]]);
+    // A referral does not settle an address that the registry also lists as its own. An unknown holder limits only its own answer.
+    const referral = answer(holds('publisher', [shared]));
+    assert.deepEqual(routes({ rdapParsed: both, registrarRdapParsed: referral, contactTimes: times }), []);
+    assert.deepEqual(routes({ rdapParsed: answer(holds('publisher', [separate, shared])), registrarRdapParsed: referral, contactTimes: times }),
+      [['registry', separate, registry]]);
+    assert.deepEqual(routes({ rdapParsed: answer(holds('unresolved', [shared])), registrarRdapParsed: referral, contactTimes: times }),
+      [['registrar', shared, registrar]]);
+    assert.deepEqual(publishedContactRoutes({ rdap: both, registrarRdap: referral }, times).registryContacts.map(item => item.contact), [shared, shared]);
+    assert.deepEqual(publishedContactRoutes({ rdap: both, registrarRdap: referral }, { ...times, rdap: null }).registryContacts, []);
+
+    // The role and time are read back from the answers, so a stored route keeps the fields that it always had.
+    const direct = publishedContactRoutes({ rdap: root, whois: whoisParsed }, { ...times, whois: { email: null, phone: null } }).routes;
+    assert.deepEqual(direct.map(route => [route.role, route.observedAt]), [['abuse', at], ['abuse', at]]);
+    assert.deepEqual(Object.keys(buildRegistryInsights({ rdapParsed: root, contactTimes: times }).abuseRouting[0]!).sort(),
+      ['channel', 'contact', 'kind', 'limitations', 'source']);
+
+    // An earlier published version is still verified with the labels that it was written with.
+    for (const version of [1, 2] as const) for (const holder of [undefined, 'unresolved']) {
+      assert.deepEqual(routes({ rdapParsed: answer(contact(holder)), registrarRdapParsed: answer(contact(holder)) }, version),
+        [['registry', 'desk@example.test', registry], ['registrar', 'desk@example.test', registrar]]);
+    }
   });
 
   test('qualifies pending deletion with the restoration state of the same publication', () => {

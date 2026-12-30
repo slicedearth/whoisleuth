@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { openCaseClassification, openCaseMetadata, openCaseSection, openConsoleView, openInboxReview, inboxReviewControls } from './console-navigation';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures';
-import { currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalReads, holdBrowserLocalTransaction, migrateLegacyBrowserData, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
+import { convertWorkspace, currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalReads, holdBrowserLocalTransaction, migrateLegacyBrowserData, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
 import { caseRecord, createCase, openCaseResponseWorkspace, openCasesView, snapshot } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { DETECTION_RULE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
@@ -455,11 +455,10 @@ test('a Case keeps its stable reference, controlled types, exact incident links 
   const initial = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   const stored = requiredValue(initial.records[0], 'The created Case is missing.').value;
   const expectedNumber = caseNumber(stored.id);
-  // The stable reference sits with the Case's other details, one disclosure away.
-  await page.getByText('Case details and options', { exact: true }).click();
-  const details = page.locator('details.case-more');
-  await expect(details).toContainText(`Case …${expectedNumber.slice(-8)}`);
-  await expect(details).toContainText(expectedNumber);
+  // The short reference stands beside the heading. The complete one is a disclosure away.
+  await expect(page.locator('.case-heading')).toContainText(`Case …${expectedNumber.slice(-8)}`);
+  await page.getByText('Manage Case', { exact: true }).click();
+  await expect(page.locator('details.case-more')).toContainText(expectedNumber);
 
   const workspace = await openCaseResponseWorkspace(page);
   await openCaseClassification(page);
@@ -631,10 +630,10 @@ test('the mobile review inbox reveals and focuses a saved Bulk session', async (
   });
 
   const item = await openInboxReview(inboxReviewControls(page, 'Continue Incomplete review'));
-  await item.getByRole('link', { name: 'Review' }).click();
+  await item.getByRole('link', { name: 'Open Bulk', exact: true }).click();
 
   await expect(page).toHaveURL(/\/bulk#bulk-sessions-title$/u);
-  await expect(page.getByRole('button', { name: /Workspace tools/u })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: /^Sessions\b/u })).toHaveAttribute('aria-expanded', 'true');
   const title = page.getByRole('heading', { name: 'Saved Bulk sessions' });
   await expect(title).toBeVisible();
   await expect(title).toBeFocused();
@@ -698,6 +697,7 @@ test('reviewed cases export an explicitly selected privacy-bounded Risk calibrat
   const unreviewed = page.getByRole('article').filter({
     has: page.getByText('unreviewed-calibration.invalid', { exact: true }),
   });
+  await page.locator('.file-tools > summary').click();
   await expect(page.getByRole('button', { name: /^Review calibration export/u })).toHaveCount(0);
   await page.getByText('Advanced Case tools', { exact: true }).click();
   await page.getByRole('button', { name: 'Select Cases for calibration export', exact: true }).click();
@@ -762,6 +762,7 @@ test('same-domain calibration incidents export the exact reviewed payload after 
   const selections = page.getByRole('checkbox', { name: 'Include in offline Risk calibration export' });
   await expect(selections).toHaveCount(2);
   await selections.nth(0).check(); await selections.nth(1).check();
+  await page.locator('.file-tools > summary').click();
   await page.getByRole('button', { name: 'Review calibration export (2)' }).click();
   const review = page.getByRole('dialog', { name: 'Confirm Risk calibration dataset' });
   await expect(review.locator('li')).toHaveCount(2);
@@ -797,6 +798,7 @@ test('a held calibration preview cannot replace a newer selected Case set', { ta
   await page.getByRole('button', { name: 'Select Cases for calibration export', exact: true }).click();
   const first = page.locator('article').filter({ has: page.locator('#case-head-selected-one') }).getByRole('checkbox');
   const second = page.locator('article').filter({ has: page.locator('#case-head-selected-two') }).getByRole('checkbox');
+  await page.locator('.file-tools > summary').click();
   await first.check();
   const release = await holdBrowserLocalTransaction(page);
   try {
@@ -991,7 +993,7 @@ test('projects retained evidence into a filterable source-attributed timeline', 
   await expect(workspace).toContainText('watchlist change');
   await workspace.getByRole('link', { name: /Open Watchlist · Timeline watchlist/u }).click();
   await expect(page).toHaveURL('/monitor?view=watchlists&watchlist=Timeline%20watchlist');
-  await expect(page.getByRole('heading', { name: 'Timeline watchlist' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'History of Timeline watchlist', exact: true })).toBeVisible();
   await expect(page.locator('#watchlist-history')).toBeFocused();
   await openConsoleView(page, 'timeline');
   await page.getByRole('searchbox', { name: 'Entity', exact: true }).fill('timeline-related.invalid');
@@ -1028,7 +1030,7 @@ test('timeline family coverage preserves source clocks, same-time records and un
   const timeline = page.getByRole('region', { name: 'Investigation timeline', exact: true });
   await expect(timeline.locator('.timeline-list article')).toHaveCount(8);
   const periods = timeline.getByRole('group', { name: 'Timeline periods' });
-  const firstPeriod = periods.getByRole('button', { name: /UTC · 6 records$/u });
+  const firstPeriod = periods.getByRole('button', { name: / 6 records · UTC$/u });
   await firstPeriod.press('Enter');
   await expect(firstPeriod).toHaveAttribute('aria-pressed', 'true');
   await expect(timeline.locator('.timeline-list article')).toHaveCount(6);
@@ -1080,22 +1082,74 @@ test('timeline family coverage preserves source clocks, same-time records and un
 test('the timeline renders every supported Case snapshot after storage admission', async ({ page }) => {
   await page.goto('/monitor?view=timeline');
   const start = Date.parse('2026-07-22T00:00:00.000Z');
-  const history = Array.from({ length: 25 }, (_, index) => snapshot({
+  const historyOf = (length: number) => Array.from({ length }, (_, index) => snapshot({
     registrar: `Fixture registrar ${index}`,
     capturedAt: new Date(start + index * 60_000).toISOString(),
   }));
+  const newestFirst = (history: ReturnType<typeof historyOf>) => history.map(item => item.capturedAt).reverse();
+  const history = historyOf(25);
   await migrateLegacyBrowserData(page, {
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord({ evidenceHistory: history })] },
   });
   const stored = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   expect(stored.records[0]?.value.evidenceHistory).toHaveLength(25);
   const timeline = page.getByRole('region', { name: 'Investigation timeline' });
-  await expect(timeline.locator('.timeline-list article')).toHaveCount(25);
-  await expect(timeline.locator('.partial')).toHaveCount(0);
-  const observed = await timeline.locator('article dl div', { has: page.getByText('Observed', { exact: true }) }).locator('time').evaluateAll((elements) => elements.map((element) => element.getAttribute('datetime')));
-  expect(new Set(observed)).toEqual(new Set(history.map((item) => item.capturedAt)));
+  const list = timeline.locator('.timeline-list');
+  const pages = page.getByRole('navigation', { name: 'Investigation timeline pages', exact: true });
+  const turn = (direction: 'Previous' | 'Next') => pages.getByRole('button', { name: direction, exact: true });
+  /** Reads the page on screen and every further one that the pager offers. The page size is whatever the first page holds. */
+  const readPages = async (direction: 'Previous' | 'Next') => {
+    const read: { start: number; observed: (string | null)[] }[] = [];
+    for (;;) {
+      await expect(timeline.locator('.partial')).toHaveCount(0);
+      await expectNoHorizontalOverflow(page);
+      const shown = await list.evaluate((element: HTMLOListElement) => ({
+        start: element.start,
+        observed: [...element.querySelectorAll('article')].map(article => [...article.querySelectorAll('dl div')]
+          .find(part => part.querySelector('dt')?.textContent === 'Observed')?.querySelector('time')?.getAttribute('datetime') ?? null),
+      }));
+      read.push(shown);
+      if (!await pages.count() || !await turn(direction).isEnabled()) return read;
+      expect(read.length, 'the pager must come to an end').toBeLessThan(history.length);
+      await turn(direction).click();
+      await expect(list).not.toHaveJSProperty('start', shown.start);
+    }
+  };
+  /** Each page continues where the one before it stopped, and together they hold every snapshot once, newest first. */
+  const expectComplete = (read: Awaited<ReturnType<typeof readPages>>, expected: ReturnType<typeof historyOf>) => {
+    expect(read.flatMap(item => item.observed)).toEqual(newestFirst(expected));
+    let position = 1;
+    for (const item of read) {
+      expect(item.start).toBe(position);
+      position += item.observed.length;
+    }
+  };
+
+  await expect(list.locator('article')).not.toHaveCount(0);
+  await expect(turn('Previous')).toBeDisabled();
+  const forward = await readPages('Next');
+  expect(forward.length).toBeGreaterThan(1);
+  expectComplete(forward, history);
+  await expect(turn('Next')).toBeDisabled();
   await page.setViewportSize({ width: 320, height: 700 });
-  await expectNoHorizontalOverflow(page);
+  const backward = await readPages('Previous');
+  expect(backward.reverse()).toEqual(forward);
+  await expect(turn('Previous')).toBeDisabled();
+
+  // A full page needs no second one, and one more snapshot must not be lost behind it.
+  const pageSize = forward[0]!.observed.length;
+  const boundary = [{ id: 'full-page', length: pageSize }, { id: 'one-more', length: pageSize + 1 }];
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: boundary.map(({ id, length }) =>
+      caseRecord({ id, domain: `${id}.invalid`, evidenceHistory: historyOf(length) })) },
+  });
+  for (const { id, length } of boundary) {
+    await timeline.getByRole('combobox', { name: 'Case', exact: true }).selectOption(id);
+    await expect(timeline.locator('.result-count')).toContainText(String(length));
+    const read = await readPages('Next');
+    expect(read.map(item => item.observed.length)).toEqual(length > pageSize ? [pageSize, 1] : [pageSize]);
+    expectComplete(read, historyOf(length));
+  }
 });
 
 test('saved website profiles form searchable cross-domain pivots without another request', async ({ page }, testInfo) => {
@@ -1244,6 +1298,7 @@ test('shows saved custom rules when the tab opens before browser-local loading f
       }],
     },
   });
+  await convertWorkspace(page);
   await expect(page.locator('a[href="/monitor?view=watchlists"]').first()).toBeVisible();
   await holdBrowserLocalReads(page, 4_000, 'a[href="/monitor?view=watchlists"]');
   await page.waitForURL(/\/monitor(?:\?|$)/u);
@@ -1375,5 +1430,9 @@ test('a new Case starts with its first step and shows closure checks once it has
   await expect(page.getByRole('heading', { name: 'Decision overview', exact: true })).toHaveCount(0);
   const metadata = await openCaseMetadata(page);
   await metadata.getByRole('combobox', { name: /^Status/u }).selectOption('reviewing');
-  await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toBeVisible();
+  // Closure checks stay within reach while the Case is still gathering evidence, but they do not lead.
+  const closing = page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' });
+  await expect(closing).toHaveCount(0);
+  await page.locator('.completion-review > summary').click();
+  await expect(closing).toBeVisible();
 });

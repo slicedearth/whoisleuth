@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { compareCliFootprints, measureDependencies, readCliFootprint } from '../tools/cli-footprint.mts';
 import { parseArguments } from '../tools/cli-package.mts';
-import { MAX_CLI_PACKAGE_UNPACKED_BYTES } from '../tools/cli-package-contract.mts';
+import { MAX_CLI_DOCUMENT_SOURCE_BYTES, MAX_CLI_MODULE_SOURCE_BYTES, MAX_CLI_PACKAGE_UNPACKED_BYTES, MAX_CLI_TOTAL_SOURCE_BYTES } from '../tools/cli-package-contract.mts';
 
 const earlier = {
   format: 1, platform: 'linux-x64-glibc', version: '1.0.0', packedBytes: 300, sourceBytes: 500,
@@ -35,8 +35,19 @@ test('compares archive and installation separately and reports additions and rem
   assert.match(text, /-80  cli\/old\.mjs[\s\S]+\+20  cli\/runner\.mjs[\s\S]+\+10  cli\/new\.mjs/u);
   assert.match(text, /outside the archive: -150 bytes; 3 changed/u);
   assert.match(text, /-300  node_modules\/decoder/u);
-  assert.doesNotMatch(text, /NOTICE/u);
+  assert.doesNotMatch(text, /NOTICE|\(modules/u, 'an earlier measurement has no separate kinds');
   assert.throws(() => compareCliFootprints(before, { ...after, platform: 'linux-x64-musl' }), /platform/u);
+});
+
+test('modules and documents are measured against their own limits and must add up to the total', () => {
+  const measured = (modules: unknown, documents: unknown, sourceBytes: number) => readCliFootprint({ ...earlier, sourceBytes, sources: { modules, documents } });
+  assert.match(compareCliFootprints(measured(400, 100, 500), measured(390, 120, 510)), /Source inputs: \+10 bytes \(modules -10, documents and manifests \+20\)/u);
+  assert.deepEqual(measured(MAX_CLI_MODULE_SOURCE_BYTES, MAX_CLI_DOCUMENT_SOURCE_BYTES, MAX_CLI_TOTAL_SOURCE_BYTES).sources, { modules: MAX_CLI_MODULE_SOURCE_BYTES, documents: MAX_CLI_DOCUMENT_SOURCE_BYTES });
+  for (const [modules, documents, total] of [
+    [400, 99, 500], [MAX_CLI_MODULE_SOURCE_BYTES + 1, 1, MAX_CLI_MODULE_SOURCE_BYTES + 2], [1, MAX_CLI_DOCUMENT_SOURCE_BYTES + 1, MAX_CLI_DOCUMENT_SOURCE_BYTES + 2],
+    ['400', 100, 500], [500, undefined, 500], [-1, 501, 500],
+  ] as const) assert.throws(() => measured(modules, documents, total), TypeError);
+  assert.throws(() => readCliFootprint({ ...earlier, sourceBytes: MAX_CLI_TOTAL_SOURCE_BYTES + 1 }), TypeError);
 });
 
 test('rejects malformed measurements and unsafe labels in supplied baselines', () => {

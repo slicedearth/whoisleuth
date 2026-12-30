@@ -48,7 +48,7 @@ import {
 } from '../packages/evidence/registration-nameservers.mts';
 import { HOMEPAGE_CLI_LOOKUP_VERSION } from '../packages/contracts/cli-lookup.mts';
 import { CliUsageError } from './errors.mts';
-import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
+import { canonicalSavedLookup, parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 
 export {
   CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA,
@@ -313,7 +313,7 @@ export function buildCliDomainControlReview(inputText: string, generatedAt = new
   if (input.version === PUBLIC_CLI_DOMAIN_CONTROL_REVIEW_VERSION && manifest.version !== PUBLIC_DOMAIN_CONTROL_MANIFEST_VERSION) {
     throw new CliUsageError(`Public domain-control review input version ${PUBLIC_CLI_DOMAIN_CONTROL_REVIEW_VERSION} requires manifest version ${PUBLIC_DOMAIN_CONTROL_MANIFEST_VERSION}.`);
   }
-  const lookups = input.lookups.map((item, index) => parseSavedLookupDocument(JSON.stringify(item), { label: `Lookup ${index + 1}` }));
+  const lookups = input.lookups.map((item, index) => canonicalSavedLookup(parseSavedLookupDocument(JSON.stringify(item), { label: `Lookup ${index + 1}` })));
   const byDomain = new Map<string, SavedLookupDocument[]>();
   for (const lookup of lookups) {
     const domains = new Set([lookup.registrableDomain, serviceHostname(lookup)]);

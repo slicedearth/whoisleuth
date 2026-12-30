@@ -99,12 +99,25 @@ function collectorFixture(risky = true) {
 }
 
 describe('explicit CLI failure policies', () => {
+  test('a profile is not a page observation, but a checked icon difference counts', () => {
+    const input = { mode: 'fast', mutationTypes: [], diagnostics: { rdap: { status: 'success' } },
+      availability: { domain: 'candidate.example', state: 'registered', externalAssetHosts: [] } };
+    const none = explainCliLookupRisk(input, null)!;
+    const named = explainCliLookupRisk(input, reference)!;
+    const checked = explainCliLookupRisk({ ...input, mode: 'deep',
+      availability: { ...input.availability, faviconHash: 'b'.repeat(64) } }, reference)!;
+    assert.deepEqual(none.evidenceQuality.observedFamilies, ['registration']);
+    assert.deepEqual(named.evidenceQuality.observedFamilies, ['domain-resemblance', 'registration']);
+    assert.ok(checked.evidenceQuality.observedFamilies.includes('brand-presentation'));
+    assert.equal(checked.score, none.score);
+  });
+
   test('uninspected HTML does not complete credential-lure coverage or change the heuristic score', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse(observedAt) });
     const explain = async (status: 200 | 403) => {
       const availability = await collectedAvailability('candidate.example', false, {}, status);
       assert.ok('hasPasswordField' in availability, 'the fixture reached website enrichment');
-      assert.equal(availability.hasPasswordField, false);
+      assert.equal(availability.hasPasswordField, status === 200 ? false : null);
       return explainCliLookupRisk({
         availability, mode: 'deep', observedAt, diagnostics: { rdap: { status: 'success' } },
       }, null)!;
@@ -226,6 +239,16 @@ describe('explicit CLI failure policies', () => {
       assert.equal(incomplete.score, explained.score, 'coverage qualifies evidence rather than adding or removing points');
       assert.equal(incomplete.evidenceQuality.state, 'partial');
       assert.ok(incomplete.evidenceQuality.limitations.length > 0);
+      // Mail adds to independent evidence here, so a refused DNS clock takes only the mail part away.
+      const mail = (result: typeof explained) => result.factors.filter(({ label }) => /mail|SPF|DMARC/iu.test(label)).length;
+      assert.ok('dns' in evidence);
+      const refused = explainCliLookupRisk({
+        availability: { ...evidence, dns: { ...evidence.dns, observedAt: null } }, mode: 'deep', observedAt,
+        diagnostics: { clockIssues: { dns: { timeStatus: 'rejected' } } },
+      }, reference)!;
+      assert.ok(mail(explained) > 0 && refused.score > 0);
+      assert.equal(mail(refused), 0);
+      assert.equal(refused.evidenceQuality.state, 'partial');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

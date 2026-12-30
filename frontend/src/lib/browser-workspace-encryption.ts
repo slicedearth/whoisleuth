@@ -114,6 +114,7 @@ export async function unlockBrowserWorkspaceEncryption(
   workspaceId(id);
   const envelope = readBrowserWorkspaceEncryption(metadata);
   let keys: Keys | null = await deriveKeys(passphrase, envelope.salt);
+  const revoked = new AbortController();
   if (
     !(await crypto.subtle.verify(
       'HMAC',
@@ -146,6 +147,57 @@ export async function unlockBrowserWorkspaceEncryption(
   }
   const encodedBytes = (bytes: number, records: number) =>
     Math.ceil(((bytes + 16 * records) * 4) / 3) + 18 * records;
+  const seal: NonNullable<BrowserLocalDataCodec['sealed']>['seal'] = async (input) => {
+    const lookupKey = await authenticate('lookup', input.collection, input.id);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv,
+        tagLength: 128,
+        additionalData: context(id, 'record', input.collection, lookupKey),
+      },
+      active().cipher,
+      input.bytes,
+    );
+    active();
+    return {
+      lookupKey,
+      payload: `${encodeBase64url(iv)}.${encodeBase64url(new Uint8Array(ciphertext))}`,
+    };
+  };
+  const open: NonNullable<BrowserLocalDataCodec['sealed']>['open'] = async (input) => {
+    active();
+    if (
+      typeof input.payload !== 'string' ||
+      input.payload.length > encodedBytes(input.maximumBytes, 1)
+    )
+      throw new Error('Encrypted record exceeds its byte limit.');
+    const parts = input.payload.split('.');
+    if (parts.length !== 2) throw new Error('Encrypted record has an invalid envelope.');
+    const iv = decodeBase64url(parts[0], 12, 12);
+    const ciphertext = decodeBase64url(parts[1], input.maximumBytes + 16);
+    if (ciphertext.byteLength < 16) throw new Error('Encrypted record is incomplete.');
+    const bytes = new Uint8Array(
+      await crypto.subtle.decrypt(
+        {
+          name: 'AES-GCM',
+          iv,
+          tagLength: 128,
+          additionalData: context(id, 'record', input.collection, input.lookupKey),
+        },
+        active().cipher,
+        ciphertext,
+      ),
+    );
+    if (!keys) bytes.fill(0);
+    active();
+    return bytes;
+  };
+  const confirm: NonNullable<BrowserLocalDataCodec['sealed']>['confirm'] = async (input) => {
+    if ((await authenticate('lookup', input.collection, input.id)) !== input.lookupKey)
+      throw new Error('Encrypted record identity does not match its lookup key.');
+  };
   const codec = Object.freeze<BrowserLocalDataCodec>({
     id: BROWSER_WORKSPACE_ENCRYPTION_CODEC,
     encodedBytes,
@@ -222,62 +274,23 @@ export async function unlockBrowserWorkspaceEncryption(
         }
       },
     }),
+    signal: revoked.signal,
+    sealed: Object.freeze({ seal, open, confirm }),
     async encode(input) {
       active();
       const plaintext = await plaintextJsonCodec.encode(input);
-      const lookupKey = await authenticate('lookup', input.collection, input.id);
-      const iv = crypto.getRandomValues(new Uint8Array(12));
       const bytes = encoder.encode(plaintext.payload);
       try {
-        const ciphertext = await crypto.subtle.encrypt(
-          {
-            name: 'AES-GCM',
-            iv,
-            tagLength: 128,
-            additionalData: context(id, 'record', input.collection, lookupKey),
-          },
-          active().cipher,
-          bytes,
-        );
-        active();
-        return {
-          lookupKey,
-          payload: `${encodeBase64url(iv)}.${encodeBase64url(new Uint8Array(ciphertext))}`,
-        };
+        return await seal({ collection: input.collection, id: input.id, bytes });
       } finally {
         bytes.fill(0);
       }
     },
     async decode(input) {
-      active();
-      if (
-        typeof input.payload !== 'string' ||
-        input.payload.length > encodedBytes(input.maximumBytes, 1)
-      )
-        throw new Error('Encrypted record exceeds its byte limit.');
-      const parts = input.payload.split('.');
-      if (parts.length !== 2) throw new Error('Encrypted record has an invalid envelope.');
-      const iv = decodeBase64url(parts[0], 12, 12);
-      const ciphertext = decodeBase64url(parts[1], input.maximumBytes + 16);
-      if (ciphertext.byteLength < 16) throw new Error('Encrypted record is incomplete.');
-      const bytes = new Uint8Array(
-        await crypto.subtle.decrypt(
-          {
-            name: 'AES-GCM',
-            iv,
-            tagLength: 128,
-            additionalData: context(id, 'record', input.collection, input.lookupKey),
-          },
-          active().cipher,
-          ciphertext,
-        ),
-      );
+      const bytes = await open(input);
       try {
-        active();
-        const payload = decoder.decode(bytes);
-        const record = decodeLocalDataJsonRecord(payload, input.maximumBytes);
-        if ((await authenticate('lookup', input.collection, record.id)) !== input.lookupKey)
-          throw new Error('Encrypted record identity does not match its lookup key.');
+        const record = decodeLocalDataJsonRecord(decoder.decode(bytes), input.maximumBytes);
+        await confirm({ ...input, id: record.id });
         return record;
       } finally {
         bytes.fill(0);
@@ -288,6 +301,7 @@ export async function unlockBrowserWorkspaceEncryption(
     codec,
     lock: () => {
       keys = null;
+      revoked.abort();
     },
   });
 }

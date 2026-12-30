@@ -15,8 +15,9 @@ const review: CaseObservedEffectReview = { id: 'review', state: 'unavailable', o
 
 test('an empty response queue invents no action, acknowledgement or independent outcome', () => {
   const view = caseResponseQueue(createCase({ domain: 'queue.example' }, NOW), NOW);
-  assert.deepEqual(view.actions, []); assert.deepEqual(view.questions, []);
-  assert.deepEqual(view.independentReviews, { latest: [], undated: [], observedAt: null, superseded: 0 });
+  assert.deepEqual(view.actions, []); assert.deepEqual(view.results.objects, []);
+  assert.deepEqual(view.results.questions, { open: 0, answered: 0, unanswered: 0, earlierWording: 0 });
+  assert.deepEqual(view.results.unassigned.checks, { latest: [], undated: [], shown: [], observedAt: null, superseded: 0 });
 });
 
 test('orders active due work before unscheduled and completed work while updating route health without writes', () => {
@@ -44,8 +45,8 @@ test('provider claims and unapplied conflicts never replace independent unavaila
     { ...review, id: 'recurring', state: 'still_observed', source: 'Second observer' }];
   const view = caseResponseQueue(record, NOW);
   assert.deepEqual(view.actions[0]?.latestEvent.latest.map(event => event.reference), ['RECEIPT']);
-  assert.deepEqual(view.independentReviews.latest.map(item => [item.state, item.source]), [['unavailable', 'Separate observation'], ['still_observed', 'Second observer']]);
-  assert.equal(view.independentReviews.superseded, 1);
+  assert.deepEqual(view.results.unassigned.checks.latest.map(item => [item.state, item.source]), [['unavailable', 'Separate observation'], ['still_observed', 'Second observer']]);
+  assert.equal(view.results.unassigned.checks.superseded, 1);
   assert.equal(record.observedEffects.reviews.length, 3);
 });
 
@@ -57,9 +58,11 @@ test('question answers link by explicit identity and retain every answer without
   record.observedEffects.reviews = [{ ...review, recheck: { ...context, questionId: 'question', question: 'Is it still observed?', conditionsMatch: 'unknown' } },
     { ...review, id: 'unlinked', state: 'not_reproduced' }];
   const view = caseResponseQueue(record, NOW);
-  assert.deepEqual(view.questions[0]?.answers.map(answer => answer.id), ['review']);
-  assert.equal(view.questions[0]?.question.state, 'open');
-  assert.equal(view.independentReviews.latest.length, 2);
+  const [question] = view.results.unassigned.questions;
+  assert.deepEqual(question?.answers.map(answer => answer.id), ['review']);
+  assert.equal(question?.question.state, 'open');
+  assert.equal(question?.answered, false, 'an unavailable check is not an answer');
+  assert.equal(view.results.unassigned.checks.latest.length, 2);
 });
 
 test('evidence follow-ups preserve deadlines, concurrent preparations and actual delivery boundaries', () => {

@@ -9,11 +9,8 @@ import {
   LOOKUP_ASSET_GRAPH_SCHEMA,
   type LookupAssetGraph,
 } from './lookup-asset-graph.mts';
-import {
-  LOOKUP_INVESTIGATION_BRIEF_SCHEMA,
-  LOOKUP_INVESTIGATION_BRIEF_VERSION,
-  type LookupInvestigationBrief,
-} from './lookup-investigation-brief.mts';
+import { LOOKUP_INVESTIGATION_BRIEF_SCHEMA, LOOKUP_INVESTIGATION_BRIEF_VERSION } from '../contracts/investigation-portability.mts';
+import type { LookupInvestigationBrief } from './lookup-investigation-brief-types.mts';
 import {
   INVESTIGATION_CAPSULE_ANALYST_RECORDS_SCHEMA,
   INVESTIGATION_CAPSULE_ANALYST_RECORDS_VERSION,

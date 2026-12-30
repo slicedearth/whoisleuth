@@ -3,7 +3,8 @@
   import { page } from '$app/state';
   import InvestigationSearch from './InvestigationSearch.svelte';
   import RetainedInfrastructure from './RetainedInfrastructure.svelte';
-  import { readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { closedBrowserLocalCollection, readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { createInvestigationSearchSession, type InvestigationSearchSession } from '#lib/investigation-search-session.ts';
   import type { InvestigationStoreName } from '#lib/analysis/investigation-projection.ts';
   import { captureConsoleReferenceScope, readConsoleReferenceView, subscribeConsoleReferenceView, type VisitedConsoleInfrastructure } from '#lib/console-workflow-state.ts';
@@ -51,7 +52,7 @@
       if (request.signal.aborted) return;
       if (results.every(result => result.status === 'rejected')) {
         replaceSession(null);
-        loadError = 'Saved work could not be loaded. Try searching again.';
+        loadError = `Saved work could not be loaded. ${unavailableNextStep(collections, () => 'Try searching again.')}`;
         return;
       }
       const [cases, campaigns, profiles, relationships] = results;
@@ -128,7 +129,7 @@
 
 <svelte:window onpagehide={suspend} />
 {#key scopeKey}
-  <InvestigationSearch {session} {loadError} {compact} {refreshing} {...(onopen ? {onopen} : {})} />
+  <InvestigationSearch {session} {loadError} canReload={!collections.every(closedBrowserLocalCollection)} {compact} {refreshing} {...(onopen ? {onopen} : {})} />
 {/key}
 {#if !compact}
   <details id="retained-infrastructure" class="infrastructure-disclosure card" open={infrastructureOpen} ontoggle={event => { if (event.currentTarget.isConnected) infrastructureOpen = event.currentTarget.open; }}>

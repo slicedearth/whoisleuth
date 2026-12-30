@@ -540,12 +540,32 @@ function normalizeAction(
   };
 }
 
+const ACTION_REVIEW_MATERIAL_FIELDS = [
+  'type', 'recipient', 'contactSource', 'routeObservedAt', 'routeReviewAfter', 'contactLimitations', 'routeGuidance', 'originActionId', 'amendment', 'correction', 'responseObjects',
+] as const satisfies readonly (keyof CaseActionRecord)[];
+
+/**
+ * Whether one copy can supply the reviewed material without giving it progress that the other copy recorded for different material.
+ * That progress has to be known to the first copy, and to lie before the point where a change of its material ended it.
+ */
+function endedProgressOf(other: CaseActionRecord, chosen: CaseActionRecord): boolean {
+  const lastDraft = chosen.history.map(event => event.applied && event.nextState === 'drafting').lastIndexOf(true);
+  const ended = new Set(chosen.history.slice(0, Math.max(0, lastDraft)).map(event => event.id));
+  const retainedFrom = chosen.historyOmitted ? Date.parse(chosen.history[0]!.occurredAt) : Number.NEGATIVE_INFINITY;
+  return other.history.every(event => !event.applied || event.nextState === 'drafting' || ended.has(event.id)
+    || Date.parse(event.occurredAt) < retainedFrom);
+}
+
 function mergeNormalizedActions(left: CaseActionRecord, right: CaseActionRecord, fallback: string): CaseActionRecord {
-  const metadataWinner = Date.parse(left.metadataUpdatedAt) > Date.parse(right.metadataUpdatedAt)
-    ? left
-    : Date.parse(right.metadataUpdatedAt) > Date.parse(left.metadataUpdatedAt)
-      ? right
-      : JSON.stringify(left) <= JSON.stringify(right) ? left : right;
+  const sameMaterial = ACTION_REVIEW_MATERIAL_FIELDS.every(key => JSON.stringify(left[key]) === JSON.stringify(right[key]));
+  const leftTime = Date.parse(left.metadataUpdatedAt), rightTime = Date.parse(right.metadataUpdatedAt);
+  const candidates = (leftTime === rightTime ? JSON.stringify(left) <= JSON.stringify(right) : leftTime > rightTime) ? [left, right] : [right, left];
+  // Equal times do not say which copy came first. The one that can keep its own progress does.
+  const metadataWinner = sameMaterial ? candidates[0]
+    : candidates.slice(0, leftTime === rightTime ? 2 : 1).find(chosen => endedProgressOf(chosen === left ? right : left, chosen));
+  if (!metadataWinner) {
+    throw new Error('The copies of one response action differ in recipient, route or scope, and one of them was reviewed or sent as it was. Its review was not moved to the other version. Import into a separate workspace instead.');
+  }
   return normalizeAction({
     ...metadataWinner,
     id: left.id,
@@ -826,10 +846,6 @@ export function appendCaseActionTransition(
   }
   return result;
 }
-
-const ACTION_REVIEW_MATERIAL_FIELDS = [
-  'type', 'recipient', 'contactSource', 'routeObservedAt', 'routeReviewAfter', 'contactLimitations', 'routeGuidance', 'originActionId', 'amendment', 'correction', 'responseObjects',
-] as const satisfies readonly (keyof CaseActionRecord)[];
 
 export function updateCaseAction(
   current: readonly CaseActionRecord[],

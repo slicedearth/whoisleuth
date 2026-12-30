@@ -3,10 +3,11 @@ import { CliUsageError } from './errors.mts';
 import { type CliHelpGroup, type CompletionShell } from './command-reference.mts';
 import { terminalOptions, jsonOutput, singleInputAction, type TerminalOptions } from './argument-values.mts';
 import type { RetainedSourceId } from '../packages/contracts/retained-source-edition.mts';
+import type { CliUpgradeSourceRelease } from '../packages/contracts/cli-doctor.mts';
 
 type CompletionArguments = { action: 'completion'; shell: CompletionShell };
 
-type DoctorArguments = { action: 'doctor'; network: boolean; output: 'terminal' | 'json' | 'summary_json' } & TerminalOptions;
+type DoctorArguments = { action: 'doctor'; network: boolean; upgradeFrom?: CliUpgradeSourceRelease; output: 'terminal' | 'json' | 'summary_json' } & TerminalOptions;
 
 type CommandsArguments = {
   action: 'commands';
@@ -82,6 +83,7 @@ export const SUPPORT_ARGUMENT_PARSERS = Object.freeze({
   doctor: (parsed: ParsedCommandArguments<DoctorArguments['action']>): DoctorArguments => ({
     action: 'doctor',
     network: parsed.hasOption('--network'),
+    ...(parsed.hasOption('--upgrade-from') ? { upgradeFrom: parsed.optionValue('--upgrade-from') as CliUpgradeSourceRelease } : {}),
     output: parsed.hasOption('--summary-json') ? 'summary_json' : jsonOutput(parsed),
     ...terminalOptions(parsed),
   }),

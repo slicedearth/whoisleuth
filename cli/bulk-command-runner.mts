@@ -12,7 +12,8 @@ import {
 import { formatBulkCsv, formatBulkDomainList, formatBulkQueryList, selectBulkItems } from './bulk-output.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { buildCliBulkDocument, formatJsonDocument, formatJsonLines } from './formatters/json.mts';
+import { buildCliBulkDocument, formatJsonLines } from './formatters/json.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import { formatTerminalBulk } from './formatters/terminal.mts';
 import { buildCollectionPreflight, formatCollectionPreflight } from './collection-preflight.mts';
 import { evaluateCliFailPolicies, reportCliFailPolicies } from './fail-policy.mts';

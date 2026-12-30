@@ -6,6 +6,8 @@
   import { ANALYST_REVIEW_QUEUE_OPTIONS } from '../../../../packages/contracts/analyst-review-state-contract.mts';
   import { MAX_ANALYST_REVIEW_RATIONALE_LENGTH } from '../../../../packages/contracts/analyst-review-state-contract.mts';
   import { currentBrowserWorkspaceId } from '#lib/browser-workspace-context.ts';
+  import { closedBrowserLocalCollection } from '../browser-local-data-service.ts';
+  import { unavailableNextStep } from '../local-context-load.ts';
   import { discardReviewSession, loadReviewSession, saveReviewSession } from '../review-session.ts';
   import { failedLocalMutationOutcome } from '../local-mutation-outcome.ts';
 
@@ -30,7 +32,7 @@
     const current = begin();
     busy = true; resumed = null;
     try { const record = await loadReviewSession(); if (current()) { saved = record; ready = true; message = ''; } }
-    catch { if (current()) { ready = false; message = 'Saved review position could not be read. Your current view is unchanged.'; } }
+    catch { if (current()) { ready = false; message = `Saved review position could not be read. Your current view is unchanged. ${unavailableNextStep(['review_session'], () => 'Reload the saved position to try again.')}`; } }
     finally { if (current()) busy = false; }
   }
   async function save() {
@@ -71,7 +73,7 @@
 </script>
 
 <details class="review-session" bind:open={expanded}>
-  <summary>Pause and resume review <span class="checkpoint-state">{#if ready}{#if saved}Saved <time datetime={saved.updatedAt}>{formatEvidenceDate(saved.updatedAt)}</time>{:else}No saved checkpoint{/if}{:else}{busy ? 'Loading saved checkpoint…' : 'Saved checkpoint unavailable'}{/if}</span></summary>
+  <summary class="utility-action">Pause and resume review <span class="checkpoint-state">{#if ready}{#if saved}Saved <time datetime={saved.updatedAt}>{formatEvidenceDate(saved.updatedAt)}</time>{:else}No saved checkpoint{/if}{:else}{busy ? 'Loading saved checkpoint…' : 'Saved checkpoint unavailable'}{/if}</span></summary>
   <p class="notice">Save your place before leaving. This keeps your question, current filters, selected item, a small comparison baseline and copies of unfinished review forms in this workspace. It does not submit those forms. Case drafts recover separately.</p>
   <label class="question">Question for your next review (optional)<input type="text" bind:value={question} oninput={() => { questionRevision++; }} maxlength={MAX_ANALYST_REVIEW_RATIONALE_LENGTH} autocomplete="off" aria-describedby="review-question-retention"></label>
   <p id="review-question-retention" class="notice">Saved only when you save the current position, protected by this workspace's encryption when enabled, and excluded from backups and exports. Discarding the checkpoint removes its saved question and baseline.</p>
@@ -85,7 +87,7 @@
       <button class="btn" type="button" disabled={!ready || busy} onclick={() => void resume()}>Resume saved review</button>
       <button class="btn" type="button" disabled={!ready || busy} onclick={() => void discard()}>Discard saved position and forms</button>
     {/if}
-    <button class="btn" type="button" disabled={busy} onclick={() => void load()}>Reload saved position</button>
+    {#if !closedBrowserLocalCollection('review_session')}<button class="btn" type="button" disabled={busy} onclick={() => void load()}>Reload saved position</button>{/if}
   </div>
   <p role="status">{busy ? 'Updating review position…' : message}</p>
   {#if resumed}

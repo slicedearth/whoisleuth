@@ -1,0 +1,142 @@
+{
+  "schema": "whoisleuth.registration-disclosure-plan",
+  "schemaVersion": 2,
+  "generatedAt": "2026-08-04T02:00:00.000Z",
+  "localPreparationOnly": true,
+  "submissionPerformed": false,
+  "entitlementDetermined": false,
+  "readiness": "ready_for_manual_review",
+  "counts": {
+    "block": 0,
+    "caution": 0,
+    "pass": 12
+  },
+  "observedEvidence": {
+    "domain": "example.test",
+    "observedAt": "2026-08-04T01:02:03.000Z",
+    "registryRdapEndpoint": "https://rdap.example.test/domain/example.test",
+    "registrarName": "Example Registrar",
+    "registrarRdapEndpoint": "https://registrar.example.test/rdap/domain/example.test",
+    "redactions": [
+      {
+        "name": "Registrant Email",
+        "method": "removal",
+        "reason": "Server policy"
+      }
+    ],
+    "redactionsTruncated": false
+  },
+  "analystRequest": {
+    "purpose": "cybersecurity-investigation",
+    "justification": "The requested contact is needed to investigate a documented impersonation incident.",
+    "requestedFields": [
+      "registrant-email"
+    ],
+    "publicDataReviewed": true,
+    "dataMinimised": true,
+    "rightsImpactConsidered": true,
+    "currentProcessReviewed": true,
+    "gtldScopeReviewed": true,
+    "registrarParticipationReviewed": true,
+    "requesterMaterialsReady": true,
+    "caseReference": "CASE-104"
+  },
+  "checks": [
+    {
+      "id": "public-gap",
+      "label": "Public data gap",
+      "state": "pass",
+      "detail": "1 bounded RDAP redaction declaration observed."
+    },
+    {
+      "id": "public-review",
+      "label": "Public sources reviewed",
+      "state": "pass",
+      "detail": "The analyst confirmed that available public registration evidence was reviewed first."
+    },
+    {
+      "id": "purpose",
+      "label": "Purpose recorded",
+      "state": "pass",
+      "detail": "A request purpose is recorded separately from observed evidence."
+    },
+    {
+      "id": "justification",
+      "label": "Justification recorded",
+      "state": "pass",
+      "detail": "A bounded analyst-authored justification is present."
+    },
+    {
+      "id": "field-scope",
+      "label": "Requested fields scoped",
+      "state": "pass",
+      "detail": "1 field category is requested."
+    },
+    {
+      "id": "minimisation",
+      "label": "Data minimisation confirmed",
+      "state": "pass",
+      "detail": "The analyst confirmed that the requested fields are limited to the stated purpose."
+    },
+    {
+      "id": "rights-impact",
+      "label": "Rights impact considered",
+      "state": "pass",
+      "detail": "The analyst confirmed that affected-party privacy and rights were considered."
+    },
+    {
+      "id": "current-process",
+      "label": "Current request path reviewed",
+      "state": "pass",
+      "detail": "The analyst confirmed that current service instructions, terms, and submission process were checked manually."
+    },
+    {
+      "id": "gtld-scope",
+      "label": "gTLD service scope reviewed",
+      "state": "pass",
+      "detail": "The analyst confirmed that the domain and request fit the current service scope."
+    },
+    {
+      "id": "registrar-participation",
+      "label": "Registrar participation reviewed",
+      "state": "pass",
+      "detail": "Current registrar participation was reviewed manually."
+    },
+    {
+      "id": "requester-materials",
+      "label": "Requester materials reviewed",
+      "state": "pass",
+      "detail": "The analyst confirmed that identity, authority, and supporting materials are ready for manual review."
+    },
+    {
+      "id": "case-reference",
+      "label": "Case reference",
+      "state": "pass",
+      "detail": "A bounded local or external case reference is included."
+    }
+  ],
+  "unknowns": [
+    "Whether this domain and registrar are eligible for the current disclosure service.",
+    "Whether the requester is entitled to receive any nonpublic registration data.",
+    "Whether the recipient will accept the request or disclose every requested field."
+  ],
+  "limitations": [
+    "This packet is local preparation material, not legal advice, an entitlement decision, or a submitted request.",
+    "Only bounded redaction metadata is included; raw RDAP, WHOIS, and personal registration data are excluded.",
+    "Service scope, registrar participation, requirements, and response handling can change and must be checked at submission time."
+  ],
+  "nextManualSteps": [
+    "Review the current disclosure-service and registrar instructions.",
+    "Verify requester identity, authority, jurisdiction, and any required supporting documents.",
+    "Review the exported packet for necessity, accuracy, contradictions, and personal data before manual submission.",
+    "Record the external reference and outcome in the case action trail after submission."
+  ],
+  "serviceHandoff": {
+    "id": "icann-rdrs",
+    "label": "ICANN Registration Data Request Service",
+    "informationUrl": "https://www.icann.org/rdrs-en/",
+    "portalUrl": "https://rdrs.icann.org/",
+    "accountRequired": true,
+    "submissionPerformed": false
+  }
+}

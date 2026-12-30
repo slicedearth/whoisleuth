@@ -8,6 +8,10 @@ A Brand Profile records what you own or approve and how it should be configured:
 official domains, approved partners, allowlists, mail expectations, certificate
 baselines, protection attestations, suppressions and change windows.
 
+The active profile and what it covers appear above the views: its official and
+partner domains, allowlist entries and preferred TLDs. **Change profile** is
+there when you have more than one.
+
 Start a profile with its name and official domains; matching, mail, rights,
 official channels and official-site identity are optional sections. **Overview**
 holds the allowlist and review summary, **Assets** lists the profile's domains,
@@ -80,6 +84,23 @@ observation time distinct from the saved-file export time. File identities and
 duplicates are based on the selected bytes. The ledger neither checks renewal
 or billing nor treats a past observation as current. Select up to 24
 files with 20 MiB total; nothing is imported or collected.
+
+### Compare a planned change with what Monitor recorded
+
+Record an approved change window in the profile's expected domain settings. Then
+open **Tools → Compare a planned change**, or follow the window from the
+calendar, and choose the DNS change rehearsal for that domain. The comparison
+reads your saved watchlists and separates:
+
+- **Differs from the plan**: a planned field shows another value.
+- **Changed outside the plan**: another field changed on the same domain, such
+  as a new mail record during a nameserver migration.
+- **Equals the plan**: an observation after the rehearsal has the planned value.
+- **Could not be compared**: the reason is given for each check.
+
+A time inside the window does not approve a change. Nothing is marked as
+reviewed, no reminder is cleared and every waiting change stays in Monitor. The
+rehearsal is read in this tab and is not saved.
 
 ### Rehearse DNS changes and review domain lists
 
@@ -181,6 +202,9 @@ observations, Case snapshots or exports.
 Other Brand views include:
 
 - a posture matrix across saved baselines and observations;
+- **Nameserver names** for each domain in **Domain controls**, which says how
+  many share a parent domain. Their addresses are not kept there, so a shared
+  address stays unknown;
 - a **Nameserver dependency preview** in **Domain controls**: choose one
   nameserver to see which official domains name it in expected settings and
   which usable retained answers include it. Partial, older, conflicting,

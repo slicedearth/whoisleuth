@@ -3,8 +3,7 @@
   import { requestJsonCapped, SMALL_JSON_RESPONSE_BYTES } from '#lib/bounded-json-response.ts';
   import PageHeading from '#lib/components/PageHeading.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
-  import { normalizeContactAddress } from '../../../../../lib/contact-address.mts';
-  import { recipientMailto } from '../../../../../packages/evidence/email-recipient.mts';
+  import { contactMailto, normalizeContactAddress } from '../../../../../packages/evidence/email-recipient.mts';
 
   type ContactCategory = 'privacy' | 'outbound' | 'security';
   type WidgetSize = 'normal' | 'compact';
@@ -176,7 +175,7 @@
       '',
       boundedMessage,
     ].join('\n');
-    return recipientMailto(route, { subject: boundedSubject, body }) ?? '';
+    return contactMailto(route, { subject: boundedSubject, body }) ?? '';
   }
 
   async function prepareEmail(event: SubmitEvent) {
@@ -290,11 +289,12 @@
 
     <div class="form-feedback" aria-live="polite" aria-atomic="true">
       {#if error && categories.length}<p class="form-error">{error}</p>{/if}
-      {#if resolvedRoute && mailtoHref}
+      {#if resolvedRoute}
         <section class="prepared">
           <p class="eyebrow">Email ready</p>
           <p>The selected role address is <code>{resolvedRoute}</code>. Nothing has been sent.</p>
-          <a class="primary" href={mailtoHref}>Open email draft</a>
+          {#if mailtoHref}<a class="primary" href={mailtoHref}>Open email draft</a>
+          {:else}<p>Copy the address above into your email client.</p>{/if}
         </section>
       {/if}
     </div>

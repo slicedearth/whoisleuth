@@ -34,6 +34,7 @@
   <h3 id={`decision-overview-${record.id}`}>Decision overview</h3>
   <div class="overview-grid">
     <section aria-label="Latest recorded conclusions">
+      {#if overview.conclusions.length}
       <h4>Latest recorded conclusion{overview.conclusions.length === 1 ? '' : 's'}</h4>
       {#each overview.conclusions as item (item.decision.id)}
         <article>
@@ -46,9 +47,14 @@
             <ul>{#each item.references as reference (reference.id)}<li>{reference.pin ? caseEvidenceChoiceName(reference.pin, record.evidencePins.indexOf(reference.pin)) : `Unavailable pin: ${reference.id}`}</li>{/each}</ul>
           </details>
         </article>
-      {:else}<p>No analyst conclusion recorded.</p>{/each}
+      {/each}
       <button class="btn small" type="button" onclick={() => void selectSection('assessment')}>Review assessment{overview.earlierConclusions ? ` · ${overview.earlierConclusions} earlier decision${overview.earlierConclusions === 1 ? '' : 's'}` : ''}</button>
+      {:else}
+        <h4>Next assessment</h4>
+        <button class="btn small" type="button" onclick={()=>void selectSection(record.evidencePins.length?'assessment':'evidence')}>{record.evidencePins.length?'Assess retained evidence':'Select evidence to assess'}</button>
+      {/if}
     </section>
+    {#if request || next || record.actions.length}
     <section aria-label="Response follow-ups">
       <h4>{request ? 'Requested evidence' : 'Next scheduled review'}</h4>
       {#if request}
@@ -62,6 +68,7 @@
       {:else if !request}<p>No dated review recorded.</p>{/if}
       <button class="btn small" type="button" onclick={() => void selectSection('response')}>Review response and recheck</button>
     </section>
+    {/if}
   </div>
   {#if selected}
     <label class="claim-select">Open assessment
@@ -94,14 +101,17 @@
       {/each}
     </div>
     {#if !selected.references.length}<p>No evidence is linked to this assessment.</p>{/if}
-  {:else}<p>No open assessment recorded.</p>{/if}
-  <details bind:open={showGaps}><summary>Incomplete or undated pinned evidence · {overview.evidenceGaps.length}</summary>
-    {#if showGaps}<ul>{#each overview.evidenceGaps as pin (pin.id)}<li><strong>{pin.label}</strong> · {pin.source} · {caseRecheckEvidence(pin).completeness}{#if pin.truncated} · truncated{/if} · {evidenceTime(pin.observedAt)?.readable ?? 'Observation time unavailable'}{#if pin.sourceState} · source {pin.sourceState}{/if}
-      {#if pin.limitations.length}<p>{pin.limitations.join(' ')}</p>{/if}</li>{/each}</ul>{/if}
-  </details>
+  {/if}
+  {#if overview.evidenceGaps.length}
+    <details bind:open={showGaps}><summary>Incomplete or undated pinned evidence · {overview.evidenceGaps.length}</summary>
+      {#if showGaps}<ul>{#each overview.evidenceGaps as pin (pin.id)}<li><strong>{pin.label}</strong> · {pin.source} · {caseRecheckEvidence(pin).completeness}{#if pin.truncated} · truncated{/if} · {evidenceTime(pin.observedAt)?.readable ?? 'Observation time unavailable'}{#if pin.sourceState} · source {pin.sourceState}{/if}
+        {#if pin.limitations.length}<p>{pin.limitations.join(' ')}</p>{/if}</li>{/each}</ul>{/if}
+    </details>
+  {/if}
 </section>
 
 <style>
+  .overview-grid>section:only-child{grid-column:1/-1;justify-items:start}
   .decision-overview{display:grid;gap:12px;min-width:0;padding:var(--card-pad);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   h3,h4,p{margin:0}h4{font-size:var(--text-sm)}p,small,li{overflow-wrap:anywhere}p,li{font-size:var(--text-xs);line-height:1.55}small{color:var(--muted)}
   .overview-grid,.evidence-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}

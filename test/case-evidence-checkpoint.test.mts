@@ -86,7 +86,9 @@ test('each DNS checkpoint follows its own query, from an admitted Lookup to ever
   const complete: Record<Family, unknown[]> = { ns: ['ns1.checkpoint.example'], caa: [{ critical: 0, issue: 'ca.example' }],
     spf: [['v=spf1 -all']], dmarc: [['v=DMARC1; p=none']] };
   // One value of each answer cannot be retained, so the query records a discarded value beside its success.
-  const unusable: Record<Family, unknown> = { ns: 'not a hostname', caa: { critical: 999, issue: 'ca.example' }, spf: ['v=spf1 \u0001'], dmarc: ['v=DMARC1 \u0001'] };
+  const unusable: Record<Family, unknown> = { ns: 'not a hostname', caa: { critical: 999, issue: 'ca.example' }, spf: ['v=spf1 \u0001'], dmarc: ['v=DMARC1; p=none; \u0001'] };
+  // A TXT value without an exact policy version is not a policy, so it is ignored rather than counted as discarded.
+  const notPolicies = { spf: ['v=spf10 \u0001'], dmarc: ['v=DMARC1 \u0001'] };
   const lookup = async (observedAt: string, answers: Partial<Record<Family, unknown[]>> = {}, mirrors: Record<string, unknown> = {},
     details: Partial<Record<Family, string | null>> = {}) => {
     const answer = { ...complete, ...answers };
@@ -132,6 +134,16 @@ test('each DNS checkpoint follows its own query, from an admitted Lookup to ever
       assert.deepEqual(compared.transitions, []);
       for (const other of families.filter(item => item !== family)) assert.equal(compared.state(FIELDS[other]), 'equal', field + ' beside ' + other);
       assert.equal(compared.state('dns.a'), 'equal');
+    }
+  }
+  for (const family of ['spf', 'dmarc'] as const) {
+    const field = FIELDS[family];
+    const beside = await lookup(LATER, { [family]: [...complete[family], notPolicies[family]] });
+    const alone = await lookup(LATER, { [family]: [notPolicies[family]] });
+    for (const [later, value, state] of [[beside, first.find(item => item.field === field)?.value, 'equal'], [alone, 'Not observed', 'changed']] as const) {
+      const fact = later.find(item => item.field === field)!;
+      assert.deepEqual([fact.value, fact.completeness], [value, 'complete'], field);
+      assert.equal(states(first, later).state(field), state, field);
     }
   }
   const changed = { ns: ['ns2.checkpoint.example'], caa: [{ critical: 0, issue: 'other-ca.example' }] };

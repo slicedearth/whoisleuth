@@ -34,7 +34,7 @@ export const PUBLIC_COVERAGE = {
   ],
   "summary": {
     "capabilityFamilies": 37,
-    "cliOperations": 64,
+    "cliOperations": 65,
     "registrySnapshot": {
       "schema": "whoisleuth\u002eregistry-standards-coverage",
       "version": 1,
@@ -936,7 +936,8 @@ export const PUBLIC_COVERAGE = {
       ],
       "partialResultContract": "explicit_per_source",
       "limitations": [
-        "Saved monitoring state is not refreshed automatically unless a separately configured worker is used."
+        "Saved monitoring state is not refreshed automatically unless a separately configured worker is used.",
+        "A recorded change, its earlier value and up to four later values stay in the watchlist until they are reviewed or the domain or list is removed. A review states only that someone looked at the change."
       ]
     },
     {
@@ -1113,6 +1114,7 @@ export const PUBLIC_COVERAGE = {
       "partialResultContract": "explicit_per_source",
       "limitations": [
         "The worker retains only the documented compact encrypted projection and is not general evidence custody.",
+        "Recorded changes stay in that projection until they are reviewed or the domain or list is removed. One shared review applies to everyone signed in to the deployment and does not name its author.",
         "Disabling collection does not delete retained ciphertext; deletion remains deliberate.",
         "An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle."
       ]

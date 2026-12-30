@@ -1,5 +1,5 @@
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
-import { PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, file } from './command-definition.mts';
+import { PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, file, text } from './command-definition.mts';
 import { MAX_MCP_EVIDENCE_FILES, MAX_MCP_EVIDENCE_BYTES, MAX_MCP_TOTAL_BYTES, MAX_MCP_MESSAGE_BYTES, MAX_MCP_OUTPUT_BYTES } from '../packages/contracts/local-tool-adapter.mts';
 
 const previousCertificateCache = file('Earlier SSLBL cache to compare with the selected edition.');
@@ -130,17 +130,18 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     reference: {
       description: 'Build an ordered same-domain history from saved Lookup observations.',
       example: 'whoisleuth timeline first.json second.json latest.json --json',
-      boundary: 'The command is offline, accepts 2 to 20 bounded inputs for one domain, retains no filenames or raw registry payloads, and does not treat changed collection conditions as a domain change.',
+      boundary: 'The command is offline, accepts 2 to 20 bounded inputs for one domain, retains no filenames or raw registry payloads, and does not treat changed collection conditions as a domain change. With --field it compares one registration field across saved Lookups, Lookup evidence, Case exports and Bulk session exports: the publication each copy used, the values it passed over, and when each was observed or only received. It says when a format does not record the reason for a difference.',
     },
-    collection: { scope: 'Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total.' },
+    collection: { scope: 'Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total. --field also reads Lookup evidence, Case and Bulk session exports, up to 60 copies.' },
     summary: 'Build same-domain history from saved lookups',
-    options: ['--json', '--quiet', '--no-color'],
+    options: ['--field', '--domain', '--json', '--quiet', '--no-color'],
+    optionOverrides: { '--domain': text('Choose the domain when the selected copies share more than one.') },
     positionals: Object.freeze([positional('sources', 'file', 2, 20)]),
-    constraints: EMPTY_CONSTRAINTS,
+    constraints: Object.freeze([constraint({ kind: 'requires_all', option: '--domain', requiredOptions: ['--field'] })]),
     handlerOwner: 'history',
     networkEffect: 'offline',
     common: false,
-    schemaIdentifiers: Object.freeze(['whoisleuth.cli.lookup-timeline']),
+    schemaIdentifiers: Object.freeze(['whoisleuth.cli.lookup-timeline', 'whoisleuth.cli.field-history']),
     primaryArtefacts: Object.freeze(['Bounded retained-observation timeline']),
     planSupport: false,
     additionalOutputFormats: Object.freeze([]),

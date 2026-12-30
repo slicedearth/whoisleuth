@@ -53,25 +53,35 @@ and keeps the existing history.
 Saving a Bulk result to Monitor uses the time in the response, not the time the
 session was reopened. If the response gave no overall time, Monitor orders the
 row by its local check time, which is when this browser received the response.
-Watchlists do not mark which kind of time they keep, so a member's check time
-does not show when a source observed the evidence. A dated baseline cannot be
-overwritten by older or undated results. Each member is ordered by its own
-check, so one member's result can be earlier than another member's. The list
-keeps the time of its latest check. If a member's stored check is newer, rescan
-or use a separate watchlist.
+Since schema 8, Monitor marks this as a receipt time. It still orders the
+member's checks and protects it from older results, but it does not
+date a change, show that a value stayed the same or confirm a watch condition.
+A scheduled copy has no observation time for that member until its first
+hosted check. Members saved by earlier versions have no such mark, so
+their check time does not show when a source observed the evidence. A dated
+baseline cannot be overwritten by older or undated results. Each member is
+ordered by its own check, so one member's result can be earlier than another
+member's. The list keeps the time of its latest check. If a member's stored
+check is newer, rescan or use a separate watchlist.
 
 A live Bulk response normally has no overall observation time, so each new row
 takes the time this browser received its response, by this device's clock. The
 saved session marks that time as a receipt time. A time in the response is kept
 as given, and one that is invalid or marked unavailable leaves the row undated.
+An unrecognised time marker also leaves a saved Bulk or Monitor row undated.
+If an indicator export has two copies of a row's time, both must identify the
+same observation before the export can use it.
 Scores, registration dates and source times do not use the receipt time, and
 Case evidence still uses the time its sources answered. Review manifests,
 indicator files and saved-session comparisons show the observation time as
 unknown when a row has only a receipt time; source times stay as they were.
+Sending a list to hosted monitoring leaves out each row's receipt time and its
+mark, but not the time of the list's latest check (`updatedAt`) or the check
+times in its history (`history[].checkedAt`), which can be receipt times.
 Imported and reopened rows are never given a new time. Rescan an undated row to
 date it.
 
-Watchlist schema 7 keeps a check time for each member. Updating some members
+Since schema 7, watchlists keep a check time for each member. Updating some members
 leaves the others with their own time, or with none. A result supplied without
 an observation time stays undated: the time of the save or scheduled run is not
 used instead. Two different results for one member at the same time are
@@ -84,8 +94,8 @@ without a registration source that the list records, or no check of a member
 that has a dated one. A reviewed hosted restore can still go back to an earlier
 check.
 
-Watchlist schema 7 and Bulk schema 8 also keep the source that supplied each
-registration value. Monitor keeps a new value only when that source answered
+Since Watchlist schema 7 and Bulk schema 8, saved rows also keep the source that
+supplied each registration value. Monitor keeps a new value only when that source answered
 completely. Another source's success does not stand in for it. A single Lookup
 checks each value on its own, so a withheld registrar does not remove complete
 nameservers that the other source published. Watchlist history does not report
@@ -99,6 +109,77 @@ without a recorded source, including one from an import or backup, is kept as
 the latest result. It is not reported as a change and does not replace a
 baseline value whose source is known. A reviewed hosted restore still replaces
 the result and its baselines. In older records the source stays unknown.
+
+Since Watchlist schema 8, a list keeps the changes that still await a review
+separately from the last 12 checks and from the comparison baseline. For each
+changed domain it holds the field, its RDAP, WHOIS or DNS source, the value before, up to four
+later values with the domain's own check times, the number of changes and how
+many later checks could not confirm the latest value. When more than four values
+are waiting, the latest one, the one that each Brand's review ended on and the
+first one are kept before the others. The rest are counted in their place. It
+also holds when each Brand last reviewed the domain and which change that
+covered. A change stays until it is reviewed or its domain or list is removed.
+Reviewed detail goes when the domain next changes or when space is needed. For
+each review, the number of those changes, up to 48 short codes and one sum of
+the older codes then remain. The domain also keeps the number and sum of up to
+16 complete sets of changes that were reviewed or imported here. They let a copy
+that holds the same changes be recognised without keeping the changes. The codes
+are short, so a match is very likely to be the same change but does not prove
+it. A copy of a list that is already here adds changes only when it is accepted
+as newer. When the codes can neither match such a change nor rule it out, it is
+listed and marked as possibly reviewed before. Changes in the last 12 checks also
+record the domain's own check time and, for a registration value, its source.
+
+A change to a risk score needs two scores from the same known version of the risk
+model. The change records that version, in the last 12 checks and in the changes
+that await a review. A switch to another version is not a change. When a domain's
+score changed under more than one version, each version's change is kept
+separately, for the four latest versions of each domain. Older ones are counted
+without their values. A later score can confirm, contradict or reverse an earlier
+change only when the same version gave it. Records from before this was kept do
+not name a version. Their score changes stay listed, and no later check confirms
+them.
+
+A Brand context can also hold up to six fixed watch conditions, each with the
+time of the check that confirmed it and, for a registrar or nameservers, the
+value and source at that time. They are removed when the condition, its context
+or the domain is removed.
+
+Watchlist schema 9 holds the same records in a compact form. Current evidence,
+check history and changes awaiting review are three separate parts of each list.
+Each part has one text column for each field, writes a repeated value once and
+writes regular times as a rule. A comparison baseline is written as its
+differences from the latest result. Nothing is rounded or left out: opening a
+list gives the same records again. The form is not encryption. Browser storage,
+exports, backups and the CLI all use it, and it is also what the size limits
+count. Exports, backups, monitoring plans and the CLI keep writing version 9 for as
+long as 3.x is released, even if browser storage moves to a newer version. A list
+that version 9 cannot hold in full is not written, and the message names the field. Opened lists may hold at most 32 MiB of text and field names, with every
+baseline and repeated name counted in full. A save, an import and a reader apply
+that same limit, so lists that open can also be saved again. The reader also
+makes a rough count of each part before it builds it, with limits of 32 MiB and
+2.5 million places for values.
+
+The changes awaiting review have their own 512 KiB limit inside the 2 MiB
+collection. Beyond either limit, reviewed detail goes first, then the short
+codes, which leave a number and a sum, and then the values between the first and
+the latest. After that, a domain keeps its name, its
+changed fields, their times and a count, and is marked as shortened. If that
+does not fit, the save fails and the earlier data stays.
+
+Schemas 2–8 remain readable. Schema 8 opens without any change to its records.
+In schemas 2–7, changes still in the history become changes awaiting review,
+with an unknown check time and source, and the list records that earlier
+coverage is unknown. Earlier WHOISleuth versions cannot read schema 9, and refuse a
+whole workspace that holds it. Release 3.0 therefore
+[shows a review](#review-before-an-earlier-workspace-is-converted) before it
+converts an earlier workspace. A Watchlist export is not a way back to 2.14. See
+[Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
+
+A review from another copy counts only up to the first change here that it
+did not cover, so a Brand may be asked again about a change it reviewed only
+in the other copy. If either copy has an unknown earlier period, the merged
+list keeps that gap and does not take the other copy's earlier start.
 
 Since schema 6, watchlists retain schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and
@@ -311,7 +392,8 @@ interface.
 
 ## Migration from legacy browser storage
 
-On the first authenticated load after the IndexedDB transition, WHOISleuth:
+On the first authenticated load after the IndexedDB transition, and after the
+review below when one is needed, WHOISleuth:
 
 1. reads each supported legacy local-storage document within its byte and
    structure limits;
@@ -322,13 +404,118 @@ On the first authenticated load after the IndexedDB transition, WHOISleuth:
 
 IndexedDB becomes authoritative after successful migration. Later writes do
 not automatically rewrite the retained legacy documents. The Dashboard can
-deliberately refresh compatible legacy copies before returning to an older
-build, subject to local-storage quota; a downloaded workspace remains the safer
-portable backup.
+deliberately overwrite those copies in the current formats, subject to
+local-storage quota. This is not a downgrade: an older build must already read
+those formats. To keep a way back, use the backup described below or in
+[Upgrade from 2.14 to 3.0](releasing.md#upgrade-from-214-to-30).
 
 A malformed, unsupported or future source never triggers an empty replacement,
 reset or deletion. Browser-store future versions are preserved without write.
 Portable future archives are rejected before preview or merge.
+
+## A section that a newer version saved
+
+Each collection states what happens when its saved format is newer than this
+version. Watchlists, saved Case views and investigation templates close only
+themselves. Every other collection closes the whole workspace, because other saved work
+refers to it, or because a result or backup could look complete without it. If a newer version saved the Watchlists, for example, then Cases, Brands and the other saved
+collections still open, and the workspace is **read-only**.
+
+A short notice on every Console page names the closed section and says to use the
+version that saved it. Its details give the saved format, the newest format that this
+version reads and the number of records its metadata states. Those records are not
+read or checked, and the section shows as unavailable, never as empty. The details also
+name any collection that was never saved in the workspace.
+
+A read that includes a closed section is refused in the page, before anything is
+requested from the browser database or the local application. Reloading does not open
+the section, so the Dashboard, Monitor, Bulk and Discover name it apart from reads that
+failed, and offer another attempt only for those.
+A section that a read-only workspace never had is treated the same way, for example Cases
+in Lookup, Case drafts, Brand Profiles or website snapshots. Bulk plans no reviewed retry while its saved
+selection is unread or hidden by filters, because neither means that nothing is
+selected.
+
+While the workspace is read-only:
+
+- nothing is saved, imported, restored or added, and older collections are read
+  without being converted;
+- no workspace backup, encrypted copy or legacy rollback copy is prepared, because
+  each would leave the closed section out;
+- original files kept with Cases can still be opened, and none is replaced or removed;
+- an unfinished Case form stays only on its page, and says so; and
+- exports of single collections, such as Cases, still work.
+
+Open the workspace with the version that saved it to use the closed section, to
+change anything or to make a backup. That version finds every record as it was.
+
+This does not relax any other check. Every collection that opens is read and
+verified first. The whole workspace is still refused if a record is damaged, if the
+metadata of the closed section is malformed, uses another encryption or names a
+retired format, or if any other collection is newer. The same applies to a newer
+database, workspace file or archive, and to a workspace where nothing but the newer
+section is saved. An encrypted workspace must also still hold every collection.
+A newer section that exists only as an older browser copy, and was never saved in the
+workspace, is refused as a whole too.
+
+The check runs when a page opens the workspace. A page that was already open when a
+newer version converted a section in another tab can still save other collections,
+each against its own revision, but cannot read or replace the converted one.
+
+## Review before an earlier workspace is converted
+
+The Console reads and checks an existing workspace before it writes to it. If
+opening the workspace would convert saved records, it stops at a review instead.
+It also stops when adding a missing collection would close saved work to 2.14.
+For example, a workspace that has Cases but no Watchlists would gain an empty
+Watchlist collection in schema 9, which 2.14 refuses. A new workspace, one that is
+already current and one without any saved records open without a review.
+
+The review lists each collection that changes, with its saved and current format,
+and says whether 2.14 can open the workspace afterwards. Until you choose
+**Convert and open**, nothing is written, and other Console pages cannot open the
+workspace. An encrypted workspace is reviewed after each unlock, and **Leave
+unchanged** locks it again.
+
+Your choice covers only the data that was reviewed. If the workspace changes
+first, for example in another tab, nothing is converted and a new review appears.
+The conversion is one atomic write, so either every listed collection changes or
+none does. Damaged records and a missing collection that should exist are refused
+before any review, as before. So is a newer format, except in a section that
+[can stay closed on its own](#a-section-that-a-newer-version-saved). Such a workspace
+opens read-only, so there is no conversion to review.
+
+Older copies in local storage are compared once more while the new records are
+being saved. If one was changed, removed or added by then, nothing is saved. A
+review appears if the current data needs one. A backup is refused in the same way
+if a copy changes while it is prepared. No browser lock covers local storage and
+IndexedDB together, so a change in the instant that the save completes is not
+converted. It stays in the older copy, which is kept.
+
+In a browser, the review offers a backup for 2.14. It is an ordinary workspace
+archive, except that Watchlists keep the format and records they were saved with.
+2.14 can import it into an empty workspace, while a backup made after the
+conversion holds Watchlists that 2.14 cannot read. A workspace without Watchlists
+gets an empty section in schema 7. An encrypted workspace offers only an encrypted
+backup.
+
+The backup has the same gaps as any workspace backup. Original Case files,
+evidence-first Cases, unfinished Case drafts, saved review positions and
+certificate-search history are not in it. The review names those that this
+workspace holds. The conversion does not change original files, so their file
+groups can be downloaded afterwards. If 2.14 could not open such a backup, none is
+offered. Leave the workspace unchanged and make the backup in the version that
+saved it.
+
+The local application shows the same review, but its way back is a copy of the
+stopped workspace folder. Its
+[`--check-contents` command](../packages/local-application/README.md#storage-and-recovery)
+gives the same answer before you start it.
+
+The browser database has its own container version. A database from before the
+release that first kept original files gains an empty file store as soon as this
+version opens it, before the review. Its saved records do not change, but the
+release that created it can no longer open it. Version 2.14 can.
 
 ## Workspace export, import and recovery
 
@@ -406,6 +593,24 @@ need writing. Moving a Case to the front also updates the affected positions
 in the same transaction. Encryption, migration and other reordering still
 replace the full collection. Normalisation and storage-pressure reporting
 perform no network operation.
+
+In larger watchlists, a review, a watch context edit or a resolved Inbox item
+rewrites only its own part of the list. The page can do this while the stored
+records are the exact version that it opened or saved last. It reads and
+verifies every stored byte again, and compares the whole manifest. The lists in
+memory are locked, so they cannot differ from that version. Every other record
+and column then stays as it is stored, and the result is the same as a full
+update writes. The registered collection makes the change; a caller supplies only
+the lists that it was shown and the edit.
+
+The full update still opens, checks and packs the whole collection, in a local
+worker when it is large. It is used after a change in another tab, for an earlier
+format, for more than 200 domains at once, for lists that await recovery, and
+when the edit does not fit without shortening detail, which can change several
+lists. It also gives the reason when an edit is refused. An edit that changes
+nothing writes nothing. Every other save of an encrypted workspace encrypts all
+lists again with new nonces, including lists that did not change, so two copies
+of the stored data do not show which lists stayed the same.
 
 ## Separate storage boundaries
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
   import { onMount, tick } from 'svelte';
   import { caseReportPrintBlocks, type CaseReportPreview } from '../../../../packages/cases/case-report-preview.mts';
   import CaseReportReading from './CaseReportReading.svelte';
@@ -47,9 +48,9 @@
   <p>Notes: {preview.report.json.case.notesIncluded ? 'included' : 'excluded'}. Original files and unfinished forms are not included.</p>
   {#if preview.markings.length}<section aria-label="Imported sharing restrictions"><h3>Imported sharing restrictions</h3><ul>{#each preview.markings as marking}<li>{marking}</li>{/each}</ul><p>{preview.strictestMarking ? `Most restrictive recognised marking: ${preview.strictestMarking}.` : 'No recognised TLP marking.'} {preview.unknownMarkings.length ? 'Other restrictions need source-specific review.' : ''} Markings are retained unchanged; they do not encrypt or redact this download.</p></section>{/if}
     <div class="screen-reading">
-      <div class="reading-choice" role="group" aria-label="Prepared report reading view">
-        <button class="btn" type="button" aria-pressed={readingView === 'full'} onclick={() => readingView = 'full'}>Full report</button>
-        <button class="btn" type="button" aria-pressed={readingView === 'brief'} onclick={() => readingView = 'brief'}>Decision brief</button>
+      <div class="reading-choice workspace-view-nav section-strip" {@attach sectionStrip} role="group" aria-label="Prepared report reading view">
+        <button type="button" aria-pressed={readingView === 'full'} onclick={() => readingView = 'full'}>Full report</button>
+        <button type="button" aria-pressed={readingView === 'brief'} onclick={() => readingView = 'brief'}>Decision brief</button>
       </div>
       {#key preview}<CaseReportReading report={preview.report.json} view={readingView} />{/key}
     </div>
@@ -75,7 +76,7 @@
 
 <style>
   dialog{width:min(960px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:24px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);color:var(--text);overflow:auto;overflow-wrap:anywhere}dialog::backdrop{background:rgb(0 0 0 / .6)}header,.actions{display:flex;align-items:start;justify-content:space-between;gap:12px;flex-wrap:wrap}h2{margin:0;font-family:var(--font-sans)}p,li{line-height:1.6}.actions{justify-content:start;margin-top:20px}details{margin-top:20px}summary{min-height:44px}.text-scroll{max-height:28rem;overflow:auto}.text-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:3px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:var(--text-xs)/1.5 var(--mono)}
-  .reading-choice{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .reading-choice{gap:8px;margin-top:16px}
   @media(max-width:600px){dialog{padding:16px}.actions button{width:100%}}
   .report-print-content,.print-guard{display:none}
   @media print {

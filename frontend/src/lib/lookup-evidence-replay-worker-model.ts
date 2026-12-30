@@ -11,7 +11,10 @@ import { lookupServiceAddresses } from '../../../packages/evidence/dns-query-out
 import { lookupTlsPublicKeyObservation, type LookupTlsPublicKeyObservation } from '../../../packages/evidence/lookup-tls-observation.mts';
 import { decodeBoundedUtf8 } from '../../../packages/analysis/bounded-text.mts';
 import { MAX_CLI_LOOKUP_BYTES } from '../../../packages/contracts/cli-lookup.mts';
+import { MAX_SELECTED_FILES } from '../../../packages/contracts/selected-file-limits.mts';
 import { DOMAIN_SAVED_LOOKUP_ADMISSION, selectSavedLookupReviewInput } from '../../../lib/saved-lookup-document.mts';
+import type { RetainedRecheckRead } from './analysis/case-recheck-retained-evidence.ts';
+import type { RetainedRegistrationCopy } from '../../../lib/registration-field-history.mts';
 
 export type LookupEvidenceReplayComparison = ReturnType<typeof buildLookupEvidenceReplayDiff>;
 export type LookupEvidenceRenewalRow = NonNullable<LookupEvidenceReplay['registrationExpiry']> & Readonly<{ digest: string; exportedAt: string }>;
@@ -27,6 +30,8 @@ export type LookupEvidenceReplayRequest =
   | Readonly<{ kind: 'zeek_cohort'; file: Blob; selection: ZeekDnsCohortSelection }>
   | Readonly<{ kind: 'recovery'; file: Blob }>
   | Readonly<{ kind: 'renewal'; files: readonly Blob[] }>
+  | Readonly<{ kind: 'recheck_facts'; originals: readonly Readonly<{ file: Blob | null; reference: Readonly<{ byteLength: number; digestSha256: string }> }>[] }>
+  | Readonly<{ kind: 'registration_copies'; file: Blob; position: number; domain: string }>
   | Readonly<{ kind: 'dns_change'; file: Blob; includeMx?: boolean; includeMigrationContext?: boolean }>;
 /** Only the NS and DS fields an earlier recheck is compared on leave the worker; the rest of the selected file stays there. */
 export type LookupEvidenceDnsChangeRead = Readonly<{ observation: DnsChangeRecheckObservation | DnsChangeObservation | null;
@@ -43,6 +48,8 @@ export type LookupEvidenceReplayResponse =
   | { kind: 'zeek_cohort'; result: DnsExposureReplay }
   | { kind: 'recovery'; result: RecoveryPublication }
   | { kind: 'renewal'; result: LookupEvidenceRenewalBatch }
+  | { kind: 'recheck_facts'; result: RetainedRecheckRead[] }
+  | { kind: 'registration_copies'; result: RetainedRegistrationCopy[] }
   | { kind: 'dns_change'; result: LookupEvidenceDnsChangeRead }
   | { kind: 'error'; detail: string };
 
@@ -118,6 +125,27 @@ async function readRecoveryFile(file: Blob) {
   } finally { bytes.fill(0); }
 }
 
+/** One original at a time, each against its own reference. Only scoped facts leave the worker. */
+async function readRecheckOriginals(originals: Extract<LookupEvidenceReplayRequest, { kind: 'recheck_facts' }>['originals']): Promise<RetainedRecheckRead[]> {
+  if (!originals.length || originals.length > MAX_SELECTED_FILES) throw new TypeError(`Read between 1 and ${MAX_SELECTED_FILES} originals at a time.`);
+  const { readRetainedRecheckFacts } = await import('./analysis/case-recheck-retained-evidence.ts'), reads: RetainedRecheckRead[] = [];
+  for (const { file, reference } of originals) reads.push(await readRetainedRecheckFacts(file, reference));
+  return reads;
+}
+
+/** Only the copies of the requested domain leave the worker. */
+async function readRegistrationFile(file: Blob, position: number, domain: string): Promise<RetainedRegistrationCopy[]> {
+  const { MAX_REGISTRATION_FILE_BYTES, readRegistrationCopies } = await import('../../../lib/registration-field-files.mts');
+  if (!file.size) throw new TypeError('This file is empty.');
+  if (file.size > MAX_REGISTRATION_FILE_BYTES) throw new TypeError(`This file is larger than ${MAX_REGISTRATION_FILE_BYTES / 1024 ** 2} MiB.`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    const copies = (await readRegistrationCopies(decodeBoundedUtf8(bytes, 'The selected file'), position, DOMAIN_SAVED_LOOKUP_ADMISSION)).filter(copy => copy.domain === domain);
+    if (!copies.length) throw new TypeError(`This file holds no registration values for ${domain}.`);
+    return copies;
+  } finally { bytes.fill(0); }
+}
+
 async function reviewRenewalBatch(files: readonly Blob[]): Promise<LookupEvidenceRenewalBatch> {
   if (!Array.isArray(files) || !files.length || !lookupEvidenceRenewalSelectionFits(files)) {
     throw new Error('The selection does not fit the renewal evidence limits.');
@@ -146,6 +174,8 @@ export async function runLookupEvidenceReplayOperation(request: LookupEvidenceRe
       finally { bytes.fill(0); }
     }
     if (request.kind === 'recovery') return { kind: 'recovery', result: await readRecoveryFile(request.file) };
+    if (request.kind === 'recheck_facts') return { kind: request.kind, result: await readRecheckOriginals(request.originals) };
+    if (request.kind === 'registration_copies') return { kind: request.kind, result: await readRegistrationFile(request.file, request.position, request.domain) };
     if (request.kind === 'renewal') return { kind: 'renewal', result: await reviewRenewalBatch(request.files) };
     if (request.kind === 'dns_change') return { kind: 'dns_change', result: await readDnsChangeFile(request.file, request.includeMx === true, request.includeMigrationContext === true) };
     if (request.kind === 'zeek' || request.kind === 'zeek_cohort') {

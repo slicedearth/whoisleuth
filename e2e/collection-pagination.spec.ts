@@ -1,4 +1,4 @@
-import { openConsoleView } from './console-navigation';
+import { openConsoleView, openWatchlist, savedWatchlist } from './console-navigation';
 import { expect, test } from './fixtures';
 import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openBrandProfileList, openBulkShortlist } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
@@ -103,9 +103,9 @@ test('watchlist pagination preserves table actions on mobile', async ({ page }) 
   const pagination = page.getByRole('navigation', { name: 'Watchlist pages' });
   await pagination.getByRole('button', { name: 'Next' }).click();
   await expect(pagination).toContainText('Page 2 of 2');
-  await expect(page.getByRole('row', { name: /Watchlist 26/ })).toBeVisible();
-  await page.getByRole('row', { name: /Watchlist 26/ }).getByRole('button', { name: 'History' }).click();
-  await expect(page.getByRole('heading', { name: 'Watchlist 26' })).toBeVisible();
+  await expect(savedWatchlist(page, 'Watchlist 26')).toBeVisible();
+  await openWatchlist(page, 'Watchlist 26');
+  await expect(page.getByRole('heading', { name: 'History of Watchlist 26', exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

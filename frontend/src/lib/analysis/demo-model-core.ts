@@ -300,7 +300,7 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
       registryObservedAt: '2026-06-26T11:12:00.000Z', certificateObservedAt: '2026-06-26T11:14:00.000Z',
       certificateDnsNames: [SYNTHETIC_BRAND.loginDomain, `www.${SYNTHETIC_BRAND.loginDomain}`], certificateHostnameMatched: true },
     evidence: {
-      registry: { status: 'Registered', registrar: 'Example Registrar (synthetic)', registeredAt: '2026-06-24', source: 'Registry RDAP fixture' },
+      registry: { status: 'Registered', registrar: 'Example Registrar (fictional)', registeredAt: '2026-06-24', source: 'Registry RDAP fixture' },
       dns: {
         status: 'Observed',
         nameservers: ['ns1.shared-example.invalid', 'ns2.shared-example.invalid'],
@@ -308,8 +308,8 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
         soa: 'ns1.shared-example.invalid · serial 2026072701',
         source: 'DNS fixture',
       },
-      website: { status: 'Active synthetic landing page', detail: 'Password form present; page identity differs from the official baseline', source: 'HTTP fixture' },
-      certificate: { status: 'Observed', detail: 'Synthetic certificate for the candidate hostname', source: 'TLS fixture' },
+      website: { status: 'Active fictional landing page', detail: 'Password form present; page identity differs from the official baseline', source: 'HTTP fixture' },
+      certificate: { status: 'Observed', detail: 'Fictional certificate for the candidate hostname', source: 'TLS fixture' },
     },
     changeEvidence: {
       riskScore: 86,
@@ -318,10 +318,10 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
         { label: 'Recently observed registration', points: 20 },
         { label: 'Password form present', points: 24 },
         { label: 'Mail configured', points: 12 },
-        { label: 'Synthetic sign-in flow observed', points: 8 },
+        { label: 'Fictional sign-in flow observed', points: 8 },
       ],
       hasDmarc: true,
-      websiteProbeDetail: 'Synthetic sign-in flow replaced the earlier landing-page fixture',
+      websiteProbeDetail: 'Fictional sign-in flow replaced the earlier landing-page fixture',
       pageTitle: `${SYNTHETIC_BRAND.name} secure sign in`,
     },
   }),
@@ -334,7 +334,7 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
     facts: { hasMx: false, hasSpf: null, hasDmarc: null, activityStatus: 'parked', websiteComplete: true, httpSecurityHeaders: ['content-security-policy'], hasPasswordField: false, formAction: null,
       registryObservedAt: '2026-06-26T11:12:00.000Z', certificateObservedAt: null, certificateDnsNames: [], certificateHostnameMatched: null },
     evidence: {
-      registry: { status: 'Registered', registrar: 'Example Registrar (synthetic)', registeredAt: '2025-11-08', source: 'Registry RDAP fixture' },
+      registry: { status: 'Registered', registrar: 'Example Registrar (fictional)', registeredAt: '2025-11-08', source: 'Registry RDAP fixture' },
       dns: {
         status: 'Observed',
         nameservers: ['ns1.shared-example.invalid'],
@@ -342,7 +342,7 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
         soa: 'ns1.shared-example.invalid · serial 2026072701',
         source: 'DNS fixture',
       },
-      website: { status: 'Synthetic parked page', detail: 'Parking-pattern fixture; no ownership inference', source: 'HTTP fixture' },
+      website: { status: 'Fictional parked page', detail: 'Parking-pattern fixture; no ownership inference', source: 'HTTP fixture' },
       certificate: { status: 'Not observed', detail: 'No certificate fixture retained', source: 'TLS fixture' },
     },
     changeEvidence: {
@@ -367,7 +367,7 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
     },
     changeEvidence: {
       confidence: 'medium',
-      websiteProbeDetail: 'A later synthetic probe remained inconclusive after fast signals were repeated',
+      websiteProbeDetail: 'A later fictional probe remained inconclusive after fast signals were repeated',
     },
   }),
 ]);
@@ -427,7 +427,7 @@ export function parseSyntheticDemoState(serialized: unknown): SyntheticDemoState
   if (new TextEncoder().encode(serialized).byteLength > MAX_SYNTHETIC_DEMO_SERIALIZED_BYTES) return null;
   try {
     const parsed = parseBoundedJson(serialized, {
-      label: 'Synthetic demo state',
+      label: 'Fictional demo state',
       maximumBytes: MAX_SYNTHETIC_DEMO_SERIALIZED_BYTES,
     });
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
@@ -510,7 +510,7 @@ export function syntheticDemoLookupView(id: string) {
       { id: 'password-form', category: 'Page behaviour', state: 'potential_exposure', tone: 'review', label: 'Password form observed', detail: 'A password field appears in the fixed static page fixture.', evidence: ['Page fixture'] },
     ] : []),
   ] : [
-    { id: 'collection-unavailable', category: 'Collection', state: 'unavailable', tone: 'neutral', label: 'Posture evidence unavailable', detail: 'The synthetic deep collection is intentionally inconclusive.', evidence: [] },
+    { id: 'collection-unavailable', category: 'Collection', state: 'unavailable', tone: 'neutral', label: 'Posture evidence unavailable', detail: 'The fictional deep collection is intentionally inconclusive.', evidence: [] },
   ];
   const fixtureAddress = candidate.id === 'character-edit' ? '203.0.113.45' : '203.0.113.44';
   return {
@@ -530,14 +530,14 @@ export function syntheticDemoLookupView(id: string) {
       trusted: '',
     },
     registry: {
-      comparisonSummary: conclusive ? 'Synthetic RDAP and WHOIS fields are equivalent' : 'Synthetic comparison unavailable',
+      comparisonSummary: conclusive ? 'Fictional RDAP and WHOIS fields are equivalent' : 'Fictional comparison unavailable',
       comparisonRows: conclusive ? [
         { label: 'Registrar', rdapValue: registry.registrar, whoisValue: registry.registrar, status: 'equivalent', rdapState: 'value', whoisState: 'value', rdapMatrixTone: 'equal', whoisMatrixTone: 'equal', assessment: 'Equivalent', tone: 'good' },
         { label: 'Created', rdapValue: registry.registeredAt, whoisValue: registry.registeredAt, status: 'equivalent', rdapState: 'value', whoisState: 'value', rdapMatrixTone: 'equal', whoisMatrixTone: 'equal', assessment: 'Equivalent', tone: 'good' },
         { label: 'Nameservers', rdapValue: dns.nameservers.join(', '), whoisValue: dns.nameservers.join(', '), status: 'equivalent', rdapState: 'value', whoisState: 'value', rdapMatrixTone: 'equal', whoisMatrixTone: 'equal', assessment: 'Equivalent', tone: 'good' },
       ] : [],
       comparisonHasConflicts: false,
-      rdapError: conclusive ? '' : 'The synthetic registry fixture is inconclusive; no absence finding is inferred.',
+      rdapError: conclusive ? '' : 'The fictional registry fixture is inconclusive; no absence finding is inferred.',
       resultType: 'domain',
       rdapParsed: {
         domain: candidate.domain,
@@ -545,7 +545,7 @@ export function syntheticDemoLookupView(id: string) {
         handle: `SYNTHETIC-${candidate.id.toUpperCase()}`,
         registrar: registry.registrar === 'Not observed' ? null : registry.registrar,
         registrarIanaId: null,
-        dnssec: 'Unsigned synthetic fixture',
+        dnssec: 'Unsigned fictional fixture',
         dsData: [],
         statuses: [registry.status],
         nameservers: [...dns.nameservers],
@@ -557,13 +557,13 @@ export function syntheticDemoLookupView(id: string) {
         events: registry.registeredAt === 'Not observed' ? [] : [{ action: 'registration', date: registry.registeredAt }],
         lifecycle: {},
         links: [],
-        notices: [{ title: 'Synthetic fixture', descriptions: ['No registry request was performed.'] }],
+        notices: [{ title: 'Fictional fixture', descriptions: ['No registry request was performed.'] }],
         remarks: [],
         entitiesByRole: {},
       },
       rdapPartialDetail: '',
       rdapRows: [],
-      whoisError: conclusive ? '' : 'The synthetic WHOIS fixture is inconclusive; no absence finding is inferred.',
+      whoisError: conclusive ? '' : 'The fictional WHOIS fixture is inconclusive; no absence finding is inferred.',
       whoisParsed,
       whoisRows: conclusive ? [
         { label: 'Domain', value: whoisParsed.domainName! },
@@ -581,17 +581,17 @@ export function syntheticDemoLookupView(id: string) {
             source: 'registry_rdap',
             state: conclusive ? 'redacted' : 'unavailable',
             detail: conclusive
-              ? 'The synthetic publication explicitly marks the registrant fields as redacted.'
-              : 'The synthetic source is inconclusive.',
+              ? 'The fictional publication explicitly marks the registrant fields as redacted.'
+              : 'The fictional source is inconclusive.',
           },
           whois: {
             source: 'whois',
             state: conclusive ? 'redacted' : 'unavailable',
             detail: conclusive
-              ? 'The synthetic publication explicitly marks the registrant fields as redacted.'
-              : 'The synthetic source is inconclusive.',
+              ? 'The fictional publication explicitly marks the registrant fields as redacted.'
+              : 'The fictional source is inconclusive.',
           },
-          limitation: 'Synthetic disclosure states demonstrate interpretation only and do not describe a live registrant.',
+          limitation: 'Fictional disclosure states demonstrate interpretation only and do not describe a live registrant.',
         },
         lifecycle: {
           stage: conclusive ? 'registered' : 'unavailable',
@@ -620,12 +620,12 @@ export function syntheticDemoLookupView(id: string) {
           redactedCount: conclusive ? 2 : 0,
           unavailableCount: conclusive ? 0 : 2,
           summary: conclusive
-            ? 'The comparable synthetic fields are normalised as equivalent.'
-            : 'The synthetic comparison is partial because its registry sources are inconclusive.',
+            ? 'The comparable fictional fields are normalised as equivalent.'
+            : 'The fictional comparison is partial because its registry sources are inconclusive.',
         },
         publications: [
           { source: 'registry_rdap', state: registrationState, observedAt: registryObservedAt, conformance: conclusive ? ['rdap_level_0'] : [], redactionCount: conclusive ? 1 : 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['The registry did not provide a usable record.'] },
-          { source: 'whois', state: registrationState, observedAt: null, conformance: [], redactionCount: 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['No usable synthetic publication was available.'] },
+          { source: 'whois', state: registrationState, observedAt: null, conformance: [], redactionCount: 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['No usable fictional publication was available.'] },
           { source: 'registrar_rdap', state: 'unavailable', observedAt: null, conformance: [], redactionCount: 0, issueCount: 1, issues: ['No registrar publication is included in this fixture.'] },
         ],
         rdapCapabilities: {
@@ -652,17 +652,17 @@ export function syntheticDemoLookupView(id: string) {
         ...(conclusive ? [{ label: 'HTTPS service binding', value: 'Service priority 1 → owner · ALPN h2, h3 · port 443 · fixture only' }] : []),
         { label: 'Observed records', value: dns.nameservers.length ? `${dns.nameservers.length} nameserver${dns.nameservers.length === 1 ? '' : 's'}` : 'None evaluated' },
       ],
-      failureDetail: conclusive ? '' : 'the synthetic DNS collection was not evaluated',
+      failureDetail: conclusive ? '' : 'the fictional DNS collection was not evaluated',
       truncated: false,
       delegation: conclusive ? {
         status: 'Success',
         complete: true,
-        detail: 'The bounded synthetic delegation-health collection completed.',
+        detail: 'The bounded fictional delegation-health collection completed.',
         parentNameservers: dns.nameservers,
         registryNameservers: dns.nameservers,
         findings: [
           { id: 'parent_registry_ns', label: 'Recursive and registry nameservers', state: 'healthy', summary: 'Recursive observation and registry publication agree', detail: 'The fixed nameserver sets are equivalent.', remediation: '' },
-          { id: 'authority_reachability', label: 'Direct nameserver reachability', state: 'healthy', summary: 'Selected nameservers answered direct NS and SOA queries', detail: 'Synthetic fixture only; no DNS query occurred.', remediation: '' },
+          { id: 'authority_reachability', label: 'Direct nameserver reachability', state: 'healthy', summary: 'Selected nameservers answered direct NS and SOA queries', detail: 'Fictional fixture only; no DNS query occurred.', remediation: '' },
         ],
         authorities: dns.nameservers.slice(0, 2).map((nameserver) => ({
           nameserver,
@@ -777,7 +777,7 @@ export function syntheticDemoLookupView(id: string) {
       libraryAvailable: conclusive,
       libraryStatus: conclusive ? 'Success' : 'Partial',
       libraryComplete: conclusive,
-      libraryCatalog: 'Synthetic catalogue fixture',
+      libraryCatalog: 'Fictional catalogue fixture',
       libraries: active ? [
         {
           id: 'synthetic-example-library',
@@ -789,7 +789,7 @@ export function syntheticDemoLookupView(id: string) {
           identifiers: 'SYNTHETIC-ADVISORY-001',
           knownExploitedCount: 0,
           knownExploitedIdentifiers: '',
-          weaknesses: 'Synthetic weakness class',
+          weaknesses: 'Fictional weakness class',
         },
       ] : [],
       libraryLimitations: ['The sample advisory applies to the named version. It does not show that a site can be exploited.'],
@@ -803,7 +803,7 @@ export function syntheticDemoLookupView(id: string) {
       httpStatus: conclusive ? '200' : '',
       fetchedAt: '',
       rows: conclusive ? [
-        { label: 'Registered network', value: 'Documentation network (synthetic)' },
+        { label: 'Registered network', value: 'Documentation network (fictional)' },
         { label: 'Country', value: 'ZZ' },
         { label: 'CIDR', value: '203.0.113.0/24' },
       ] : [],

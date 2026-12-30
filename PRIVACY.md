@@ -1,6 +1,6 @@
 # Privacy notice
 
-Last updated: 19 November 2026.
+Last updated: 29 December 2026.
 
 This notice describes the public WHOISleuth deployment. A self-hosted operator
 must adapt it when hosting, authentication, enabled providers, retention or
@@ -14,6 +14,23 @@ deliberate actions.
 The generated [privacy/data-flow catalogue](docs/privacy-data-flow-catalogue.md)
 and [JSON reference](docs/privacy-data-flow-catalogue.json) list the recipients,
 retention classes and export boundaries for each capability.
+
+## Find your task
+
+This table is a way into the notice. The sections below cover the limits and
+exceptions.
+
+| Task | Sent | Kept |
+| --- | --- | --- |
+| Run a Lookup or Bulk scan | The name or IP address, to this service and the sources in the plan. Some checks contact the site. | Results can stay in the tab. Saved work stays local. Temporary caches and hosting logs can also apply. |
+| Review a link, message or file | Nothing. Links are not opened. | Nothing, until you save a review or its original. |
+| Save Cases, Brands or watchlists | Nothing. | In this browser until you delete it, or in the folder you chose for the local application. |
+| Schedule monitoring | The list to this deployment for scheduled checks. Configured alerts can notify an external service. | Encrypted at rest but shared with everyone signed in to this deployment. Backups can outlast deletion. |
+| Use optional Lookup intelligence | The registrable domain, to each selected provider. | By the provider, under its own terms. |
+| Prepare a report or evidence package | Nothing. You choose whether to send it. | In the files you download. |
+| Use the CLI | Networked commands contact their sources from your machine. Offline commands send nothing. | In the files you choose to write. |
+| Back up or restore | Nothing. | In the backup file, and in the workspace you restore into. |
+| Contact the project | A verification token and contact category. Your message goes only in the email you send. | Not kept by WHOISleuth. |
 
 ## Practical summary
 
@@ -64,9 +81,14 @@ Many registration sources redact personal contact fields. WHOISleuth relays or
 normalises what the selected source publishes; it does not build a separate
 registrant database.
 
-The public synthetic demo uses fixed fictional evidence on reserved domains and
+The public demo is a fictional example. It uses fixed evidence on reserved domains and
 does not query a live target or write protected workspace data.
-Its Case-form practice keeps edits and unfinished forms only in page memory.
+The walkthrough keeps your progress, the Case status you choose and any note you
+type in this tab's storage. They survive a reload and are not sent anywhere.
+Choosing **Reset demo** or closing the tab removes them, and opening another
+example clears the note. **Export demo case report** downloads them with the
+fictional evidence and the export time, and the report says which parts you entered.
+The separate Case-form practice keeps edits and unfinished forms only in page memory.
 Restarting, reloading or leaving discards them; it does not open the saved-work
 database, export practice files or expose collection and reporting controls.
 Its optional draft comparison generates and validates two fictional packets in
@@ -142,8 +164,39 @@ Each watchlist member can also keep the time of its own last check. If a Bulk
 response gives no overall time, the saved row keeps the time this browser
 received it, marked as a receipt time. Local storage, watchlist and Bulk
 exports, and workspace backups include these details. Bulk review manifests and
-indicator files leave a receipt time out. In older records these details stay
-unknown and are never filled in.
+indicator files leave a receipt time out. A deliberately scheduled watchlist
+leaves out each domain's receipt time and its mark. It still sends the time of
+the list's latest check and the check times in its history, and these can be the
+times at which this browser received a Bulk response.
+In older records these details stay unknown and are never filled in.
+
+Watchlists also keep each recorded change until you mark it as reviewed or
+remove its domain or list, even after the check that found it leaves the recent
+history. A kept change holds the field, its RDAP, WHOIS or DNS source, the
+earlier value, up to four later values with the time that domain was checked,
+and a count. The list also records when each Brand's changes were last reviewed.
+For reviewed changes and for values that were left out, it keeps their number
+and short codes calculated from them, so that another copy of the list can be
+compared without bringing them back. A changed risk score also keeps the version
+of the risk model that gave it. The recent history keeps that version too, and a
+deliberately scheduled watchlist includes it. Older records do not name a
+version, and none is filled in.
+This detail can include page titles, registrar names, nameservers and dates. It
+is included in full watchlist exports and workspace backups. Keeping it makes no
+additional requests. Watchlists are saved, exported and backed up in a compact
+form that needs WHOISleuth to open. This is not encryption: anyone who has the
+file can read it.
+
+“Export without check history” keeps the list names, members, latest and
+comparison values and Brand context. It replaces earlier checks and changes
+awaiting review with counts. The file is not encrypted. A full export or backup
+still includes the history.
+
+A watch reason can also hold up to six fixed conditions, such as no mail server
+or the same registrar. Each keeps the time of the check that confirmed it and,
+for a registrar or nameservers, the value and source at that time. They stay in
+the browser workspace, its exports and its backups. Comparing them with saved
+checks makes no requests.
 
 Brand candidate review retains bounded source names/revisions, full observed
 hostnames, source-reported intervals, local first-retention times, matching
@@ -277,6 +330,13 @@ not duplicate evidence. Opening an infrastructure source pin keeps only its
 exact reference in tab memory. These navigation links use a tab reference
 number, not a pin identifier or saved query. They clear on lock, sign-out, workspace
 replacement or leaving the Console and are not included in backups or exports.
+
+Unlike navigation references, the Investigation panel can hold up to six
+kept Lookup results, selected Bulk rows, collected values, working notes and
+a brief in this tab’s memory. Switching workspaces or leaving the Console
+clears the panel. Its contents are not part of a workspace backup. Copying
+puts text on the clipboard. Sending an item to a Case opens it for review
+without saving a note.
 
 Unfinished Case response forms are saved automatically as bounded recovery
 drafts in the selected workspace. They remain separate from submitted Case
@@ -722,19 +782,40 @@ credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
-projection, including each member's check time and source-labelled registration baselines, and
-ordinary storage metadata needed to operate it. The configured
-store (the hosting platform's Blob store or a private SQLite file on a
-self-hosted Node installation) receives ciphertext, not the browser workspace
+projection, including each member's check time, source-labelled registration
+baselines, the changes that still await a review, the number of reviewed ones
+and short codes for them, when they were last reviewed, and ordinary storage
+metadata needed to operate it. The encrypted history can also keep the number
+of domains with a limited page or favicon comparison for each check. Missing
+counts are not inferred. This adds no website requests. The configured store
+(the hosting platform's Blob store or a private SQLite file on a self-hosted
+Node installation) receives ciphertext, not the browser workspace
 or an embedded key. The configured worker runtime receives the encryption key
 through its deployment environment, so an operator or hosting runtime with
 environment access can decrypt the state while configured. Anyone signed in
 to the same deployment can view and manage the hosted watchlists and their
-retained evidence; ordinary browser-local watchlists remain separate. Deleting a
+retained evidence, and one shared review applies to all of them; the record does
+not say who made it. Ordinary browser-local watchlists remain separate: sending
+a list to hosted monitoring does not include its changes awaiting review, your
+reviews, your watch reasons and conditions or your Brand details. Deleting a
 scheduled watchlist rewrites the encrypted logical state; it does not delete the
 Blob object or SQLite file. Disabling collection also leaves storage in place.
 Physical object deletion, removal of the SQLite file and backup removal are
 separate deployment-operator actions, as documented in the operations guide.
+
+If this page and hosted monitoring are different versions, Monitor can prepare a
+comparison note when you ask for one. The downloaded file holds the chosen
+action, the interval, times, whether its result was unknown, and keyed digests
+of the lists. It has no watchlist name, domain, ID or evidence, and it is not
+uploaded or sent. To match the file after a reload, tab storage keeps one random
+value and the local workspace identifier for one hour. An encrypted workspace
+seals that random value. Another note, discarding it, saving the compared choice
+or signing out removes it sooner. An expired value is refused, but can stay in
+tab storage until Scheduled checks is opened again or the browser clears that
+tab's storage. A duplicated tab can start with its own copy, which has the same
+expiry. In an unencrypted workspace, someone with both the file and that tab's
+storage could test guesses about the names and domains. The file stays where you
+saved it until you delete it.
 
 Each scheduled run uses the Fast compact collection contract: registration-led
 RDAP and the bounded authoritative DNS fallback where required. It omits WHOIS,
@@ -846,14 +927,22 @@ only in the current view until cleared or closed; downloads contain the review,
 not original files. Assisted CLI prompts remain on stderr and do not rewrite
 inputs. The operator controls retention of CLI input and output files.
 
+The optional evidence coverage view reads saved Case checkpoints locally for
+the exact hostname. It shows dates and limits for DNS addresses, mail
+exchangers, TLS certificates and page titles, not the original values.
+Workload simulation uses the lists you choose. No checks run and no outage
+settings are stored or included in the plan.
+
 Monitoring workload previews read existing watchlists without scheduling or
-collecting. A deliberate plan download retains the selected watchlist and
+collecting. A deliberate plan download retains the selected watchlists and
 per-domain purpose/cadence/priority configuration. The optional local
 `monitor-tick --approve-network` invocation sends normal Fast/Deep requests for
 explicitly selected registrable domains. It retains only the existing compact
-monitor projection, daily attempt counts, configuration digest and dispatcher
-cursor/lease in a selected private plaintext file. File locks and atomic writes
-protect local progress; no hosted store, paid provider, daemon or operating-system
+monitor projection with its changes awaiting review, daily attempt counts,
+configuration digest and dispatcher cursor/lease in a selected private plaintext
+file. The offline `monitor-review` command prints those changes, including
+domains and values, and can record in the same file that they were reviewed.
+File locks and atomic writes protect local progress; no hosted store, paid provider, daemon or operating-system
 schedule is enabled. Raw responses, exact page URLs, private watchlist context
 and Brand-based scoring are excluded from monitor state. Input/output and state
 file retention remain under the operator’s control. The offline state preview
@@ -898,6 +987,13 @@ positions or route counts and next steps, without hostnames, versions or
 account aliases. Local command output includes the supplied aliases;
 handle it
 privately.
+
+The planned change comparison reads a rehearsal you choose beside changes
+already retained in this browser. The field history comparison reads the copies
+kept in a Case and the Lookup, Bulk or evidence files you choose, in the
+browser or with `timeline --field`. Both run locally and make no request. The plan for due
+questions checks originals already kept in the workspace first; opening it
+sends nothing, and any later check starts from its own page.
 
 DNS change verification compares a selected rehearsal with an admitted later
 Lookup locally. It shows only the domain, NS/DS values, comparison states and
@@ -1030,6 +1126,13 @@ selected file's whole-file digest with retained Case metadata in the open
 workspace. It does not read saved original bytes, open the destination, upload,
 link, or save a match, or add it to the review download.
 
+The comparison of reported messages reads two to twelve selected files locally,
+each in its own worker. It lists displayed names, addresses in extracted text, link hosts,
+addresses inside links and QR hosts with their file and page or message part.
+File names and hosts stay in the current view. Nothing is opened, uploaded,
+saved or added to a Case, and clearing the comparison, leaving the page or
+switching workspace removes it.
+
 The forwarded-email comparison reads selected EML files locally, returns only
 file-position and digest matches and review coverage, and does not store or
 export the comparison. File names are shown in the current view only.
@@ -1097,6 +1200,15 @@ preview excludes these requests and cannot be exported as a containment handoff.
 The handoff performs no action and does not resolve open requests. Registration
 history boundaries are separately declared references to retained Case evidence,
 not verified ownership events, and leave historical decisions unchanged.
+
+The Case quality review uses retained records. File checks are a separate
+choice. Optional claim links are an unencrypted download containing numbered
+pin and original references and a checksum tying those choices to the exact
+encrypted handoff. They reveal which entries were linked, not filenames,
+domains, notes or values. Share both files privately. Rechecking reads the
+selected originals locally. The links, recheck results and any historical
+rule export opened for replay are not imported, saved to the workspace or
+sent.
 
 Comparing two controls, reviewing follow-up cohorts and replaying frozen Case
 exports use local evidence only. The comparison does not apply a policy.
@@ -1313,6 +1425,23 @@ decryption happen in browser memory using password-based authenticated
 encryption. The passphrase and derived key are not persisted or sent. Encryption
 protects the downloaded file while locked, not an open Console or an unencrypted working workspace,
 malicious extension, compromised device or weak passphrase.
+
+Before it converts a workspace saved by an earlier version, the Console reads it in
+page memory and shows what would change. It writes and sends nothing until you
+choose to convert. The review can prepare a backup for the earlier version, with
+the same contents and exclusions as other workspace backups. An unencrypted backup
+is readable by anyone who has the file. An encrypted workspace offers only an
+encrypted one. Leaving the workspace unchanged keeps its saved data as it is. The
+local application offers no download here. Its folder copy is as readable as the
+original folder.
+
+Comparing two backups checks the selected files in local workers. The page
+receives counts, record identifiers and Watchlist names, changed field labels,
+decision categories and counts of required originals, not the original bytes.
+Previewing a selection reopens one backup and brings the selected records
+and Brand identity checks into the import review in page memory. Only
+**Add selected data** writes to the workspace. Nothing is sent. Close the
+comparison to clear it.
 
 The backup file check reads only selected originals or evidence packages and
 keeps matches by digest and byte length in the open preview. It does not write

@@ -4,7 +4,7 @@ import {
   SAFE_TEMPLATE_ID_RE,
   type InvestigationGuideTemplateSnapshot,
   type InvestigationRecipeId,
-} from './investigation-guide.mts';
+} from './investigation-guide-template.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorkspacePortableVersion, ordinaryWorkspaceRecord } from './hostile-input.mts';
 import { exact, HEX_DIGEST_RE, text } from '../evidence/artifact-structure.mts';

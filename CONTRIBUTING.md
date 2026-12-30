@@ -115,22 +115,62 @@ Iteration runs selected unit/type checks and browser discovery without building
 or running browsers, package checks or native integration tests. If it selects
 the five-project type check, it uses the local incremental cache. At the batch
 boundary, preview and run the selection without `--iteration`. The runner
-builds once when needed and reports the selected checks and deferrals. Report
-local-only results as focused verification, not merge or release readiness.
+builds once when needed. Its closing report lists the checks that passed,
+failed, were interrupted, were not reached or were deferred. A selected test file
+that runs no test, or leaves one out, fails the run. Report local-only results
+as focused verification, not merge or release readiness.
 
-For assurance work, start with the outcome a user relies on: for example,
-that a refused write leaves saved data untouched. Check the real producer,
-reader and consumer together at that boundary. Use deterministic fixtures to
-exercise an interruption, stale revision or incomplete source, and keep a
-successful control so a blanket refusal cannot pass. Check the resulting data
-and exit status or visible state, not just the error message. Record the exact
-snapshot, commands and platform, separating failures, skips and checks not run.
+Before you write code that changes what someone can conclude or save, agree on
+what counts as working. A sentence for each point is enough:
+
+- the decision that a user makes with the result, such as whether a refused
+  write left saved data untouched;
+- the code that produces the evidence, and each page, command, export and saved
+  record that reads it;
+- any reader that should differ, with the reason;
+- the result of a failed source, an interruption or an out-of-date copy; and
+- an ordinary case that must still succeed, so a blanket refusal cannot pass.
+
+Then put the same fixture through the real readers. If the result depends on
+earlier steps, test the sequence, such as a save, a later change and a reload.
+Read back the saved data and check the exit status or visible state, not just the
+error message. Break the behaviour once to confirm that the test fails. Record the
+exact snapshot, commands and platform, separating failures, skips and checks not
+run. Extend the existing checks where they fit:
+
+- **Lookup evidence:** add a scenario to
+  [evidence-scenarios.mts](test/support/evidence-scenarios.mts), which explains the
+  steps. [One test](test/evidence-consumer-regressions.test.mts) puts it through
+  each applicable reader.
+- **Sequences of steps:** follow `test/monitor-check-sequences.test.mts` for Monitor
+  checks or `test/case-contact-sequences.test.mts` for Case contacts and decisions.
+  Other generated histories are in
+  [verification-state-machines.test.mts](test/verification-state-machines.test.mts).
+  Then run `npm run test:properties`.
+- **A mistake that must not return:** add it to the
+  [mutation manifest](tools/critical-mutation-manifest.mts), then run
+  `npm run test:mutation`.
+- **Values that are easy to misread:** a [unit test](test/raw-evidence-reads.test.mts)
+  refuses a new direct read of a check time, registration source, abuse contact or
+  saved DNS record. Use the reader that its message names. If a direct read is right,
+  record the function and the reason in [its rules](tools/raw-evidence-reads.mts).
+  The test follows declared types, so review casts, computed names and whole
+  records that are copied or passed on.
+- **Appearance and Monitor speed:**
+  [compare the rendered interface](docs/getting-started.md#compare-the-rendered-interface-locally)
+  or [measure the Monitor page](docs/getting-started.md#measure-the-monitor-page).
+  Focused and hosted checks run neither, so report them separately.
 
 For repeated compiler-only checks, use `npm run typecheck -- --incremental`.
-It checks the same five projects and regenerates Svelte's types before checking.
+It checks the same projects and regenerates Svelte's types before checking.
 The first run prepares a separate disposable compiler cache for each project
 under `node_modules/.cache/whoisleuth-typecheck`. The ordinary
 `npm run typecheck` command and hosted checks do not use that cache.
+
+The test project needs more memory than Node allows by default on a computer
+with 8 GB. Both type-check commands give that one compiler process a 3 GiB heap
+when the default is smaller. If you set a heap size yourself in `NODE_OPTIONS`,
+that size is used instead.
 
 For a fast all-domain feedback pass, use `npm run test:unit`. Repository-wide
 integration checks use the `.integration.test.mts` suffix and run through
@@ -301,6 +341,9 @@ fixtures unchanged and add an independent current fixture when required.
 Declare its format and limits in the [collection manifest](packages/contracts/browser-local-collection-manifest.mts),
 then implement its adapter in
 [browser-local-data-definitions.ts](frontend/src/lib/browser-local-data-definitions.ts).
+A collection that the local application also saves takes its reader from
+[local-data-documents.mts](packages/workspace/local-data-documents.mts), so that opening
+a workspace and `--check-contents` accept the same records.
 Document and decoded-record types derive from the adapter; ordering derives from the manifest.
 Archive membership is a separate privacy decision: unfinished drafts and other
 local recovery state must not become portable merely because they are saved.
@@ -400,7 +443,19 @@ whose executable mode can differ. Both jobs must confirm the same shared archive
 Consumers select the producer’s upload ID even on partial reruns. If a build
 or CLI archive has expired, rerun its producer and dependent jobs.
 
-Weekly Test Health runs the browser guards, filesystem recovery and forced
+Test Health and Browser Stress run on pull requests, weekly and on demand.
+A new revision cancels the earlier run for that PR. Test Health compares
+three complete timing samples from separate runners, not parts of the
+inventory. Download `test-duration-profile` for the median and all samples.
+Each producer also keeps its own report if another job fails.
+
+Browser Stress distributes whole files over four runners. Test Health uses
+two for Firefox and three for WebKit. Each runner uses one worker and no
+retries. To repeat a shard after building, run
+`node tools/scheduled-browser-shard.mts stress 1` (or `firefox` or `webkit`).
+Install the browsers as described in the [setup guide](docs/getting-started.md).
+
+Test Health also runs the browser guards, filesystem recovery and forced
 colours at three display scales in installed Edge. On Windows with Edge
 installed, run `npm run test:e2e:edge` to reproduce it with one worker and
 no retries.
@@ -410,6 +465,12 @@ passing run. Compare observed weights, not just the plan's projected balance.
 Review the generated timing candidate before adopting it for a matching inventory.
 Historical weights are scheduling estimates only; leave unmeasured files on
 the planner's fallback until there is a compatible measurement.
+
+For these additional suites, `fixtures/browser-shard-weights.json` records
+the source run and mean milliseconds per execution for each file. Use a
+complete passing run for that suite and engine, excluding sign-in setup.
+New files use the median estimate. The runner counts today's tests, keeps
+all ten stress repetitions together and checks the report against discovery.
 
 For workflow changes, run `npm run workflow:check`. Local and hosted quality
 checks use the same pinned actionlint release and platform archive digests.
@@ -455,6 +516,16 @@ public entry point.
 Review the actual diff and selected checks after each exercise. These rehearsals
 show the change path; they do not establish that an unfamiliar contributor
 found it understandable.
+
+A small change needs only its own checks and a reading of the diff. Before
+merging a batch that changes evidence, saved data or shared checks, ask someone
+who did not write it for one review of a named commit. They work out the
+expected results from the agreed behaviour before they read the code, then give one
+list of findings. After a fix, repeat only the checks for what changed. Examine
+one area in depth for each batch and choose a different area next time.
+
+That review covers the named commit only. The hosted checks on the exact merge
+candidate and the [release steps](docs/releasing.md) are separate approvals.
 
 ## Observe a first-use session
 

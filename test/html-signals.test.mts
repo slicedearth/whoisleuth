@@ -324,7 +324,7 @@ describe('pageIdentity', () => {
     });
     const pageIdentity = requiredValue(result.pageIdentity);
     const credentialSurface = requiredValue(result.credentialSurfaceProfile);
-    assert.equal(result.hasExternalFormAction, false);
+    assert.equal(result.hasExternalFormAction, null);
     assert.equal(pageIdentity.status, 'partial');
     assert.deepEqual(pageIdentity.forms.externalActionOrigins, []);
     assert.match(pageIdentity.limitations.join(' '), /document base URL was invalid/u);

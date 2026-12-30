@@ -55,11 +55,17 @@ bounded row conversion, source
 attribution, completeness, limitations, and non-destructive Case merging are
 owned by `packages/interchange/`.
 
-Only the public current strict findings writer is readable. Fixed-column
-finding rows and domain, DNS, and certificate observation rows retain their
-separately versioned bounded conversion contracts. Reader-only findings history
-and unversioned rows are outside the v2 boundary; future and unsupported
-versions are rejected before conversion or merge.
+Strict findings are written as version 5. Versions 4 and 5 are both readable,
+and a version 4 document keeps its version when it is read. Fixed-column finding
+rows and domain, DNS, and certificate observation rows are separate version 1
+inputs that convert to version 5 findings.
+
+One unversioned form is accepted: a plain JSON array of the rows used by
+`whoisleuth.external-finding-rows`. It is converted in the same way, under the
+source name `External findings` because an array names no source. The three
+observation-row formats have no array form. Earlier findings versions, and
+future or unsupported versions of any of these documents, are rejected before
+conversion or merge.
 
 ### Offline comparison
 
@@ -95,6 +101,30 @@ CLI reviews and monitor checkpoints separate each source’s observation time
 from capture and report time. The public manifest and checkpoint readers
 preserve their original formats; a historical run timestamp is not substituted
 for an unknown source time.
+
+## Meaning of released evidence
+
+A later version must read a released file with the same meaning, not only the
+same shape. `test/fixtures/evidence-release-3.0.0/` holds six small files in the
+3.0.0 formats: a saved Lookup, a Lookup export, a Case export, Bulk sessions,
+Watchlists and a workspace backup. Their domains and addresses are reserved ones.
+[One test](../test/evidence-release-semantics.test.mts) puts them through the
+current readers, then through saving, exporting, importing, restoring, handing
+Bulk rows to Monitor and the next Monitor check. Its expected answers were worked
+out by hand. They keep these facts apart:
+
+- when a source was observed, when its answer was only received, and no known time;
+- which source gave each value, and which source gave an earlier one;
+- complete, partial and failed collection;
+- found, absent and unknown answers;
+- each earlier decision and the evidence it cited; and
+- a score of 0, a withheld score, and the model that gave a score.
+
+Before a release, this test must pass with every earlier release's files and
+digests unchanged. Do not write those files again with a current writer. An
+expected answer changes only when a release deliberately reads that evidence
+differently, and its release notes must say so. When a release changes a format or
+adds a fact, add a folder of files for that release beside the others.
 
 ## Compatibility and privacy bounds
 

@@ -51,8 +51,10 @@ A partial collection
 pauses for review; resuming keeps that observation and does not collect it
 again. Later steps can finish without making the earlier evidence complete:
 the run still exits with code 4. Validation, usage and export failures remain
-failures and are retried on resume. Step diagnostics stay on stderr, separate
-from checkpoint JSON. New network steps still need `--approve-network`.
+failures and are retried on resume. If a step fails, a `--json --output` file
+still saves the completed steps and the failure, and the exit status is
+unchanged. Step diagnostics stay on stderr, separate from checkpoint JSON. New
+network steps still need `--approve-network`.
 
 Supply a hostname, not a URL, for a domain or candidate step. An empty
 resume file or a retained Lookup for a different hostname or collection
@@ -101,6 +103,24 @@ Source-health changes and persistent registration conflicts
 remain visible, but a conflict alone is not a changed transition. Candidate and
 domain-control intent inputs remain analyst selections. No external file is inferred
 or extracted automatically.
+
+To see why two copies show a different registrar, date or set of nameservers,
+add `--field`:
+
+```sh
+whoisleuth timeline first.json bulk-session.json case.json \
+  --field expires --domain example.test
+```
+
+It accepts saved Lookups, Lookup evidence, Case exports and Bulk session
+exports. Use a domain name, not a URL, with `--domain`. If there are more than
+60 copies, the first stays the reference and each file gets a place before the
+remaining copies are taken in order. The result counts the copies left out of
+each file. Each copy shows its publication, the
+values it passed over, whether its time is an observation or a receipt, and any
+precision that was lost. The comparison says when a format did not record the
+reason for a difference.
+
 `reconcile` lists each observation time and declared observer/vantage. It
 compares eligible observations within one hostname or registration publication
 when there is a single comparable group. Other observations remain visible;
@@ -110,7 +130,10 @@ not verify independent collection; timing and shared caches can affect results.
 `domain-control-flight-recorder` retains the last comparable complete observation
 across failed or partial collections. A changed recovery records the interval
 between complete source observations; it does not assign the change to the
-recovery time. An approved window must contain that entire interval. Historical
+recovery time. In version 3, `incompleteObservations` counts intervening
+captures, not necessarily observations inside the interval. New reports
+separate source times inside, outside and unknown in the explanation.
+An approved window must contain that entire interval. Historical
 report versions remain readable without acquiring this newer qualification.
 In a current saved Lookup, registration values are complete only if the
 publication names the domain. Lookups saved before version 3 may leave the name out.
@@ -144,10 +167,14 @@ not source authenticity, truth or freshness. The checkpoint can contain
 selected local paths and evidence; review it before sharing.
 
 Use `--json --output state.json` for a resumable file, and add `--force` when
-replacing it. File output holds private adjacent `.workflow.lock` files for
-the selected resume and output paths until publication. Another writer is
-refused; changes to either file during execution prevent replacement. State
-files must be regular files without symbolic or additional hard links.
+replacing it. Without `--json`, a run refuses to replace a saved workflow,
+because a text report cannot be resumed. Checkpoint JSON is written on one line
+when only that fits the size that a resume accepts. If the result could not be
+resumed at all, the run fails without writing it to stdout or the file. File
+output holds private adjacent `.workflow.lock` files for the selected resume
+and output paths until publication. Another writer is refused; changes to
+either file during execution prevent replacement. State files must be regular
+files without symbolic or additional hard links.
 
 For long filenames the adjacent lock may use a digest of the name so it
 fits the same directory. Locks contain only a local process ID and are

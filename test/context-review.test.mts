@@ -159,6 +159,13 @@ describe('contextual evidence review', () => {
     assert.match(result.observations[0]!.detail, /2 versions/u);
     assert.equal(result.observations[0]!.state, 'reported');
   });
+  test('future platform observations and rechecks cannot close follow-up', () => {
+    const later = new Date(Date.parse(NOW) + 1).toISOString();
+    const row = { ...platformObject(), recheck: 'not_reproduced', recheckedAt: NOW };
+    assert.doesNotThrow(() => reviewPlatformContinuity([row], NOW));
+    assert.throws(() => reviewPlatformContinuity([{ ...row, recheckedAt: later }], NOW), /later than the review/);
+    assert.throws(() => reviewPlatformContinuity([{ ...row, observedAt: later, recheck: 'not_checked', recheckedAt: null }], NOW), /later than the review/);
+  });
   test('platform records reject contradictions, duplicate observations and unbounded identifiers', () => {
     const row = platformObject();
     for (const patch of [{ platformOrigin: 'https://example.test/path?secret=1' }, { report: 'not_reported' }, { recheckedAt: null }, { recheckedAt: '2026-01-01T00:00:00.000Z' }, { objectId: 'a'.repeat(241) }]) assert.throws(() => readPlatformObjects([{ ...row, ...patch }]));

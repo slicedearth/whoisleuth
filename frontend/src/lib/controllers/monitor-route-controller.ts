@@ -27,7 +27,8 @@ type MonitorCollection =
   | 'website-snapshots';
 type MonitorRouteTarget =
   | Readonly<{ kind: 'case'; id: string; responseHash: boolean }>
-  | Readonly<{ kind: 'watchlist'; name: string }>
+  /** `shared` names a change that several domains of the list have in common. */
+  | Readonly<{ kind: 'watchlist'; name: string; domain?: string; shared?: string }>
   | Readonly<{ kind: 'investigation'; domain: string; restoreQueue: boolean }>
   | Readonly<{ kind: 'domain'; domain: string }>
   | Readonly<{ kind: 'none' }>;
@@ -67,7 +68,7 @@ const MONITOR_VIEW_COLLECTIONS = Object.freeze({
     'relationships',
     'website-snapshots',
   ]),
-  watchlists: Object.freeze(['watchlists', 'profiles']),
+  watchlists: Object.freeze(['watchlists', 'profiles', 'analyst-review-state']),
   cases: Object.freeze([]),
   certificates: Object.freeze(['cases', 'profiles', 'analyst-review-state']),
   campaigns: Object.freeze(['campaigns', 'cases', 'profiles', 'relationships']),
@@ -122,7 +123,7 @@ function buildMonitorNavigationUrl(
 ): string {
   const url = new URL(current);
   url.searchParams.set('view', next);
-  for (const parameter of ['case', 'watchlist', 'watchlist-return', 'campaign', 'observation', 'review', 'attention', 'queue', 'case-review', 'section']) {
+  for (const parameter of ['case', 'watchlist', 'watchlist-return', 'shared', 'campaign', 'observation', 'review', 'attention', 'queue', 'case-review', 'section']) {
     url.searchParams.delete(parameter);
   }
   if (!focus) {
@@ -131,6 +132,8 @@ function buildMonitorNavigationUrl(
     }
   } else {
     url.searchParams.set(focus.parameter, focus.value);
+    // In a watchlist link a domain names the row to open, so one left from an earlier page must not remain.
+    if (focus.parameter === 'watchlist') url.searchParams.delete('domain');
   }
   url.hash = '';
   return `${url.pathname}${url.search}`;
@@ -146,8 +149,11 @@ function monitorRouteTarget(url: URL): MonitorRouteTarget {
     });
   }
   const watchlist = url.searchParams.get('watchlist');
-  if (watchlist) return Object.freeze({ kind: 'watchlist', name: watchlist });
   const domain = parseDomainInput(url.searchParams.get('domain') || '').entries[0] || '';
+  if (watchlist) {
+    const shared = url.searchParams.get('shared') ?? '';
+    return Object.freeze({ kind: 'watchlist', name: watchlist, ...(domain ? { domain } : {}), ...(/^[0-9a-f]{24}$/u.test(shared) ? { shared } : {}) });
+  }
   if (url.searchParams.get('investigation') === '1') {
     return Object.freeze({
       kind: 'investigation',

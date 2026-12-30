@@ -242,6 +242,12 @@ describe('optional local rendered capture package', () => {
     t.after(() => rm(parent, { recursive: true, force: true }));
     const input = { schema: 'whoisleuth.capture-navigation-plan', version: 1, urls: ['https://example.test/next?private=selected'] };
     assert.deepEqual(parseCaptureNavigationPlan(JSON.stringify(input)), input.urls);
+    for (const hostname of ['mis_formed.example', '-bad.example', 'example.test..', 'single']) {
+      const url = 'https://' + hostname + '/';
+      assert.throws(() => parseCaptureNavigationPlan(JSON.stringify({ ...input, urls: [url] })), /domain hostname/u);
+      assert.throws(() => parseCaptureArguments([url, '--output-dir', 'capture', '--authorize-rendered-capture']), /domain hostname/u);
+    }
+    assert.deepEqual(parseCaptureNavigationPlan(JSON.stringify({ ...input, urls: ['https://bücher.example.'] })), ['https://xn--bcher-kva.example./']);
     for (const changed of [{ ...input, actions: ['submit'] }, { ...input, version: 99 }, { ...input, urls: ['javascript:alert(1)'] },
       { ...input, urls: ['https://user:password@example.test/'] }, { ...input, urls: ['https://192.0.2.1/'] }, { ...input, urls: Array(5).fill('https://example.test/') }]) {
       assert.throws(() => parseCaptureNavigationPlan(JSON.stringify(changed)));
@@ -491,6 +497,12 @@ describe('optional local rendered capture package', () => {
         scriptCount: 0,
         imageCount: 0,
       });
+      const reached = project({ maximumCharacters: 100, maximumElements: 2 });
+      assert.equal(reached.textTruncated, false);
+      assert.equal(reached.visibleText, 'retained fixture text');
+      const unreached = project({ maximumCharacters: 100, maximumElements: 1 });
+      assert.equal(unreached.textTruncated, true);
+      assert.equal(unreached.visibleText, '');
       const bounded = project({ maximumCharacters: 10, maximumElements: 10 });
       assert.equal(bounded.structure, 'html body');
       assert.equal(bounded.structureTruncated, true);
@@ -1050,6 +1062,8 @@ describe('optional local rendered capture package', () => {
       await writeFile(leftManifest, `${JSON.stringify(partialLeftManifest)}\n`);
       const partialComparison = await compareRenderedCaptures(leftManifest, rightManifest, '2026-08-01T00:10:00.000Z');
       assert.equal(partialComparison.partial, true);
+      assert.equal(partialComparison.pageBehaviour.state, 'inconclusive');
+      assert.equal((await compareRenderedCaptures(rightManifest, leftManifest)).pageBehaviour.state, 'inconclusive');
       assert.equal(partialComparison.page.requestDomains.state, 'unavailable');
       assert.deepEqual(partialComparison.page.requestDomains.shared, ['static.example.test']);
       assert.equal(partialComparison.page.technologies.state, 'unavailable');

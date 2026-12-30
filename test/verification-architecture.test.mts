@@ -28,7 +28,9 @@ import {
   focusedReviewFingerprint,
   parseFocusedVerificationOptions,
   renderExecutionPlan,
+  runFocusedCommands,
 } from '../tools/focused-verification.mts';
+import { compilerHeapOptions } from '../tools/compiler-heap.mts';
 import {
   buildBalancedBrowserShardPlan,
   buildVerificationTimingUpdateCandidate,
@@ -128,6 +130,73 @@ describe('verification architecture contracts', () => {
     } finally {
       rmSync(repositoryRoot, { recursive: true, force: true });
     }
+  });
+
+  test('focused commands remove what they generated after a pass or a failure, and nothing that was there before', async () => {
+    // A backend-only change still prepares the frontend types, and its integration plan also measures coverage.
+    const plan = buildVerificationOwnershipPlan(['packages/web-capture/anchored-artifact-writer.mts']);
+    const iteration = buildFocusedVerificationExecution(plan, { iteration: true }).commands;
+    const integration = buildFocusedVerificationExecution(plan).commands;
+    const outputs: Readonly<Record<string, string>> = {
+      typecheck: 'frontend/.svelte-kit', 'architecture:check': 'frontend/.svelte-kit', 'test:coverage': 'test-coverage.lcov',
+    };
+    const attempt = async (commands: typeof integration, { existing = [], failAt }: { existing?: readonly string[]; failAt?: string } = {}) => {
+      const repositoryRoot = mkdtempSync(path.join(tmpdir(), 'focused-output-'));
+      const ran: string[] = [];
+      const write = (relative: string) => {
+        mkdirSync(path.dirname(path.join(repositoryRoot, relative)), { recursive: true });
+        writeFileSync(path.join(repositoryRoot, relative), 'generated');
+      };
+      try {
+        for (const relative of [...existing, 'tsconfig.tsbuildinfo']) write(relative);
+        let failure: unknown;
+        await runFocusedCommands(commands, command => {
+          ran.push(command.id);
+          const output = outputs[command.id];
+          if (output) write(output);
+          if (command.id === failAt) throw new Error('fixture command failed');
+        }, undefined, repositoryRoot).catch(error => { failure = error; });
+        assert.equal(existsSync(path.join(repositoryRoot, 'tsconfig.tsbuildinfo')), true, 'compiler caches are kept');
+        return { ran, failure, remaining: (await inspectVerificationArtifacts('none', false, { repositoryRoot })).remaining };
+      } finally {
+        rmSync(repositoryRoot, { recursive: true, force: true });
+      }
+    };
+    for (const [commands, producers] of [[iteration, ['typecheck']], [integration, Object.keys(outputs)]] as const) {
+      const passed = await attempt(commands);
+      for (const id of producers) assert.ok(passed.ran.includes(id), id);
+      assert.deepEqual([passed.failure, passed.remaining], [undefined, []]);
+      const existing = ['frontend/.svelte-kit', 'test-coverage.lcov'];
+      assert.deepEqual([...(await attempt(commands, { existing })).remaining].sort(), existing);
+      for (const failAt of producers) {
+        const failed = await attempt(commands, { failAt });
+        assert.match(String(failed.failure), /fixture command failed/u);
+        assert.deepEqual([failed.ran.at(-1), failed.remaining], [failAt, []]);
+      }
+    }
+  });
+
+  test('a stylesheet or component change selects the check that reads it, and changes no other selection', () => {
+    const contract = 'test/css-custom-properties.test.mts';
+    const reads = (file: string) => file.startsWith('frontend/src/') && /\.(?:css|svelte)$/u.test(file);
+    const selected = (file: string, iteration: boolean) => {
+      const execution = buildFocusedVerificationExecution(buildVerificationOwnershipPlan([file]), iteration ? { iteration } : {});
+      return execution.commands.some(command => command.id === 'focused-unit' && command.args.includes(contract));
+    };
+    for (const iteration of [true, false]) {
+      for (const file of ['frontend/src/app.css', 'frontend/src/lib/components/PublicReferenceDocument.svelte']) assert.equal(selected(file, iteration), true, file);
+      for (const file of ['frontend/src/lib/same-data.ts', 'lib/bounded-file.mts', 'docs/cli.md']) assert.equal(selected(file, iteration), false, file);
+      assert.equal(selected(contract, iteration), true);
+    }
+    const files = readVerificationSourceInventory().filter(reads);
+    assert.ok(files.length > 100);
+    for (const file of files) assert.ok(buildVerificationOwnershipPlan([file]).focusedUnitChecks.includes(contract), file);
+    // Route discovery for an ordinary component still applies, because the extra check is not an impact of its own.
+    const component = buildVerificationOwnershipPlan(['frontend/src/lib/components/OrdinaryPanel.svelte'], {
+      routeConsumers: new Map([['frontend/src/lib/components/OrdinaryPanel.svelte', ['frontend/src/routes/(console)/bulk/+page.svelte']]]),
+    });
+    assert.deepEqual(component.assignments[0]!.impactAreas.filter(area => /custom|style/iu.test(area)), []);
+    assert.ok(component.focusedBrowserChecks.includes('e2e/bulk.spec.ts') || component.focusedBrowserChecks.some(spec => spec.startsWith('e2e/bulk-')));
   });
 
   test('resolves nested artefacts with native separators and confines cleanup to the selected repository', async () => {
@@ -712,7 +781,6 @@ describe('verification architecture contracts', () => {
       const plan = await createVerificationOwnershipPlan([file]);
       const execution = buildFocusedVerificationExecution(plan);
       assert.deepEqual(execution.browserSpecs, [], file);
-      assert.equal(execution.cleanupBrowserArtifacts, false, file);
       assert.ok(!execution.commands.some((command) => /typecheck|build|^check$/u.test(command.id)), file);
       if (['docs/cli.md', 'SECURITY.md', 'TRADEMARKS.md'].includes(file)) assert.ok(plan.focusedUnitChecks.includes('test/cli-package-boundary.test.mts'));
       if (file === 'PRIVACY.md') assert.ok(plan.mandatorySpecialisedChecks.includes('privacy-catalogue'));
@@ -934,6 +1002,15 @@ describe('verification architecture contracts', () => {
     assert.ok(lookup.focusedBrowserChecks.includes('e2e/lookup-anchor-navigation.spec.ts'));
     assert.ok(lookup.focusedBrowserChecks.includes('e2e/accessibility.spec.ts'));
     assert.equal(lookup.focusedBrowserChecks.includes('e2e/bulk-analysis.spec.ts'), false);
+  });
+
+  test('a focused check of changed tests runs the test compiler with the same heap as the full type check', () => {
+    const { commands } = buildFocusedVerificationExecution(buildVerificationOwnershipPlan(['test/typescript-boundary.test.mts']));
+    const command = commands.find((candidate) => candidate.id === 'typecheck (test/tsconfig.json)');
+    assert.ok(command);
+    const compiler = command.args.findIndex((argument) => argument.endsWith(path.join('typescript', 'bin', 'tsc')));
+    assert.deepEqual(command.args.slice(0, compiler), compilerHeapOptions('test/tsconfig.json'));
+    assert.deepEqual(command.args.slice(compiler + 1), ['--noEmit', '-p', 'test/tsconfig.json']);
   });
 
   test('consolidates a user-interface change into one bounded focused execution plan', () => {
@@ -1201,7 +1278,6 @@ describe('verification architecture contracts', () => {
     assert.ok(build >= 0);
     assert.ok(loading > build);
     assert.equal(ids.filter((id) => id === 'build').length, 1);
-    assert.equal(execution.cleanupBrowserArtifacts, true);
     assert.deepEqual(execution.browserSpecs, ['e2e/deferred-recovery.spec.ts']);
   });
 

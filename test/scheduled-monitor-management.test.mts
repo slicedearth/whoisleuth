@@ -304,6 +304,7 @@ test('maps invalid compact evidence and exhausted revisions to stable management
 test('invalid or duplicate observed domains block managed creates and updates but stored recovery remains available', async () => {
   const existing = watchlist();
   const harness = manager(state([existing]));
+  const expectedContent = required((await harness.manager.read()).state.watchlists[0]).contentToken;
   for (const domain of ['HTTPS://ALPHA.INVALID/path', 'invalid']) {
     const mixed = entry(['alpha.invalid', domain]);
     mixed.results[1]!.availability = 'available';
@@ -311,7 +312,7 @@ test('invalid or duplicate observed domains block managed creates and updates bu
       const input = { ...mixed, results };
       await assert.rejects(harness.manager.execute({ action: 'create', name: 'Second', entry: input, intervalHours: 24 }),
         managementCode(MANAGEMENT_ERROR_CODES.INVALID_REQUEST));
-      await assert.rejects(harness.manager.execute({ action: 'update', id: existing.id, entry: input }),
+      await assert.rejects(harness.manager.execute({ action: 'update', id: existing.id, entry: input, expectedContent }),
         managementCode(MANAGEMENT_ERROR_CODES.INVALID_REQUEST));
       const restored = normalizeScheduledMonitorState({ ...emptyScheduledMonitorState(), watchlists: [{ ...existing, entry: input }] });
       assert.deepEqual(restored.watchlists[0]?.sources.map(row => row.domain), ['alpha.invalid']);
@@ -380,6 +381,7 @@ test('updates names, membership, intervals, and enabled state while superseding 
   const result = await harness.manager.execute({
     action: 'update',
     id: item.id,
+    expectedContent: required((await harness.manager.read()).state.watchlists[0]).contentToken,
     name: 'Updated domains',
     entry: entry(['beta.invalid']),
     intervalHours: 12,
@@ -440,7 +442,7 @@ test('a semantically empty update avoids a repository write and revision change'
   assert.equal(harness.repository.writes, 0);
 });
 
-test('deletes an existing watchlist, cancels its active run, and rejects missing records', async () => {
+test('deletes a confirmed watchlist, cancels its active run, and rejects missing records', async () => {
   const item = watchlist();
   const activeRun = {
     id: 'active-run-000001',
@@ -455,7 +457,19 @@ test('deletes an existing watchlist, cancels its active run, and rejects missing
     lease: null,
   };
   const harness = manager(state([item], activeRun));
-  const result = await harness.manager.execute({ action: 'delete', id: item.id });
+  const before = await harness.repository.read();
+  // An identifier alone does not say which copy was confirmed, so neither the list nor its run is touched.
+  await assert.rejects(harness.manager.execute({ action: 'delete', id: item.id }), (error: unknown) => {
+    assert.ok(error instanceof ScheduledMonitorManagementError);
+    assert.equal(error.code, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED);
+    assert.match(error.message, /nothing was deleted.*refresh.*confirm/iu);
+    return true;
+  });
+  assert.equal(harness.repository.writes, 0);
+  assert.deepEqual(await harness.repository.read(), before);
+
+  const shown = required((await harness.manager.read()).state.watchlists[0]);
+  const result = await harness.manager.execute({ action: 'delete', id: item.id, expectedContent: shown.contentToken });
 
   assert.equal(result.action, 'deleted');
   assert.deepEqual(result.state.watchlists, []);
@@ -464,6 +478,48 @@ test('deletes an existing watchlist, cancels its active run, and rejects missing
     harness.manager.execute({ action: 'delete', id: item.id }),
     managementCode(MANAGEMENT_ERROR_CODES.NOT_FOUND),
   );
+});
+
+test('a deletion removes only the hosted copy that was confirmed', async () => {
+  const { normalizeScheduledMonitoringResponse } = await import('../frontend/src/lib/scheduled-monitoring.ts');
+  const { appendWatchlistScan } = await import('../packages/workspace/watchlist-history.mts');
+  const { waitingWatchlistRows } = await import('../frontend/src/lib/analysis/watchlist-review-rows.ts');
+  const at = (day: number) => new Date(NOW_MS + day * 86_400_000).toISOString();
+  const check = (current: ScheduledWatchlist, day: number, registrarName: string): ScheduledWatchlist => ({ ...current, lastRunAt: at(day),
+    entry: appendWatchlistScan(current.entry, [{ domain: 'alpha.invalid', scanDepth: 'fast', availability: 'registered', registrationSource: 'rdap', registrarName, observedAt: at(day), mutationTypes: [] }],
+      { checkedAt: at(day), mode: 'fast' }).entry as never });
+  const shown = check(watchlist({ domains: ['alpha.invalid'] }), 1, 'First Registrar'), other = watchlist({ id: 'watchlist-00000002', name: 'Unrelated', domains: ['beta.invalid'] });
+  const harness = manager(state([shown, other]));
+  // What the console holds after its own reading of the response.
+  const view = async () => {
+    const read = await harness.manager.read();
+    return required(required(normalizeScheduledMonitoringResponse({ action: 'unchanged', id: shown.id, ...read })).state.watchlists.find(item => item.id === shown.id));
+  };
+  const waiting = (item: Awaited<ReturnType<typeof view>>) => waitingWatchlistRows({ [item.name]: { ...item.entry, domainMetadata: [] } }, at(4)).lists.get(item.name)?.length ?? 0;
+  const confirmed = await view();
+  const remove = (item: typeof confirmed) => harness.manager.execute({ action: 'delete', id: item.id, expectedContent: item.contentToken });
+  assert.equal(waiting(confirmed), 0);
+
+  // A scheduled check finds a change after the confirmation opened.
+  const stored = await harness.repository.read();
+  harness.repository.state = normalizeScheduledMonitorState({ ...stored, watchlists: stored.watchlists.map(item => item.id === shown.id ? check(item, 2, 'Second Registrar') : item) });
+  const kept = structuredClone(await harness.repository.read()), writes = harness.repository.writes;
+  await assert.rejects(remove(confirmed), managementCode(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED));
+  for (const expectedContent of ['revision:1', '', null, undefined]) {
+    await assert.rejects(harness.manager.execute({ action: 'delete', id: shown.id, expectedContent }), managementCode(MANAGEMENT_ERROR_CODES.INVALID_REQUEST));
+  }
+  assert.equal(harness.repository.writes, writes);
+  assert.deepEqual(await harness.repository.read(), kept);
+
+  // The refreshed copy shows the change, and confirming that copy deletes it alone.
+  const current = await view();
+  assert.deepEqual([current.revision, waiting(current)], [confirmed.revision, 1]);
+  // A change to another list does not stop it.
+  await harness.manager.execute({ action: 'update', id: other.id, enabled: false });
+  const result = await remove(current);
+  assert.equal(result.action, 'deleted');
+  assert.deepEqual((await harness.repository.read()).watchlists.map(item => item.id), [other.id]);
+  await assert.rejects(remove(current), managementCode(MANAGEMENT_ERROR_CODES.NOT_FOUND));
 });
 
 test('pure command application does not mutate the input state or command', () => {
@@ -500,7 +556,7 @@ test('validates manager dependencies, clock, and generated identifiers', async (
 });
 
 test('a reviewed-content precondition guards replacement inside the atomic update', async () => {
-  const { planHostedWatchlistReplacement, scheduledWatchlistContentPrecondition } = await import('../packages/monitoring/scheduled-watchlist-replacement.mts');
+  const { planHostedWatchlistReplacement } = await import('../packages/monitoring/scheduled-watchlist-replacement.mts');
   const { normalizeScheduledMonitoringResponse } = await import('../frontend/src/lib/scheduled-monitoring.ts');
   const item = watchlist({ domains: ['alpha.invalid', 'beta.invalid'] });
   const harness = manager(state([item], {
@@ -509,15 +565,16 @@ test('a reviewed-content precondition guards replacement inside the atomic updat
     startedAt: NOW, updatedAt: NOW, lease: null,
   }));
   const reviewed = await harness.manager.read();
-  // The browser's own normalisation of the response yields the same precondition.
+  // The browser returns the token of the response and never works out its own.
   const browserView = required(normalizeScheduledMonitoringResponse({ action: 'unchanged', id: item.id, ...reviewed }));
   const hosted = required(browserView.state.watchlists[0]);
-  assert.equal(scheduledWatchlistContentPrecondition(hosted), scheduledWatchlistContentPrecondition(required(reviewed.state.watchlists[0])));
+  assert.equal(hosted.contentToken, required(reviewed.state.watchlists[0]).contentToken);
 
   const plan = planHostedWatchlistReplacement({ hosted, localEntry: entry(['beta.invalid', 'gamma.invalid']), intervalHours: 12, now: NOW });
   assert.deepEqual([plan.added, plan.removed, plan.retained], [['gamma.invalid'], ['alpha.invalid'], ['beta.invalid']]);
   assert.deepEqual(plan.cadence, { from: 24, to: 12 });
   assert.deepEqual(plan.activeRun, { completed: 0, total: 2 });
+  assert.equal(plan.expectedContent, hosted.contentToken);
   const initialEvents = plan.history.hostedEvents;
 
   // A scheduler write advances history without a management revision change.
@@ -541,7 +598,134 @@ test('a reviewed-content precondition guards replacement inside the atomic updat
   assert.deepEqual(updated.entry.results.map((record) => record.domain), ['beta.invalid', 'gamma.invalid']);
   assert.equal(updated.intervalHours, 12);
   assert.equal(updated.progress, null);
-  // Clients that send no precondition keep the original update behaviour.
-  const legacy = await harness.manager.execute({ action: 'update', id: item.id, entry: entry(['alpha.invalid']) });
-  assert.equal(legacy.action, 'updated');
+  // The confirmed copy comes with the token that the next replacement needs.
+  const current = structuredClone(await harness.repository.read()), saved = harness.repository.writes;
+  const next = { action: 'update', id: item.id, entry: entry(['alpha.invalid']) };
+  // A client that names no reviewed copy may change only settings. Other keys beside the entry make no difference.
+  for (const unnamed of [next, { ...next, enabled: true }, { ...next, name: 'Renamed', intervalHours: 6, enabled: false }]) {
+    await assert.rejects(harness.manager.execute(unnamed), (error: unknown) => {
+      assert.ok(error instanceof ScheduledMonitorManagementError);
+      assert.equal(error.code, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED);
+      assert.match(error.message, /nothing was changed.*refresh.*review/iu);
+      return true;
+    });
+  }
+  assert.equal(harness.repository.writes, saved);
+  assert.deepEqual(await harness.repository.read(), current);
+  assert.equal((await harness.manager.execute({ ...next, expectedContent: updated.contentToken })).action, 'updated');
+  assert.equal((await harness.manager.execute({ action: 'update', id: item.id, intervalHours: 24 })).action, 'updated');
+});
+
+test('one shared review covers exactly the shown changes and a replacement keeps the rest', async () => {
+  const { planHostedWatchlistReplacement } = await import('../packages/monitoring/scheduled-watchlist-replacement.mts');
+  const { appendWatchlistScan, watchlistOutstanding } = await import('../packages/workspace/watchlist-history.mts');
+  const { outstandingForReview, outstandingReviewToken } = await import('../packages/workspace/watchlist-outstanding.mts');
+  const { planHostedWatchlistRestore, normalizeWatchlistStore, reviewWatchlistChanges } = await import('../packages/workspace/watchlist-store.mts');
+  const domains = ['alpha.invalid', 'beta.invalid', 'gamma.invalid'];
+  const row = (domain: string, day: number, registrarName: string) => ({ domain, scanDepth: 'fast', availability: 'registered', registrationSource: 'rdap', registrarName,
+    observedAt: new Date(NOW_MS + day * 86_400_000).toISOString(), mutationTypes: [] });
+  const check = (current: ScheduledWatchlist, day: number, registrar: (domain: string) => string): ScheduledWatchlist => ({ ...current,
+    entry: appendWatchlistScan(current.entry, domains.map(domain => row(domain, day, registrar(domain))), { checkedAt: new Date(NOW_MS + day * 86_400_000).toISOString(), mode: 'fast' }).entry as never });
+  const item = check(check(watchlist({ domains }), 1, () => 'First Registrar'), 2, () => 'Second Registrar');
+  const harness = manager(state([item]));
+  const hosted = async () => required((await harness.manager.read()).state.watchlists[0]);
+  const waiting = async () => watchlistOutstanding((await hosted()).entry as never).members
+    .flatMap(member => { const view = outstandingForReview(member, null); return view ? [{ domain: member.domain, token: outstandingReviewToken(view) }] : []; });
+  const shown = await waiting();
+  assert.deepEqual(shown.map(value => value.domain), domains);
+
+  const [alpha, beta, gamma] = shown as [typeof shown[number], typeof shown[number], typeof shown[number]];
+  const reviewed = await harness.manager.execute({ action: 'review', id: item.id, reviews: [alpha] });
+  assert.equal(reviewed.action, 'reviewed');
+  assert.deepEqual((await waiting()).map(value => value.domain), ['beta.invalid', 'gamma.invalid']);
+  const writes = harness.repository.writes;
+  // Another person's copy of the page still shows the reviewed change. Nothing in that request is recorded.
+  await assert.rejects(harness.manager.execute({ action: 'review', id: item.id, reviews: [beta, alpha] }), managementCode(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED));
+  for (const reviews of [[], [{ domain: beta.domain }], [{ ...beta, note: 'private' }], 'all']) {
+    await assert.rejects(harness.manager.execute({ action: 'review', id: item.id, reviews }), managementCode(MANAGEMENT_ERROR_CODES.INVALID_REQUEST));
+  }
+  await assert.rejects(harness.manager.execute({ action: 'review', id: 'watchlist-99999999', reviews: [beta] }), managementCode(MANAGEMENT_ERROR_CODES.NOT_FOUND));
+  assert.equal(harness.repository.writes, writes);
+  assert.deepEqual((await waiting()).map(value => value.domain), ['beta.invalid', 'gamma.invalid']);
+
+  // Restoring to a workspace brings the change, not the shared review.
+  const hostedEntry = (await hosted()).entry;
+  const restored = planHostedWatchlistRestore(normalizeWatchlistStore({}).watchlists, 'Priority domains', hostedEntry);
+  assert.deepEqual(restored.waiting, { before: 0, after: 3, reviewedThere: 1, shortened: [] });
+  // This workspace's own review stays in this workspace when its copy replaces the hosted evidence.
+  const local = { Review: { ...restored.snapshot, domainMetadata: [] } };
+  const own = reviewWatchlistChanges(local, 'Review', [{ ...beta, brandProfileId: null, reviewedAt: NOW }]).Review!;
+  const plan = planHostedWatchlistReplacement({ hosted: await hosted(), localEntry: { ...own, results: own.results.filter(value => value.domain !== gamma.domain) }, now: NOW });
+  assert.deepEqual(plan.waiting, { kept: 1, removed: ['gamma.invalid'] });
+  await harness.manager.execute({ action: 'update', id: item.id, entry: plan.entry, expectedContent: plan.expectedContent });
+  assert.deepEqual((await waiting()).map(value => value.domain), ['beta.invalid']);
+});
+
+test('the page confirms what the host reports for the list it changed, and no other reply', async () => {
+  const { mutateScheduledMonitoring, ScheduledMonitoringRequestError } = await import('../frontend/src/lib/scheduled-monitoring.ts');
+  const { unwrapScheduledMonitorCommand } = await import('../packages/monitoring/scheduled-monitor-command.mts');
+  const first = watchlist(), second = watchlist({ id: 'watchlist-00000002', name: 'Second list', domains: ['beta.invalid'] });
+  const harness = manager(state([first, second]));
+  const host: typeof fetch = async (_input, options) =>
+    Response.json(await harness.manager.execute(unwrapScheduledMonitorCommand(JSON.parse(String(options?.body)))));
+  const keep = { action: 'update', id: second.id, enabled: second.enabled } as const;
+
+  // Nothing had to be saved, and the host says so for this list.
+  const kept = await mutateScheduledMonitoring(keep, host);
+  assert.deepEqual([kept.action, kept.id, harness.repository.writes], ['unchanged', second.id, 0]);
+
+  // The same lists as a plain reading, as a change to the other list, and as another kind of change to this one.
+  const read = await harness.manager.read();
+  for (const reply of [read, { ...read, action: 'updated', id: first.id }, { ...read, action: 'reviewed', id: second.id }]) {
+    await assert.rejects(mutateScheduledMonitoring(keep, async () => Response.json(reply)), (error: unknown) => {
+      assert.ok(error instanceof ScheduledMonitoringRequestError);
+      assert.deepEqual([error.code, error.otherVersion], [null, false]);
+      assert.doesNotMatch(error.message, /nothing was changed/iu);
+      return true;
+    });
+  }
+
+  const paused = await mutateScheduledMonitoring({ ...keep, enabled: false }, host);
+  assert.deepEqual([paused.action, paused.id], ['updated', second.id]);
+  const created = await mutateScheduledMonitoring({ action: 'create', name: 'Third list', entry: { ...entry(['gamma.invalid']), domainMetadata: [] } as never, intervalHours: 24 }, host);
+  assert.equal(created.action, 'created');
+  const shown = required(created.state.watchlists.find(item => item.id === second.id));
+  const deleted = await mutateScheduledMonitoring({ action: 'delete', id: second.id, expectedContent: shown.contentToken }, host);
+  assert.deepEqual([deleted.action, deleted.id, harness.repository.writes], ['deleted', second.id, 3]);
+});
+
+test('a host that expects a bare command refuses the envelope before it writes, and the page says to reload', async () => {
+  const { mutateScheduledMonitoring, SCHEDULED_MONITOR_VERSION_MISMATCH } = await import('../frontend/src/lib/scheduled-monitoring.ts');
+  const item = watchlist();
+  const harness = manager(state([item]));
+  let requests = 0;
+  // Releases before the envelope passed the request body straight to these command checks.
+  const earlierHost: typeof fetch = async (_input, options) => {
+    requests += 1;
+    try {
+      return Response.json(await harness.manager.execute(JSON.parse(String(options?.body))));
+    } catch (error) {
+      assert.ok(error instanceof ScheduledMonitorManagementError);
+      return Response.json({ error: error.message, errorCode: error.code }, { status: 400 });
+    }
+  };
+  const before = structuredClone(harness.repository.state);
+  const uploaded = { ...entry(['beta.invalid']), domainMetadata: [] } as never;
+  const commands: Parameters<typeof mutateScheduledMonitoring>[0][] = [
+    { action: 'create', name: 'Second list', entry: uploaded, intervalHours: 24 },
+    { action: 'update', id: item.id, enabled: false },
+    { action: 'update', id: item.id, entry: uploaded },
+    { action: 'delete', id: item.id, expectedContent: 'fixture' },
+    { action: 'review', id: item.id, reviews: [{ domain: 'alpha.invalid', token: 'fixture' }] },
+  ];
+  for (const command of commands) {
+    await assert.rejects(mutateScheduledMonitoring(command, earlierHost), (error: Error & { code?: string | null }) => {
+      assert.equal(error.code, SCHEDULED_MONITOR_VERSION_MISMATCH);
+      assert.match(error.message, /nothing was changed.*reload the page/iu);
+      return true;
+    });
+  }
+  assert.equal(requests, commands.length);
+  assert.equal(harness.repository.writes, 0);
+  assert.deepEqual(harness.repository.state, before);
 });

@@ -107,7 +107,9 @@ describe('passive mail exposure review', () => {
     const spfAbsent = { hasMx: true, hasSpf: false, hasDmarc: true }, noMail = { hasMx: false, hasSpf: false, hasDmarc: false };
     for (const limited of [{ status: 'success', detail: 'timeout' }, { status: 'error', detail: 'timeout' }, { ...records, discarded: 1 }]) {
       assert.deepEqual(review(spfAbsent, { mx: records, spf: limited, dmarc: records }), ['mail_auth_incomplete', true, null, true, 0]);
-      assert.deepEqual(review({ ...spfAbsent, hasSpf: true }, { mx: records, spf: limited, dmarc: records }), ['authenticated_mail', true, true, true, 0]);
+      // A record is observed beside a failed or cut query. A query that contradicts itself supports no record either.
+      assert.deepEqual(review({ ...spfAbsent, hasSpf: true }, { mx: records, spf: limited, dmarc: records }),
+        limited.detail === 'timeout' && limited.status === 'success' ? ['mail_auth_incomplete', true, null, true, 0] : ['authenticated_mail', true, true, true, 0]);
       // A settled DMARC absence is still a gap beside the limited SPF query.
       assert.deepEqual(review({ ...spfAbsent, hasDmarc: false }, { mx: records, spf: limited, dmarc: none }), ['mail_auth_gap', true, null, false, 0]);
       assert.deepEqual(review(noMail, { mx: limited, spf: none, dmarc: none }), ['evidence_incomplete', null, false, false, 1]);

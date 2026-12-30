@@ -8,6 +8,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { CliOperationError, CliUsageError } from './errors.mts';
 import type { WritableTerminal } from './terminal-presentation.mts';
 import { MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES } from '../packages/contracts/investigation-package-limits.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 
 export const MAX_CLI_OUTPUT_BYTES = 32 * 1024 * 1024;
 const MAX_CLI_OUTPUT_PATH_LENGTH = 4096;
@@ -394,4 +395,13 @@ function cleanupPendingOutputFilesSync(): void {
   }
 }
 
-export { cleanupPendingOutputFiles, cleanupPendingOutputFilesSync, createBufferedOutput, writePrivateFile };
+/** JSON that a later command reads back: indented, or on one line where only that fits what its reader accepts. */
+function formatReopenableJson(document: unknown, maximumBytes: number, label: string): string {
+  const text = formatJsonDocument(document, maximumBytes);
+  if (text === null) {
+    throw new CliUsageError(`${label} is larger than the ${maximumBytes} bytes that can be opened again. No output was written.`);
+  }
+  return text;
+}
+
+export { formatReopenableJson, cleanupPendingOutputFiles, cleanupPendingOutputFilesSync, createBufferedOutput, writePrivateFile };

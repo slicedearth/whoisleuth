@@ -13,7 +13,7 @@ test('minimal decoration exposes measurable contrast on plain reference surfaces
     await useTheme(page, theme);
     for (const width of [320, 1280, 3840]) {
       await page.setViewportSize({ width, height: width === 320 ? 700 : 1080 });
-      await page.goto('/resources');
+      await page.goto('/resources#tasks');
       await expect(page.locator('body')).toHaveCSS('background-image', 'none');
       const paths = page.locator('.goal-paths article');
       await expect(paths.first()).toBeVisible();
@@ -60,6 +60,7 @@ test('the Dashboard hands off the selected depth without collecting', async ({ p
   await expect(page.locator('#query')).toHaveValue('sample.example');
   await expect(page.getByRole('radio', { name:'Deep', exact:true })).toBeChecked();
   await expect(page.getByRole('button', {name:'Run lookup'})).toBeEnabled();
+  await page.getByRole('button', { name: 'Request plan', exact: true }).click();
   await expect(page.locator('.collection-preflight')).toBeVisible();
   expect(requests).toBe(0);
 });

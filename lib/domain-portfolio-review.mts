@@ -112,12 +112,19 @@ export function reviewDomainPortfolio(inputRaw: unknown, generatedAtValue = new 
   const now = Date.parse(timestamp(generatedAtValue, 'generatedAt') as string);
   const renewalQueue = assets.flatMap((asset) => {
     const expiry = asset.expiresAt ? Date.parse(asset.expiresAt) : Number.NaN;
-    const days = Number.isFinite(expiry) ? Math.ceil((expiry - now) / 86_400_000) : null;
-    const reasons = [
-      ...(days === null ? ['Expiry is unavailable.'] : days <= 90 ? [`Expiry is ${days < 0 ? `${Math.abs(days)} days overdue` : `due in ${days} days`}.`] : []),
+    const delta = expiry - now;
+    const days = Number.isFinite(delta) ? Math.sign(delta) * Math.ceil(Math.abs(delta) / 86_400_000) : null;
+    const reasons: string[] = [];
+    if (days === null) reasons.push('Expiry is unavailable.');
+    else if (days === 0) reasons.push('Expiry is due now.');
+    else if (days <= 90) {
+      const duration = `${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'}`;
+      reasons.push(days < 0 ? `Expiry is ${duration} overdue.` : `Expiry is due in ${duration}.`);
+    }
+    reasons.push(
       ...(asset.autoRenew === false ? ['Auto-renew is recorded as disabled.'] : asset.autoRenew === null ? ['Auto-renew state is unavailable.'] : []),
       ...(!asset.registrarAccount ? ['Registrar account label is unavailable.'] : []),
-    ];
+    );
     return reasons.length ? [Object.freeze({ domain: asset.domain, criticality: asset.criticality, expiresAt: asset.expiresAt, daysUntilExpiry: days, reasons: Object.freeze(reasons) })] : [];
   }).sort((left, right) => (
     (left.daysUntilExpiry ?? Number.MAX_SAFE_INTEGER) - (right.daysUntilExpiry ?? Number.MAX_SAFE_INTEGER)

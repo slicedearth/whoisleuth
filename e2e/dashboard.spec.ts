@@ -1,6 +1,7 @@
+import type { Locator } from '@playwright/test';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { openConsoleSettings, currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, reopenDisclosureAtOnce, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -139,6 +140,41 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await expect(picker.getByRole('status')).toContainText('Imported 1 new');
   await summary.press('Enter');
   await expect(fileInput).toHaveCount(0);
+});
+
+test('Saved file review ends with its panel, and closing a review leaves focus with an analyst who has moved on', async ({ page }) => {
+  const retained = createCase({ domain: 'already-saved.example' }, NOW), input = createCase({ domain: 'selected-private.example' }, NOW);
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [retained] } }, { destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  const picker = page.locator('details.saved-file'), summary = picker.getByText('Saved file review', { exact: true });
+  const fileInput = picker.getByLabel('Choose saved file');
+  const open = picker.getByRole('button', { name: 'Preview Case export' }), clear = picker.getByRole('button', { name: 'Clear file review' });
+  const casePreview = picker.getByRole('region', { name: 'Case import preview', exact: true });
+  const choose = async () => {
+    await fileInput.setInputFiles({ name: 'cases.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(buildCaseExport([input], NOW))) });
+    await expect(open).toBeVisible();
+  };
+  const expectCleared = async () => {
+    await expect(picker).toHaveAttribute('open'); await expect(fileInput).toBeEnabled();
+    await expect(open).toHaveCount(0); await expect(casePreview).toHaveCount(0); await expect(clear).toHaveCount(0);
+  };
+  await summary.press('Enter');
+  await choose(); await reopenDisclosureAtOnce(summary);
+  await expectCleared();
+  await choose(); await open.click(); await expect(casePreview).toContainText('1 new');
+  await reopenDisclosureAtOnce(summary);
+  await expectCleared();
+
+  // The analyst moves on in the same task, before the page has removed the action.
+  const activateAndMoveOn = (action: Locator) => action.evaluate((button: HTMLElement) => {
+    button.focus(); button.click(); button.closest('details')!.querySelector('summary')!.focus();
+  });
+  await choose(); await open.click(); await expect(casePreview).toContainText('1 new');
+  await activateAndMoveOn(casePreview.getByRole('button', { name: 'Close Case preview' }));
+  await expect(casePreview).toHaveCount(0); await expect(fileInput).toBeVisible(); await expect(summary).toBeFocused();
+  await activateAndMoveOn(clear);
+  await expect(clear).toHaveCount(0); await expect(summary).toBeFocused();
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records.map(item => item.value.domain)).toEqual([retained.domain]);
 });
 
 test('Dashboard verifies a response packet before matching exact saved receipts', async ({ page }, testInfo) => {
@@ -358,8 +394,7 @@ test('Dashboard opens the named saved Bulk session at its results without collec
   await expect(page.getByText('retained-second.example', { exact: true })).toHaveCount(0);
 
   async function askToOpenOriginal() {
-    await page.getByRole('button', { name: 'Toggle navigation' }).click();
-    await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: /^Dashboard/u }).click();
+    await page.getByRole('navigation', { name: 'Main destinations' }).getByRole('link', { name: 'Dashboard' }).click();
     await sessions.getByRole('link', { name: /Retained Bulk workload/u }).click();
     await expect(page.getByRole('button', { name: 'Keep current work' })).toBeVisible();
   }
@@ -465,14 +500,14 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await page.goto('/dashboard');
 
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-  const homepage = page.getByRole('region', { name: 'Current investigation context' }).getByRole('link', { name: /View public homepage/u });
+  const homepage = page.getByRole('navigation', { name: 'Reference', exact: true }).getByRole('link', { name: /^Public homepage/u });
   await expect(homepage).toBeVisible();
   await expect(homepage).toHaveAttribute('href', '/');
   await expect(homepage).toHaveAttribute('target', '_blank');
   await expect(homepage).toHaveAttribute('rel', 'noopener noreferrer');
-  await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Try the synthetic demo/u })).toHaveAttribute('href', '/demo');
-  await expect(page.getByRole('textbox', { name: 'Investigate a target' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Other ways to start' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Try the fictional example/u })).toHaveAttribute('href', '/demo');
+  await expect(page.getByRole('textbox', { name: 'Start a lookup' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start a guided investigation/u })).toBeVisible();
   await expect(page.getByRole('button', { name: /Import existing work/u })).toBeVisible();
   for (const [width, columns] of [[1440, 3], [1000, 2], [390, 1]] as const) {
@@ -487,7 +522,7 @@ test('the Dashboard waits for every collection and then presents only genuine fi
     await expectNoHorizontalOverflow(page);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(page.getByRole('region', { name: 'Recent Cases', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Continue a Case', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Continue saved work' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Follow a guided investigation' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Back up or move saved work' })).toHaveCount(0);
@@ -499,8 +534,23 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await expect(page.getByRole('combobox', { name: 'Guide' })).toBeVisible();
   await page.getByRole('button', { name: /Import existing work/u }).click();
   await expect(page.getByRole('heading', { name: 'Import a workspace', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download encrypted backup' })).toHaveCount(0);
   await expect(page.locator('.saved-file')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Review a saved file', exact: true })).toBeVisible();
+});
+
+test('Workspace opens both backup actions from Lookup below the fixed header', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/lookup');
+  const settings = await openConsoleSettings(page);
+  await settings.getByRole('link', { name: 'Backup and restore' }).press('Enter');
+  const title = page.getByRole('heading', { name: 'Back up or move saved work', exact: true });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  const header = await page.locator('.shell > header').boundingBox();
+  expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(header!.height);
+  await expect(page.getByRole('button', { name: 'Download encrypted backup' })).toBeEnabled();
+  await expect(page.getByLabel('Review backup file', { exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test('the Dashboard keeps review counts neutral rather than implying an outcome in the dark theme', async ({ page }) => {
@@ -510,7 +560,7 @@ test('the Dashboard keeps review counts neutral rather than implying an outcome 
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord('dark-case', 'dark.invalid', 'new')] },
   });
   const review = page.getByRole('region', { name: 'Attention needed', exact: true });
-  const metric = review.locator('.attention-grid article').filter({ hasText: 'Open Cases' }).locator('strong');
+  const metric = page.getByRole('group', { name: 'Review counts' }).getByRole('link', { name: /Open Case$/u }).locator('strong');
   await expect(metric).toHaveText('1');
   await expect(metric).toHaveCSS('color', await review.evaluate(element => getComputedStyle(element).color));
   await expect(review.getByRole('link', { name: 'Open review inbox' })).toBeVisible();
@@ -518,7 +568,7 @@ test('the Dashboard keeps review counts neutral rather than implying an outcome 
 
 test('the Dashboard never classifies an unavailable required collection as empty', async ({ page }) => {
   await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Other ways to start' })).toBeVisible();
   await failBrowserLocalCollectionReads(page, 'analyst_review_state');
   const navigation = page.getByRole('navigation', { name: 'Console' });
   await navigation.getByRole('link', { name: /^Review inbox/u }).click();
@@ -529,7 +579,7 @@ test('the Dashboard never classifies an unavailable required collection as empty
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
 
   await expect(page.getByText(/cannot classify this workspace as empty/iu)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Get started' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Other ways to start' })).toHaveCount(0);
   await expect(page.getByText(/no work/iu)).toHaveCount(0);
 });
 
@@ -537,12 +587,12 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
   test(`the Dashboard withholds attention counts when ${unavailableSource} cannot be read`, async ({ page }) => {
     await page.goto('/dashboard');
     await seedDashboardAttentionSources(page);
-    const attentionMetric = page.getByRole('region', { name: 'Attention needed', exact: true })
-      .getByText('3 retained review items awaiting attention.', { exact: true });
+    const attentionMetric = page.getByRole('group', { name: 'Review counts', exact: true })
+      .getByRole('link', { name: /3 Need attention/u });
     await expect(page.getByRole('heading', { name: 'Attention needed', exact: true })).toBeVisible();
     await expect(attentionMetric).toBeVisible();
     await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('Review custom-rule match for attention-source.invalid');
-    await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('attention-source.invalid · adjacent website profiles');
+    await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText(/attention-source\.invalid: .+ could not be compared/u);
 
     await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: /^Bulk/u }).click();
     await expect(page).toHaveURL('/bulk');
@@ -614,13 +664,14 @@ test('the Console navigation exposes semantic groups without changing link order
   await expect(investigate.getByRole('link', { name: /^Discover/ })).toBeFocused();
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await expect(start).toBeVisible();
-  await expect(investigate).toBeVisible();
-  await expect(respond).toBeVisible();
-  await expect(assure).toBeVisible();
+  await page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u }).click();
+  const quick = page.getByRole('navigation', { name: 'Main destinations' });
+  await expect(quick.getByRole('link')).toHaveCount(4);
+  const destinations = await quick.getByRole('link').or(consoleNavigation.getByRole('link'))
+    .evaluateAll(links => links.map(link => link.getAttribute('href')).sort());
+  expect(destinations).toEqual(['/dashboard', '/lookup', '/discover', '/bulk', '/cases', '/monitor', '/monitor?view=watchlists', '/brands'].sort());
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u })).toHaveAttribute('aria-expanded', 'false');
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 700 });
     await expectNoHorizontalOverflow(page);
@@ -637,9 +688,9 @@ test('the privacy-safe browser handoff previews exact third-party disclosure bef
   }, { destination: '/dashboard' });
   await openDashboardSecondaryWorkspaces(page);
   await page.getByLabel('Domain or URL').fill('https://user:secret@Sub.Example.Invalid:8443/private?token=secret#fragment');
-  await page.getByLabel('Destination').selectOption('external_https');
+  await page.getByLabel('Destination', { exact: true }).selectOption('external_https');
   await page.getByLabel('Disclose', { exact: true }).selectOption('sanitized_url');
-  await expectOptionTextFits(page.getByLabel('Destination'));
+  await expectOptionTextFits(page.getByLabel('Destination', { exact: true }));
   await expectOptionTextFits(page.getByLabel('Disclose', { exact: true }));
   await page.getByLabel('Exact endpoint').fill('https://analyst-service.invalid/review');
   await page.getByRole('button', { name: 'Prepare exact preview' }).click();
@@ -678,7 +729,7 @@ test('the privacy-safe browser handoff previews exact third-party disclosure bef
   expect(records.find(record => record.id === 'handoff-case-two')?.manualTrail).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'handoff' })]));
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await expectOptionTextFits(page.getByLabel('Destination'));
+  await expectOptionTextFits(page.getByLabel('Destination', { exact: true }));
   await expectOptionTextFits(page.getByLabel('Disclose', { exact: true }));
   await expectNoHorizontalOverflow(page);
 });
@@ -722,8 +773,9 @@ test('the dashboard reports bounded browser-local counts and recent saved work',
     'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore(stored.profiles),
   }, { clearStorage: true });
 
-  await expect(page.locator('.attention-grid article', { hasText: 'Open Cases' }).locator('strong')).toHaveText('1');
-  const recent = page.getByRole('region', { name: 'Recent Cases' });
+  const openCount = page.getByRole('group', { name: 'Review counts' }).getByRole('link', { name: /Open Case$/u });
+  await expect(openCount.locator('strong')).toHaveText('1');
+  const recent = page.getByRole('region', { name: 'Continue a Case' });
   await expect(recent.getByRole('listitem')).toHaveCount(1);
   await expect(recent.getByRole('listitem').getByRole('link')).toHaveAttribute('href', '/cases?case=case-resolved');
   await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link', { name: /^Open Case for open\.invalid/u }))
@@ -747,6 +799,20 @@ test('the dashboard reports bounded browser-local counts and recent saved work',
 
   await page.setViewportSize({ width: 320, height: 700 });
   await expectNoHorizontalOverflow(page);
+
+  // The count opens exactly the Cases that it counted, and says what that leaves out.
+  await openCount.click();
+  await expect(page).toHaveURL(/\/cases\?status=open$/u);
+  await expect(page.locator('.case-head')).toHaveCount(1);
+  await expect(page.locator('#case-head-case-open')).toBeVisible();
+  await expect(page.getByText('1 closed Case is left out.')).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.reload();
+  await expect(page.locator('.case-head')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Show all Cases', exact: true }).click();
+  await expect(page.locator('.case-head')).toHaveCount(2);
+  await page.goBack();
+  await expect(page.locator('.case-head')).toHaveCount(1);
 });
 
 test('saved collections open their canonical workspaces', async ({ page }) => {
@@ -887,6 +953,7 @@ test('workspace selection reuses verified content while preview and merge see pe
     expect(await checksumCalls()).toBe(archive.manifest.sectionCount);
 
     await peer.getByRole('link', { name: 'All Cases', exact: true }).click();
+    await peer.locator('.file-tools > summary').click();
     await peer.getByLabel('Import Cases JSON', { exact: true }).setInputFiles({
       name: 'same-incident.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(archive.sections.cases)),
@@ -1033,6 +1100,7 @@ test('workspace backup shows Brand and Watchlist changes and preserves a same-cl
     if (label !== 'brand profiles' && label !== 'watchlists' && await checkbox.isChecked()) await checkbox.uncheck();
   }
   await expect(sections.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  // The review may be opened while the last section change is still being checked. It loads when that check ends.
   const recordSummary = preview.getByText('Review exact Brand Profile and Watchlist changes', { exact: true });
   await recordSummary.press('Enter');
   const records = preview.getByRole('region', { name: 'Proposed Brand Profile and Watchlist changes' });
@@ -1159,6 +1227,53 @@ test('workspace Settings preview and application preserve the active profile whe
   expect(storedProfiles.records.map((record) => record.value.name)).toEqual(['Local retained profile']);
 });
 
+test('a section that another tab blocks after the preview is reported, shown as blocked and not applied', async ({ page }) => {
+  await page.goto('/dashboard');
+  await seedArchiveWorkspace(page);
+  const { content } = await downloadWorkspaceArchive(page);
+  const { id, name } = (JSON.parse(content) as WorkspaceArchiveDocument).sections.brandProfiles.profiles[0]!;
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile(id, name), profile('second-profile', 'Second profile')]),
+    'whois-rdap-active-brand-profile-v1': 'second-profile',
+  }, { clearStorage: true });
+  await reviewWorkspaceBackup(page, { name: 'workspace-settings.json', mimeType: 'application/json', buffer: Buffer.from(content) });
+  const preview = workspaceArchivePreview(page);
+  const settings = preview.getByRole('checkbox', { name: /^Workspace settings/iu });
+  await expect(settings).toBeEnabled();
+  for (const checkbox of await preview.getByRole('checkbox').all()) {
+    const label = await checkbox.evaluate(element => element.closest('label')?.querySelector('strong')?.textContent);
+    if (label !== 'Workspace settings' && await checkbox.isChecked()) await checkbox.uncheck();
+  }
+  await expect(preview.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  const before = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 2 });
+  const activeProfile = () => page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1'));
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto('/brands');
+    await openBrandProfileList(peer);
+    await peer.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await peer.getByLabel('Brand name', { exact: true }).fill('Renamed elsewhere');
+    await peer.getByRole('button', { name: 'Save profile', exact: true }).click();
+    const renamed = await readBrowserLocalCollection(peer, 'brand_profiles', { minimumRevision: before.manifest.revision + 1 });
+    expect(renamed.records.find(item => item.value.id === id)?.value.name).toBe('Renamed elsewhere');
+    // Saving a Brand also makes it active, so choose the other one again before the import.
+    await openBrandProfileList(peer);
+    await peer.getByRole('radio', { name: 'Set Second profile active', exact: true }).check();
+    await expect.poll(activeProfile).toBe('second-profile');
+    await page.bringToFront();
+    const add = preview.getByRole('button', { name: 'Add selected data' });
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('no longer ready');
+    await expect(settings).not.toBeChecked();
+    await expect(settings).toBeDisabled();
+    await expect(workspaceArchiveSections(page).filter({ hasText: 'Workspace settings' })).toContainText('Blocked');
+    await expect(add).toBeDisabled();
+    expect(await activeProfile()).toBe('second-profile');
+    await page.reload();
+    expect(await activeProfile()).toBe('second-profile');
+  } finally { await peer.close(); }
+});
+
 test('workspace Settings application leaves a skipped preference unwritten and honours an exact clear', async ({ page }) => {
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);
@@ -1271,23 +1386,63 @@ test('workspace identifier collisions cannot rebind Cases or the active-profile 
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);
   const { content } = await downloadWorkspaceArchive(page);
+  // The downloaded Case names no Brand. The linked backup has the same Brand, Campaign and setting, but its Case names that Brand.
+  const downloaded = JSON.parse(content) as WorkspaceArchiveDocument;
+  const { cases: { cases: [archivedCase] }, brandProfiles, campaigns, settings: archivedSettings } = downloaded.sections;
+  const unrelatedCase = requiredValue(archivedCase, 'The workspace fixture is missing its Case.');
+  expect(unrelatedCase.brandProfileIds).toEqual([]);
+  expect(archivedSettings.activeProfileId).toBe('archive-profile');
+  const linked = await buildWorkspaceArchive({
+    cases: updateCase([unrelatedCase], unrelatedCase.id, { brandProfileIds: ['archive-profile'] }, NOW).cases,
+    brandProfiles: brandProfiles.profiles, campaigns: campaigns.campaigns, settings: archivedSettings,
+  }, { generatedAt: NOW });
   await migrateLegacyBrowserData(page, {
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile('archive-profile', 'Local distinct profile')]),
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([
+      profile('archive-profile', 'Local distinct profile'), profile('local-profile', 'Local active profile'),
+    ]),
+    'whois-rdap-active-brand-profile-v1': 'local-profile',
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [{ ...caseRecord('local-collision-case', 'local-collision.invalid', 'new'), brandProfileIds: ['archive-profile'] }] },
   }, { clearStorage: true });
-  await reviewWorkspaceBackup(page, {
-    name: 'workspace-profile-collision.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(content),
-  });
 
-  const preview = workspaceArchivePreview(page);
+  const savedRecords = async () => {
+    const [storedProfiles, storedCases, activeProfile] = await Promise.all([
+      readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 2 }),
+      readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 }),
+      page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1')),
+    ]);
+    return {
+      profiles: storedProfiles.records.map(record => record.value),
+      linkedCase: storedCases.records.find(record => record.value.id === 'local-collision-case')?.value,
+      activeProfile,
+    };
+  };
+  const original = await savedRecords();
+  expect(original.profiles.find(item => item.id === 'archive-profile')?.name).toBe('Local distinct profile');
+  expect(original.linkedCase?.brandProfileIds).toEqual(['archive-profile']);
+  expect(original.activeProfile).toBe('local-profile');
+
   const profiles = workspaceArchiveSections(page).filter({ hasText: 'Brand Profiles' });
   const cases = workspaceArchiveSections(page).filter({ hasText: 'Cases' });
   const settings = workspaceArchiveSections(page).filter({ hasText: 'Workspace settings' });
-  await expect(profiles).toContainText('Blocked');
-  await expect(cases).toContainText('Blocked');
-  await expect(settings).toContainText('Blocked');
+  const expectBlocked = async (section: Locator) => {
+    await expect(section).toContainText('Blocked');
+    await expect(section.getByRole('checkbox')).toBeDisabled();
+    await expect(section.getByRole('checkbox')).not.toBeChecked();
+  };
+  const addOnly = async (section: Locator) => {
+    const preview = workspaceArchivePreview(page);
+    for (const checkbox of await preview.getByRole('checkbox').all()) {
+      if (await checkbox.isChecked()) await checkbox.uncheck();
+    }
+    await section.getByRole('checkbox').check();
+    await preview.getByRole('button', { name: 'Add selected data' }).click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Added backup data from 1 sections: 1 new');
+  };
+
+  await reviewWorkspaceBackup(page, {
+    name: 'workspace-linked-collision.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(linked)),
+  });
+  for (const section of [profiles, cases, settings]) await expectBlocked(section);
   expect(await profiles.locator('.state').evaluate((element) => {
     const probe = document.createElement('span');
     probe.style.color = 'var(--danger)';
@@ -1296,23 +1451,27 @@ test('workspace identifier collisions cannot rebind Cases or the active-profile 
     probe.remove();
     return matches;
   })).toBe(true);
-  await expect(profiles.getByRole('checkbox')).toBeDisabled();
-  await expect(cases.getByRole('checkbox')).toBeDisabled();
-  await expect(settings.getByRole('checkbox')).toBeDisabled();
+  await addOnly(workspaceArchiveSections(page).filter({ hasText: 'Campaigns' }));
+  const storedCampaigns = await readBrowserLocalCollection(page, 'campaigns', { minimumRecords: 1 });
+  expect(storedCampaigns.records.map(record => record.value.name)).toEqual(['Archive campaign']);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toHaveLength(1);
+  expect(await savedRecords()).toEqual(original);
 
-  for (const checkbox of await preview.getByRole('checkbox').all()) {
-    if (await checkbox.isChecked()) await checkbox.uncheck();
-  }
-  await workspaceArchiveSections(page).filter({ hasText: 'Campaigns' }).getByRole('checkbox').check();
-  await preview.getByRole('button', { name: 'Add selected data' }).click();
-  const [storedProfiles, storedCases, activeProfile] = await Promise.all([
-    readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 }),
-    readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 }),
-    page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1')),
-  ]);
-  expect(storedProfiles.records[0]?.value.name).toBe('Local distinct profile');
-  expect(storedCases.records[0]?.value.brandProfileIds).toEqual(['archive-profile']);
-  expect(activeProfile).toBeNull();
+  // The same collision does not hold back a Case that names no Brand.
+  await page.reload();
+  await reviewWorkspaceBackup(page, {
+    name: 'workspace-unrelated-case.json', mimeType: 'application/json', buffer: Buffer.from(content),
+  });
+  for (const section of [profiles, settings]) await expectBlocked(section);
+  await expect(cases).toContainText('Ready');
+  await expect(cases.getByRole('checkbox')).toBeChecked();
+  await addOnly(cases);
+  const restored = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
+  expect(restored.records.map(record => record.value.id).sort()).toEqual([unrelatedCase.id, 'local-collision-case']);
+  expect(restored.records.find(record => record.value.id === unrelatedCase.id)?.value).toMatchObject({
+    domain: unrelatedCase.domain, brandProfileIds: [], notes: unrelatedCase.notes,
+  });
+  expect(await savedRecords()).toEqual(original);
 });
 
 test('a profile conflict blocks dependent Watchlists but not an unrelated restore', async ({ page }) => {

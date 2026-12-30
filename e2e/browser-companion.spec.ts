@@ -176,6 +176,32 @@ test('the unpacked companion previews one selected link and hands it to private 
     await expect(returnedPopup.getByRole('region', { name: 'Selected address' })).toBeHidden();
     await returnedPopup.close();
 
+    // A companion that stays open meanwhile saves nothing once its selection was cleared or replaced.
+    for (const name of ['Save link file', 'Save context declaration']) {
+      for (const replaced of [false, true]) {
+        await site.bringToFront();
+        await selectLink(worker, id!, REPORTED);
+        const kept = await openCompanion(context, worker);
+        let files = 0;
+        kept.on('download', () => { files += 1; });
+        await expect(kept.locator('#path')).toHaveText('/login/verify');
+        if (replaced) await selectLink(worker, id!, 'https://other.example/newer');
+        else {
+          await site.goto('https://unlisted.example/');
+          await expect.poll(() => worker.evaluate(async id => Object.keys(await chrome.storage.session.get(`pending:${id}`)).length, id!)).toBe(0);
+          await site.goBack();
+          await expect(site).toHaveURL(SUPPORT);
+        }
+        await kept.getByRole('button', { name }).click();
+        await expect(kept.getByRole('status')).toContainText('cleared or replaced');
+        await expect(kept.locator('#preview')).toBeHidden();
+        expect(files).toBe(0);
+        const saved = await worker.evaluate(async id => (await chrome.storage.session.get(`pending:${id}`))[`pending:${id}`]?.selection.path ?? null, id!);
+        expect(saved).toBe(replaced ? '/newer' : null);
+        await kept.close();
+      }
+    }
+
     for (const scheme of ['dark', 'light'] as const) {
       const view = await openCompanion(context, worker);
       await view.emulateMedia({ colorScheme: scheme });
@@ -187,7 +213,7 @@ test('the unpacked companion previews one selected link and hands it to private 
 
     // Preview-to-intake: the saved link file opens in WHOISleuth's local intake review.
     await page.goto('/lookup');
-    await page.getByText('Review a message, link or selected file', { exact: true }).click();
+    await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
     const intake = page.locator('details.intake');
     await intake.getByLabel('Input type').selectOption('text');
     await intake.getByLabel('Or select a text file', { exact: true }).setInputFiles({ name: 'whoisleuth-intake-link.txt', mimeType: 'text/plain', buffer: Buffer.from(linkText) });

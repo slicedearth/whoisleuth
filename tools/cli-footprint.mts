@@ -3,8 +3,10 @@ import path from 'node:path';
 import { normalizeBoundedSemanticVersion } from '../packages/analysis/semantic-version.mts';
 import { boundedSafeRelativePath, requireJsonRecord as record } from './maintainer-tool-helpers.mts';
 import { MAX_NOTICE_PACKAGES, packageNameFromInstallPath } from './third-party-notices.mts';
-import { MAX_CLI_PACKAGE_PACKED_BYTES, MAX_CLI_PACKAGE_UNPACKED_BYTES, MAX_CLI_PACKAGE_PROCESSING_ITEMS } from './cli-package-contract.mts';
-import { MAX_PACKAGE_SOURCE_BYTES } from './package-resource-bounds.mts';
+import {
+  MAX_CLI_DOCUMENT_SOURCE_BYTES, MAX_CLI_MODULE_SOURCE_BYTES, MAX_CLI_PACKAGE_PACKED_BYTES, MAX_CLI_PACKAGE_UNPACKED_BYTES,
+  MAX_CLI_PACKAGE_PROCESSING_ITEMS, MAX_CLI_TOTAL_SOURCE_BYTES,
+} from './cli-package-contract.mts';
 import type { installedDependencyEvidence } from './installed-dependency-evidence.mts';
 
 const MAX_INSTALL_BYTES = 1024 * 1024 * 1024;
@@ -82,14 +84,24 @@ function sizes(value: unknown, dependencies: boolean): Sizes {
   }));
 }
 
+/** The two kinds of source input. Measurements made before they were separate have only their total. */
+function sourceInputs(value: unknown, total: number) {
+  if (value === undefined) return null;
+  const data = record(value, 'Footprint source inputs');
+  const modules = count(data.modules, MAX_CLI_MODULE_SOURCE_BYTES), documents = count(data.documents, MAX_CLI_DOCUMENT_SOURCE_BYTES);
+  if (modules + documents !== total) throw new TypeError('Footprint source inputs do not match their total.');
+  return { modules, documents };
+}
+
 export function readCliFootprint(value: unknown) {
   const data = record(value, 'CLI footprint');
   if (data.format !== 1 || typeof data.platform !== 'string' || !/^[a-z0-9_-]{1,100}$/u.test(data.platform)) {
     throw new TypeError('Invalid CLI footprint format or platform.');
   }
+  const sourceBytes = count(data.sourceBytes, MAX_CLI_TOTAL_SOURCE_BYTES), sources = sourceInputs(data.sources, sourceBytes);
   return {
     format: 1, platform: data.platform, version: normalizeBoundedSemanticVersion(data.version, 'CLI footprint'),
-    sourceBytes: count(data.sourceBytes, MAX_PACKAGE_SOURCE_BYTES),
+    sourceBytes, ...(sources ? { sources } : {}),
     packedBytes: count(data.packedBytes, MAX_CLI_PACKAGE_PACKED_BYTES),
     files: sizes(data.files, false), dependencies: sizes(data.dependencies, true),
   };
@@ -113,9 +125,11 @@ function changes(label: string, before: Sizes, after: Sizes): string {
 
 export function compareCliFootprints(before: CliFootprint, after: CliFootprint): string {
   if (before.platform !== after.platform) throw new TypeError('CLI footprint comparisons require the same installation platform.');
+  const kinds = before.sources && after.sources
+    ? ` (modules ${signed(after.sources.modules - before.sources.modules)}, documents and manifests ${signed(after.sources.documents - before.sources.documents)})` : '';
   return [
     `Local comparison: ${before.version} to ${after.version} (${after.platform})`,
-    `Source inputs: ${signed(after.sourceBytes - before.sourceBytes)} bytes; packed archive: ${signed(after.packedBytes - before.packedBytes)} bytes`,
+    `Source inputs: ${signed(after.sourceBytes - before.sourceBytes)} bytes${kinds}; packed archive: ${signed(after.packedBytes - before.packedBytes)} bytes`,
     changes('Unpacked archive files', before.files, after.files),
     changes('Installed dependencies outside the archive', before.dependencies, after.dependencies),
   ].join('\n');

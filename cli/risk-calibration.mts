@@ -210,7 +210,7 @@ function optionalTimestamp(value: unknown, field: string): string | undefined {
   return boundedString(value, field, MAX_RISK_CALIBRATION_TIMESTAMP_LENGTH);
 }
 
-function projectThreatIntelligence(value: unknown, field: string): ProjectedThreatIntelligence | undefined {
+function projectThreatIntelligence(value: unknown, field: string, domain: string): ProjectedThreatIntelligence | undefined {
   if (value === null || value === undefined) return undefined;
   const envelope = object(value, field);
   if (!Array.isArray(envelope.providers)) throw new CliUsageError(`${field}.providers must be an array.`);
@@ -220,6 +220,13 @@ function projectThreatIntelligence(value: unknown, field: string): ProjectedThre
       const prefix = `${field}.providers[${providerIndex}]`;
       const provider = object(item, prefix);
       const identity = object(provider.provider, `${prefix}.provider`);
+      if (Object.hasOwn(provider, 'target')) {
+        const target = object(provider.target, `${prefix}.target`);
+        if (target.type !== 'domain' || target.exposure !== 'registrable_domain'
+          || typeof target.value !== 'string' || target.value !== canonicalRegistrableDomain(domain)) {
+          throw new CliUsageError(`${prefix}.target must match the record's registrable domain.`);
+        }
+      }
       const observation = provider.observation === null || provider.observation === undefined
         ? null
         : object(provider.observation, `${prefix}.observation`);
@@ -250,7 +257,7 @@ function projectThreatIntelligence(value: unknown, field: string): ProjectedThre
   };
 }
 
-function projectEvidence(value: unknown, field: string, version: number): CalibrationEvidence {
+function projectEvidence(value: unknown, field: string, version: number, domain: string): CalibrationEvidence {
   const source = object(value, field);
   if (version < 3 && Object.hasOwn(source, 'hasExternalPasswordForm')) throw new CliUsageError(`${field}.hasExternalPasswordForm requires dataset version 3; historical inputs were not reinterpreted.`);
   const availability = boundedString(source.availability ?? source.state, `${field}.availability`, MAX_RISK_CALIBRATION_AVAILABILITY_LENGTH);
@@ -299,7 +306,7 @@ function projectEvidence(value: unknown, field: string, version: number): Calibr
       return mutation;
     }))];
   }
-  const threatIntelligence = projectThreatIntelligence(source.threatIntelligence, `${field}.threatIntelligence`);
+  const threatIntelligence = projectThreatIntelligence(source.threatIntelligence, `${field}.threatIntelligence`, domain);
   if (threatIntelligence) result.threatIntelligence = threatIntelligence;
   return result;
 }
@@ -379,7 +386,7 @@ export function parseRiskCalibrationDataset(text: unknown): CalibrationDataset {
       domain,
       analystDisposition,
       ...(reviewReasonCode ? { reviewReasonCode } : {}),
-      evidence: projectEvidence(record.evidence, `${prefix}.evidence`, documentVersion),
+      evidence: projectEvidence(record.evidence, `${prefix}.evidence`, documentVersion, domain),
     };
   });
   return {

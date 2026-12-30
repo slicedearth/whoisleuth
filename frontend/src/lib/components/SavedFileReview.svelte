@@ -7,6 +7,7 @@
   import { identifySavedFile } from '#lib/analysis/saved-file-review.ts';
   import type { WorkspaceBackupFile } from '#lib/analysis/saved-file-review.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
+  import { onDisclosureClose } from '#lib/disclosure-close.ts';
   import CaseImportReview from './CaseImportReview.svelte';
   import CopyableCommand from './CopyableCommand.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
@@ -117,23 +118,30 @@
     } finally { if (turn === generation) busy = false; }
   }
 
-  async function closeCasePreview(restoreFocus: boolean, status: string) {
+  // A pointer click does not focus the button in every browser, so focus can still be where it was.
+  function returnToPicker(focusOrigin: Element | null) {
+    const focused = document.activeElement;
+    if (focusOrigin && fileInput?.isConnected && (focused === document.body || focused === focusOrigin)) fileInput.focus();
+  }
+
+  async function closeCasePreview(focusOrigin: Element | null, status: string) {
     caseFile = null;
     caseMergePending = false;
     if (status) message = status;
     await tick();
-    if (restoreFocus && fileInput?.isConnected && document.activeElement === document.body) fileInput.focus();
+    returnToPicker(focusOrigin);
   }
 
   async function clearAndFocus() {
+    const focusOrigin = document.activeElement;
     clear();
     await tick();
-    if (fileInput?.isConnected && document.activeElement === document.body) fileInput.focus();
+    returnToPicker(focusOrigin);
   }
 </script>
 
 <svelte:window onpagehide={clear} />
-<details bind:open={opened} ontoggle={event => { if (!event.currentTarget.open) clear(); }} class="card saved-file">
+<details bind:open={opened} {@attach onDisclosureClose(clear)} class="card saved-file">
   <summary aria-disabled={caseMergePending || undefined} onclick={event => { if (caseMergePending) event.preventDefault(); }}>Saved file review</summary>
   {#if opened}<div class="body">
     {#if !caseFile}

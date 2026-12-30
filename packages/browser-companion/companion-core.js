@@ -16,6 +16,7 @@ export const REFUSALS = Object.freeze({
   unsupported_scheme: 'Only http and https addresses can be prepared. Browser, file, data and script addresses are refused.',
   credentials: 'The address contains embedded credentials, so it was refused and nothing was kept.',
   tab_changed: 'The selected tab changed or navigated after the selection. Select the link again on the current page.',
+  selection_changed: 'This selection was cleared or replaced after it was shown. No file was saved. Reopen the companion to continue.',
   page_unavailable: 'This browser page does not expose its address to the companion. Nothing was prepared.',
 });
 
@@ -82,6 +83,42 @@ export function selectionTabRefusal(pending, tab) {
   const current = admitAddress(tab.url);
   if (!current.ok) return refusal('page_unavailable');
   return current.url.origin === pending.pageOrigin ? null : refusal('tab_changed');
+}
+
+/**
+ * Whether two saved selections are the same one, down to its time. Session
+ * storage does not keep the order of an object's fields.
+ * @param {{ tabId: number, pageOrigin: string | null, selection: object } | null | undefined} left
+ * @param {{ tabId: number, pageOrigin: string | null, selection: object } | null | undefined} right
+ */
+export function sameSelection(left, right) {
+  if (!left || !right) return false;
+  const [first, second] = [left, right].map(({ tabId, pageOrigin, selection }) =>
+    JSON.stringify([tabId, pageOrigin, Object.entries(selection).sort(([a], [b]) => (a < b ? -1 : 1))]));
+  return first === second;
+}
+
+/**
+ * Let one step at a time read and change a tab's saved selection, in the order
+ * asked for, across the service worker and every open popup.
+ * @template T
+ * @param {number} tabId
+ * @param {() => T} step
+ */
+export function withTabSelection(tabId, step) {
+  return navigator.locks.request(`pending:${tabId}`, step);
+}
+
+/**
+ * Run a step for a tab only when no other one is running or waiting, because what
+ * the caller has just read could be out of date after a wait.
+ * @template T
+ * @param {number} tabId
+ * @param {() => Promise<T>} step
+ * @returns {Promise<{ value: T } | null>} Null when the step did not run.
+ */
+export function withFreeTabSelection(tabId, step) {
+  return navigator.locks.request(`pending:${tabId}`, { ifAvailable: true }, async lock => lock && { value: await step() });
 }
 
 /**

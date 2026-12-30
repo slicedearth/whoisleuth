@@ -1,4 +1,5 @@
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
+import { canonicalIpAddress } from '../contracts/ip-address.mts';
 
 function validName(hostname: string, requireDot: boolean): boolean {
   return isValidAsciiHostname(hostname, { requireDot }) && !/^\d+$/u.test(hostname.slice(hostname.lastIndexOf('.') + 1));
@@ -18,6 +19,13 @@ export const MAX_EVIDENCE_DOMAIN_INPUT_LENGTH = 1024;
  */
 export function normalizeEvidenceDomain(value: unknown): string {
   return normalizeEvidenceHostname(value, true);
+}
+
+/** Request hosts, unlike a capture's Case domain, may also be IP literals or single labels. */
+export function normalizeRequestHost(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 253 || /\s/u.test(value)) return '';
+  if (value.startsWith('[') && value.endsWith(']') && value.includes(':')) return canonicalIpAddress(value.slice(1, -1)) ?? '';
+  return canonicalIpAddress(value) ?? normalizeEvidenceHostname(value, false);
 }
 
 export function normalizeEvidenceHostname(value: unknown, requireDot: boolean): string {

@@ -5,6 +5,7 @@ import {
   currentBrandProfileBrowserStore,
   currentBrowserLocalDocument,
   expectNoHorizontalOverflow,
+  holdBrowserLocalTransaction,
   failBrowserLocalCollectionReads,
   migrateLegacyBrowserData,
   readBrowserLocalCollection,
@@ -172,6 +173,21 @@ async function seedRegister(
     name: destination.startsWith('/brands') ? 'Brands' : 'Dashboard',
     exact: true,
   })).toBeVisible();
+}
+
+/** Compare the spoken name with the text on screen. Visually hidden text has a one-pixel box, but still counts as text content. */
+async function expectAssetsTab(page: Page, name: string, shown: string) {
+  const assets = page.getByRole('tab', { name: /^Assets/u });
+  await expect(assets).toHaveAccessibleName(name);
+  await expect.poll(() => assets.evaluate((tab) => {
+    const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
+    let text = '';
+    while (walker.nextNode()) {
+      const box = walker.currentNode.parentElement?.getBoundingClientRect();
+      if (box && box.width > 1 && box.height > 1) text += walker.currentNode.textContent;
+    }
+    return text.replace(/\s+/gu, ' ').trim();
+  })).toBe(shown);
 }
 
 test('allowlist impact previews exact draft entries without saving or reclassifying workspace Cases', async ({ page }) => {
@@ -395,12 +411,64 @@ test('supports keyboard view selection and returns focus to the register heading
   await expect(register.getByRole('status').filter({ hasText: 'Showing 1–50' })).toBeVisible();
 });
 
+test('each empty Brand state leads to its first useful action, and the active scope stays in view', async ({ page }) => {
+  await page.goto('/brands');
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: null, [ACTIVE_KEY]: null }, { clearStorage: true, destination: '/brands' });
+  const scope = page.getByRole('region', { name: 'Active Brand Profile', exact: true });
+  await expect(page.getByRole('heading', { name: 'No brand profiles saved' })).toBeVisible();
+  await expect(scope).toHaveCount(0);
+  await page.getByRole('button', { name: 'New profile', exact: true }).press('Enter');
+  await expect(page.getByLabel('Brand name')).toBeVisible();
+
+  await seedRegister(page, '/brands?view=assets', { activeId: null });
+  await page.getByRole('button', { name: 'Choose a profile', exact: true }).click();
+  await page.getByRole('radio', { name: 'Set Asset fixture profile active' }).check();
+  await expect(scope).toContainText('Asset fixture profile');
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const name of ['official.example', 'partner.example', 'allowlisted.example', '.example']) await expect(scope).toContainText(name);
+    await expect(scope).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await expect(scope).toBeVisible();
+});
+
+test('the Assets count stays pending while the profile read is held', async ({ page }) => {
+  await seedRegister(page, '/dashboard', { cases: [], relationships: [] });
+  const release = await holdBrowserLocalTransaction(page);
+  try {
+    await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: 'Brands' }).click();
+    await expectAssetsTab(page, 'Assets count pending', 'Assets —');
+  } finally {
+    await release();
+  }
+  await expectAssetsTab(page, 'Assets 3 rows', 'Assets 3');
+});
+
+test('the Assets tab counts no rows and a single row, and says when that row is a partial count', async ({ page }) => {
+  const seed = (destination: string, officialDomains: string[]) => seedRegister(page, destination, {
+    profile: profileFixture({ officialDomains, approvedPartnerDomains: [], allowlistedDomains: [] }), cases: [], relationships: [],
+  });
+  await seed('/brands', []);
+  await expectAssetsTab(page, 'Assets 0 rows', 'Assets 0');
+  await seed('/brands', ['official.example']);
+  await expectAssetsTab(page, 'Assets 1 row', 'Assets 1');
+
+  await seed('/dashboard', ['official.example']);
+  await failBrowserLocalCollectionReads(page, 'cases');
+  await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: 'Brands' }).click();
+  await expectAssetsTab(page, 'Assets 1 row (partial)', 'Assets 1 row (partial)');
+});
+
 test('keeps no-active and unresolved-active states distinct without clearing the saved reference', async ({ page }) => {
   await seedRegister(page, '/brands?view=assets', { activeId: null });
   await expect(page.getByRole('heading', { name: 'No active Brand Profile' })).toBeVisible();
+  await expectAssetsTab(page, 'Assets count unavailable', 'Assets —');
 
   await seedRegister(page, '/brands?view=assets', { activeId: 'missing-profile' });
   await expect(page.getByRole('heading', { name: 'Active profile unresolved' })).toBeVisible();
+  await expectAssetsTab(page, 'Assets count unavailable', 'Assets —');
   await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), ACTIVE_KEY)).toBe('missing-profile');
 });
 
@@ -414,6 +482,7 @@ test('shows independent Case and relationship failures as unavailable counts rat
   await expect(register.getByRole('alert').filter({ hasText: 'Cases could not be read' })).toBeVisible();
   await expect(register.getByRole('alert').filter({ hasText: 'Retained relationship observations could not be read' })).toBeVisible();
   await expect(register.getByText('Unavailable / Unavailable', { exact: true })).toHaveCount(2);
+  await expectAssetsTab(page, 'Assets 3 rows (partial)', 'Assets 3 rows (partial)');
   await expect(register.getByText('official.example', { exact: true }).first()).toBeVisible();
 });
 

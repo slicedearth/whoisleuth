@@ -205,7 +205,10 @@ whoisleuth domain-feed watch-input nrd7 feed.txt context.json --select host:logi
 array. The `watch-input` command emits that existing format with the matched nominees;
 review it with `watchlist-review plan` before exporting a Watchlist. These commands
 do not download feeds or change saved work. Use installed `domain-feed --help`
-for selection and file bounds.
+for selection and file bounds. One command has room for at most 78 selectors, and
+the context file and output options use the same allowance. A review keeps at most
+200 matching hosts, which is a separate limit. The browser form accepts up to 200
+exact hostnames.
 `exclude:` is a literal veto, including for an explicitly selected exact host.
 At least one positive term or exact host is still required. These CLI selectors
 do not import a browser campaign or infer its saved revision or priority.
@@ -270,11 +273,15 @@ Other markets, missing or future-dated references remain not covered. This is
 a comparison with a declared reference, not sender verification or a phishing
 decision. These references do not affect matching, Risk or collection.
 
-Watchlist schema 7
+Watchlist schema 9
 retains context metadata, nullable local password-form attribution, member check
-times, up to two source-labelled baseline values per registration field and paused
+times, up to two source-labelled baseline values per registration field, the
+[changes awaiting review](application-monitor.md#changes-awaiting-review) with
+each Brand's own review, up to six
+[watch conditions](application-monitor.md#watch-conditions) per Brand context,
+and paused
 [membership recovery](browser-local-data.md) for older over-capacity records.
-Versions 2–6 remain readable; older evidence receives no invented context. New fields
+Versions 2–8 remain readable; older evidence receives no invented context. New fields
 declared under an older epoch are rejected. Future epochs fail closed.
 Historical fixture bytes remain independent of current writers.
 

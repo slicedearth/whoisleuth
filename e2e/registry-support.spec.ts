@@ -52,19 +52,19 @@ test('the registry-support catalogue filters locally and retains explicit interp
   });
 
   await page.goto('/registry-support');
-
   await expect(page.getByText(`Catalogue v${REGISTRY_CAPABILITIES_VERSION}`)).toBeVisible();
+  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Catalogue', exact: true }).click();
   await expect(page.locator('.summary-grid article').filter({ hasText: 'Explicit suffixes' }).locator('strong')).toHaveText(String(totalProfiles));
-  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(50);
-  await expect(page.locator('.result-count')).toContainText(`Showing 1–50 of ${totalProfiles} matching profiles (${totalProfiles} total)`);
+  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(25);
+  await expect(page.locator('.result-count')).toContainText(`Showing 1–25 of ${totalProfiles} matching profiles (${totalProfiles} total)`);
   await page.locator('#service-filter').selectOption('rdap_only');
   expect(rdapOnlyProfiles.length).toBeGreaterThan(0);
-  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(Math.min(50, rdapOnlyProfiles.length));
-  await expect(page.locator('.result-count')).toContainText(`Showing 1–${Math.min(50, rdapOnlyProfiles.length)} of ${rdapOnlyProfiles.length} matching profiles (${totalProfiles} total)`);
+  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(Math.min(25, rdapOnlyProfiles.length));
+  await expect(page.locator('.result-count')).toContainText(`Showing 1–${Math.min(25, rdapOnlyProfiles.length)} of ${rdapOnlyProfiles.length} matching profiles (${totalProfiles} total)`);
   await page.getByText('Review DEV profile').click();
   await expect(page.locator('.catalogue-section tbody tr').filter({ hasText: '.dev' }).locator('a[target="_blank"]')).toHaveCount(1);
   await page.locator('#service-filter').selectOption('all');
-  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(50);
+  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(25);
   const standards = page.getByRole('region', { name: 'Generic TLD RDAP snapshot' });
   await expect(standards).toContainText(`${counts.genericAndRestrictedRdapCovered} / ${counts.generic + counts.genericRestricted}`);
   await expect(standards).toContainText(`${counts.sponsoredRdapCovered} / ${counts.sponsored}`);
@@ -83,35 +83,33 @@ test('the registry-support catalogue filters locally and retains explicit interp
   await search.fill('punktum domain');
   await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(1);
   await expect(page.locator('.catalogue-section tbody tr')).toContainText('.dk');
+  const nextProfiles = page.getByRole('navigation', { name: 'Registry support pages, top' }).getByRole('button', { name: 'Next' });
+  for (const [filter, prefix] of [
+    ['iana cc colon', 'iana-cc-colon-'],
+    ['iana cc negative', 'iana-cc-negative-'],
+    ['iana referral unverified', 'iana-referral-unverified-'],
+  ] as const) {
+    await search.fill(filter);
+    const expected = profiles.filter(row => row.id.startsWith(prefix)).map(row => '.' + row.suffixes[0]).sort();
+    expect(expected.length).toBeGreaterThan(0);
+    for (let start = 0; start < expected.length; start += 25) {
+      if (start) await nextProfiles.click();
+      await expect(page.locator('.catalogue-section tbody td[data-label="Suffix"] > code')).toHaveText(expected.slice(start, start + 25));
+    }
+  }
 
-  await search.fill('iana cc colon');
-  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(Math.min(50, profiles.filter(row => row.id.startsWith('iana-cc-colon-')).length));
-  await expect(page.locator('.catalogue-section tbody')).toContainText('.as');
-  await expect(page.locator('.catalogue-section tbody')).toContainText('.sr');
-  await expect(page.locator('.catalogue-section tbody')).toContainText('.to');
-  await expect(page.locator('.catalogue-section tbody')).toContainText('.zm');
-
-  await search.fill('iana cc negative');
-  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(Math.min(50, profiles.filter(row => row.id.startsWith('iana-cc-negative-')).length));
-  await expect(page.locator('.catalogue-section tbody')).toContainText('.ag');
-  await expect(page.locator('.catalogue-section tbody')).toContainText('.vg');
-
-  await search.fill('iana referral unverified');
-  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(Math.min(50, profiles.filter(row => row.id.startsWith('iana-referral-unverified-')).length));
-  await expect(page.locator('.catalogue-section tbody')).toContainText('.bo');
-  await expect(page.locator('.catalogue-section tbody')).toContainText('.vi');
 
   await search.clear();
   await page.locator('#coverage-filter').selectOption('access_documented');
   const documented = profiles.filter(row => row.coverageState === 'access_documented');
-  expect(documented.length).toBeGreaterThan(50);
+  expect(documented.length).toBeGreaterThan(25);
   const observedSuffixes: string[] = [];
-  for (let offset = 0; offset < documented.length; offset += 50) {
-    const end = Math.min(offset + 50, documented.length);
+  for (let offset = 0; offset < documented.length; offset += 25) {
+    const end = Math.min(offset + 25, documented.length);
     await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(end - offset);
     await expect(page.locator('.result-count')).toContainText(`Showing ${offset + 1}–${end} of ${documented.length} matching profiles (${totalProfiles} total)`);
     observedSuffixes.push(...await page.locator('.catalogue-section tbody td[data-label="Suffix"] > code').allTextContents());
-    if (end < documented.length) await page.getByRole('button', { name: 'Next' }).click();
+    if (end < documented.length) await nextProfiles.click();
   }
   expect(observedSuffixes.sort()).toEqual(documented.map(row => `.${row.suffixes[0]}`).sort());
 
@@ -124,7 +122,7 @@ test('the registry-support catalogue filters locally and retains explicit interp
   await expect(page.locator('#service-filter')).toHaveValue('all');
   await expect(page.locator('#registry-sort')).toHaveValue('suffix');
   await expect(page.locator('#registry-sort-direction')).toHaveValue('asc');
-  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(50);
+  await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(25);
   await expect(page.getByText('Default view')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reset view' })).toBeDisabled();
   await expect(page.getByRole('heading', { name: 'Coverage is not live registry status.' })).toBeVisible();
@@ -141,6 +139,7 @@ test('the source review keeps exact rates without a decorative rate strip', asyn
     sourceReportLookup('success', 280),
   ]), SOURCE_REPORT_TIME);
   await page.goto('/registry-support');
+  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Source reliability', exact: true }).click();
   const reportPicker = page.locator('.report-picker');
   const reportInput = reportPicker.locator('input[type="file"]');
   for (const width of [1280, 320]) {
@@ -187,6 +186,7 @@ test('a delayed source-report read cannot replace a newer file selection', { tag
   );
   const content = JSON.stringify(report);
   await page.goto('/registry-support');
+  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Source reliability', exact: true }).click();
   const dashboard = page.locator('.reliability-section');
   const reportInput = dashboard.locator('input[type="file"]');
   await page.evaluate(() => {
@@ -221,6 +221,7 @@ test('a delayed source-report read cannot replace a newer file selection', { tag
 
 test('profile details preserve provenance and safe external-link behavior', async ({ page }) => {
   await page.goto('/registry-support');
+  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Catalogue', exact: true }).click();
   await page.getByLabel('Suffix or capability').fill('uk');
   await page.getByText('Review UK profile').click();
 
@@ -249,8 +250,8 @@ test('the local inspector explains explicit and generic suffix support without a
 
   const input = page.getByRole('searchbox', { name: 'Domain or suffix', exact: true });
   await page.setViewportSize({ width: 320, height: 780 });
-  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Check a domain or suffix' }).press('Enter');
-  await expect(input).toBeFocused();
+  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Inspect', exact: true }).click();
+  await expect(input).toBeVisible();
   await expect(input).toBeInViewport({ ratio: 1 });
   await expectNoHorizontalOverflow(page);
   await page.setViewportSize({ width: 1280, height: 780 });
@@ -270,7 +271,7 @@ test('the local inspector explains explicit and generic suffix support without a
   await page.getByRole('link', { name: 'Show in catalogue' }).click();
   await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(1);
   await expect(page.locator('.catalogue-section tbody td[data-label="WHOIS behaviour"]')).toContainText('ICANN Style Colon');
-
+  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Inspect', exact: true }).click();
   await input.fill('.mil');
   await inspectButton.click();
   await expect(result).toContainText('Explicit suffix profile');
@@ -296,7 +297,7 @@ test('the local inspector explains explicit and generic suffix support without a
   await expect(page.locator('.catalogue-section tbody tr')).toHaveCount(1);
   await expect(page.locator('.catalogue-section tbody tr')).toContainText('.uk');
   await expect(page.getByText('1 refinement active')).toBeVisible();
-
+  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Inspect', exact: true }).click();
   await input.fill('https://example.invalid/path');
   await inspectButton.click();
   await expect(page.getByRole('heading', { name: 'Unsupported input format' })).toBeVisible();
@@ -316,6 +317,7 @@ test('the lookup matrix makes profile and target differences explicit without ne
     if (pathname.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(pathname)) unexpectedApiRequests.push(pathname);
   });
   await page.goto('/registry-support');
+  await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: 'Collection matrix', exact: true }).click();
 
   const matrix = page.getByRole('region', { name: 'Field-level collection matrix' });
   await expect(matrix.getByText('Matrix v1')).toBeVisible();
@@ -353,29 +355,45 @@ test('the registry-support reference remains readable without horizontal overflo
   const interpretation = page.locator('main .interpretation');
   await expect(consoleNavigation).toHaveCSS('position', 'fixed');
   await expect(interpretation).toHaveCSS('position', 'static');
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  const close = page.getByRole('banner').getByRole('button', { name: 'Close navigation', exact: true });
+  await page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u }).click();
+  const close = page.getByRole('button', { name: 'Close navigation', exact: true });
   await expect(close).toHaveAttribute('aria-expanded', 'true');
   await expect(consoleNavigation).toHaveCSS('transform', 'none');
   await expect(page.getByRole('navigation', { name: 'Reference' }).getByRole('link', { name: 'Registry support' })).toBeVisible();
   await expect(interpretation).toHaveCSS('position', 'static');
   await expect(interpretation).toHaveCSS('transform', 'none');
   await close.click();
-  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u })).toHaveAttribute('aria-expanded', 'false');
 
-  const sectionIntros = page.locator('.section-intro');
-  await expect(sectionIntros.getByRole('heading')).toHaveText([
-    'Inspect a domain or suffix',
-    'Implemented registry profiles',
-    'Generic TLD RDAP snapshot',
-    'Field-level collection matrix',
-    'Source reliability review',
-  ]);
-  await expect(sectionIntros.first()).toHaveCSS('display', 'block');
-  for (const heading of await sectionIntros.getByRole('heading').all()) {
-    const box = await heading.boundingBox();
-    expect(box?.width).toBeGreaterThan(200);
+  await expect(page.locator('#support-inspection')).toBeVisible();
+  const tasks = page.getByRole('navigation', { name: 'Registry support tasks' });
+  const initialTop = await tasks.evaluate(nav => nav.getBoundingClientRect().top);
+  const titlePositions: number[] = [];
+  for (const [section, heading] of [
+    ['Collection matrix', 'Field-level collection matrix'],
+    ['Source reliability', 'Source reliability review'],
+    ['Catalogue', 'Implemented registry profiles'],
+  ] as const) {
+    await tasks.getByRole('link', { name: section }).click();
+    const title = page.getByRole('heading', { name: heading, exact: true });
+    await expect(title).toBeVisible();
+    expect((await title.boundingBox())?.width).toBeGreaterThan(200);
+    expect(await tasks.evaluate(nav => nav.getBoundingClientRect().top)).toBeCloseTo(initialTop, 0);
+    titlePositions.push(await title.evaluate(node => node.getBoundingClientRect().top));
+    if (section !== 'Source reliability') {
+      const pager = page.getByRole('navigation', { name: /pages, top$/ }).filter({ visible: true });
+      await expect(pager).toBeVisible();
+      const next = pager.getByRole('button', { name: 'Next', exact: true });
+      const firstRow = page.locator('tbody tr:visible').first();
+      const bounds = await next.boundingBox();
+      expect(bounds?.width).toBeGreaterThanOrEqual(44);
+      expect(bounds?.height).toBeGreaterThanOrEqual(44);
+      expect((await firstRow.boundingBox())!.y - bounds!.y - bounds!.height).toBeGreaterThanOrEqual(8);
+    }
+    await expectNoHorizontalOverflow(page);
   }
+  expect(Math.max(...titlePositions) - Math.min(...titlePositions)).toBeLessThan(1);
+  await expect(page.getByRole('heading', { name: 'Generic TLD RDAP snapshot' })).toBeVisible();
 
   await expect(page.getByLabel('Suffix or capability')).toBeVisible();
   await expect(page.locator('#coverage-filter')).toBeVisible();
@@ -391,11 +409,15 @@ test('registry reference tables reflow before laptop content columns need to scr
   for (const width of [1024, 1366]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/registry-support');
-    const tableFrames = page.locator('.capability-table-wrap, .catalogue-section .table-wrap');
-    await expect(tableFrames).toHaveCount(2);
-    expect(await tableFrames.evaluateAll((elements) => elements.every(
-      (element) => element.scrollWidth <= element.clientWidth + 1,
-    ))).toBe(true);
-    await expectNoHorizontalOverflow(page);
+    for (const [section, selector] of [
+      ['Catalogue', '.catalogue-section .table-wrap'],
+      ['Collection matrix', '.capability-table-wrap'],
+    ] as const) {
+      await page.getByRole('navigation', { name: 'Registry support tasks' }).getByRole('link', { name: section }).click();
+      const frame = page.locator(selector);
+      await expect(frame).toBeVisible();
+      expect(await frame.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+      await expectNoHorizontalOverflow(page);
+    }
   }
 });

@@ -1,3 +1,4 @@
+import { REGISTRATION_HISTORY_FIELDS, type RegistrationHistoryField } from '../packages/evidence/registration-history-fields.mts';
 import { type ParsedCommandArguments } from './command-argument-grammar.mts';
 import { CliUsageError } from './errors.mts';
 import {
@@ -47,6 +48,8 @@ type ReconcileArguments = {
 type TimelineArguments = {
   action: 'timeline';
   sources: readonly string[];
+  field?: RegistrationHistoryField;
+  domain?: string;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -118,12 +121,17 @@ export const HISTORY_ARGUMENT_PARSERS = Object.freeze({
     output: jsonOutput(parsed),
     ...terminalOptions(parsed),
   }),
-  timeline: (parsed: ParsedCommandArguments<TimelineArguments['action']>): TimelineArguments => ({
-    action: 'timeline',
-    sources: uniqueSources(parsed, 'timeline'),
-    output: jsonOutput(parsed),
-    ...terminalOptions(parsed),
-  }),
+  timeline: (parsed: ParsedCommandArguments<TimelineArguments['action']>): TimelineArguments => {
+    const field = REGISTRATION_HISTORY_FIELDS.find(item => item === parsed.optionValue('--field')), domain = parsed.optionValue('--domain');
+    return {
+      action: 'timeline',
+      sources: uniqueSources(parsed, 'timeline'),
+      ...(field ? { field } : {}),
+      ...(domain ? { domain } : {}),
+      output: jsonOutput(parsed),
+      ...terminalOptions(parsed),
+    };
+  },
   'prior-registration': (parsed: ParsedCommandArguments<PriorRegistrationArguments['action']>): PriorRegistrationArguments => ({
     action: 'prior-registration',
     source: parsed.positionalValue('source'),

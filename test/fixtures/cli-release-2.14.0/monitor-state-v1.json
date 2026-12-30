@@ -1,0 +1,138 @@
+{
+  "schema": "whoisleuth.local-monitor-state",
+  "version": 1,
+  "configurationDigestSha256": "sha256:0d1d24630ddea6978af0190bf5b2bbbe50739925424285671d4e6e4c122c0ea6",
+  "quota": {
+    "day": "2026-11-03",
+    "attempts": 1
+  },
+  "scheduler": {
+    "schema": "whoisleuth.scheduled-monitor",
+    "version": 1,
+    "watchlists": [
+      {
+        "id": "local-p2-monitor-fast-24",
+        "name": "registration · 24 hours",
+        "enabled": true,
+        "intervalHours": 24,
+        "revision": 3,
+        "createdAt": "2026-11-01T00:00:00.000Z",
+        "updatedAt": "2026-11-03T00:00:00.000Z",
+        "nextRunAt": "2026-11-04T00:00:00.000Z",
+        "lastRunAt": "2026-11-03T00:00:00.000Z",
+        "status": "complete",
+        "lastError": null,
+        "prunedHistoryEvents": 0,
+        "sources": [
+          {
+            "domain": "candidate.example",
+            "mutationTypes": []
+          }
+        ],
+        "entry": {
+          "updatedAt": "2026-11-03T00:00:00.000Z",
+          "results": [
+            {
+              "domain": "candidate.example",
+              "scanDepth": "fast",
+              "observedAt": "2026-11-03T00:00:00.000Z",
+              "availability": "registered",
+              "registrarName": null,
+              "nameservers": [
+                "ns1.example.org"
+              ],
+              "createdDate": null,
+              "expiryDate": null,
+              "privacyProtected": null,
+              "hasMx": null,
+              "hasSpf": null,
+              "hasDmarc": null,
+              "activityStatus": null,
+              "pageTitle": null,
+              "faviconHash": null,
+              "faviconMatch": null,
+              "faviconNearMatch": null,
+              "hasPasswordField": null,
+              "phishingLanguageMatch": null,
+              "reusesOfficialAssets": null,
+              "riskModelVersion": null,
+              "riskScore": null,
+              "mutationTypes": []
+            }
+          ],
+          "baseline": [
+            {
+              "domain": "candidate.example",
+              "scanDepth": "fast",
+              "availability": "registered",
+              "registrarName": null,
+              "nameservers": [
+                "ns1.example.org"
+              ],
+              "createdDate": null,
+              "expiryDate": null,
+              "privacyProtected": null,
+              "hasMx": null,
+              "hasSpf": null,
+              "hasDmarc": null,
+              "activityStatus": null,
+              "pageTitle": null,
+              "faviconHash": null,
+              "faviconMatch": null,
+              "faviconNearMatch": null,
+              "hasPasswordField": null,
+              "phishingLanguageMatch": null,
+              "reusesOfficialAssets": null,
+              "riskModelVersion": null,
+              "riskScore": null,
+              "mutationTypes": []
+            }
+          ],
+          "history": [
+            {
+              "checkedAt": null,
+              "mode": "saved",
+              "resultCount": 1,
+              "conclusiveCount": 0,
+              "changeCount": 0,
+              "omittedChanges": 0,
+              "changes": []
+            },
+            {
+              "checkedAt": "2026-11-01T00:00:00.000Z",
+              "mode": "fast",
+              "resultCount": 1,
+              "conclusiveCount": 1,
+              "changeCount": 0,
+              "omittedChanges": 0,
+              "changes": []
+            },
+            {
+              "checkedAt": "2026-11-03T00:00:00.000Z",
+              "mode": "fast",
+              "resultCount": 1,
+              "conclusiveCount": 1,
+              "changeCount": 1,
+              "omittedChanges": 0,
+              "changes": [
+                {
+                  "domain": "candidate.example",
+                  "field": "nameservers",
+                  "before": [
+                    "ns1.example.net"
+                  ],
+                  "after": [
+                    "ns1.example.org"
+                  ],
+                  "kind": "infrastructure_changed",
+                  "tone": "warn"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "activeRun": null
+  }
+}

@@ -7,7 +7,7 @@ import { describe, test } from 'node:test';
 import { parseLocalApplicationArguments } from '../packages/local-application/arguments.mts';
 import { installedLocalRecoveryEntry, LOCAL_APPLICATION_INSTALLED_EXECUTABLE, LOCAL_APPLICATION_RECOVERY_ENTRY_ENV,
   LOCAL_APPLICATION_SOURCE_EXECUTABLE as entry } from '../tools/local-application-process.mts';
-import { localApplicationPackageInputs, localApplicationPackageManifest } from '../tools/local-application-package.mts';
+import { localApplicationPackageInputs, localApplicationPackageManifest, localArchiveChecksum } from '../tools/local-application-package.mts';
 import { optionalPackageLock, assertInstalledPackageDependencies, captureOptionalPackageFiles, assertInstalledOptionalPackage, validateOptionalPackageFiles, bundledPackageDependencyNames } from '../tools/optional-package.mts';
 import { CI_CLI_RUNTIME_SCRIPTS } from '../tools/ci-verification.mts';
 import { buildVerificationOwnershipPlan } from '../tools/verification-ownership.mts';
@@ -33,16 +33,18 @@ describe('local application package', () => {
     });
     assert.equal(extra.status, 2);
     assert.doesNotMatch(extra.stdout + extra.stderr, /private-marker/);
-    for (const args of [[], ['--help'], ['-h'], ['--version'], ['--offline'], ['--host', '0.0.0.0']]) {
+    const unopened = path.join(tmpdir(), 'local-port-refusal', 'absent', 'workspace');
+    for (const args of [[], ['--help'], ['-h'], ['--version'], ['--offline'], ['--host', '0.0.0.0'], ['--workspace', unopened, '--init', '--port', '80']]) {
       const result = spawnSync(process.execPath, ['--import', new URL('../tools/browser-server-egress-guard.mts', import.meta.url).href, path.resolve(entry), ...args], {
         encoding: 'utf8', timeout: 10_000, maxBuffer: 16_384,
       });
       assert.equal(result.error, undefined); assert.equal(result.signal, null);
-      const invalid = args[0] === '--offline' || args[0] === '--host';
+      const invalid = ['--offline', '--host', '--workspace'].includes(args[0] ?? '');
       assert.equal(result.status, invalid ? 2 : 0);
       if (invalid) {
         assert.equal(result.stdout, ''); assert.match(result.stderr, /^Local application error: /u);
         assert.ok(result.stderr.length < 1_024);
+        if (args.includes('80')) { assert.match(result.stderr, /--port 0/u); assert.ok(!result.stderr.includes(unopened)); }
       } else {
         assert.equal(result.stderr, '');
         if (args[0] === '--version') assert.match(result.stdout, /^\d+\.\d+\.\d+\n$/u);
@@ -51,14 +53,38 @@ describe('local application package', () => {
     }
   });
 
+  test('the checksum file accepts its own archive and rejects a changed one', async (t) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'local-archive-checksum-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const name = 'whoisleuth-local-1.0.0.tgz', archive = Buffer.from('archive fixture'), line = localArchiveChecksum(name, archive);
+    assert.match(line, /^[a-f0-9]{64} {2}whoisleuth-local-1\.0\.0\.tgz\n$/u);
+    if (process.platform === 'win32') return;
+    await writeFile(path.join(directory, name), archive); await writeFile(path.join(directory, `${name}.sha256`), line);
+    const [tool, args] = process.platform === 'darwin' ? ['shasum', ['-a', '256']] as const : ['sha256sum', []] as const;
+    const check = () => spawnSync(tool, [...args, '-c', `${name}.sha256`], { cwd: directory, encoding: 'utf8', timeout: 10_000 });
+    assert.equal(check().status, 0);
+    await writeFile(path.join(directory, name), 'changed archive');
+    assert.notEqual(check().status, 0);
+  });
+
   test('requires an explicit workspace and rejects ambiguous or oversized arguments', () => {
     assert.deepEqual(parseLocalApplicationArguments([]), { operation: 'help' });
     assert.deepEqual(parseLocalApplicationArguments(['-h']), { operation: 'help' });
     assert.deepEqual(parseLocalApplicationArguments(['--version']), { operation: 'version' });
     assert.deepEqual(parseLocalApplicationArguments(['--workspace', './review folder', '--init', '--offline', '--port', '65535']),
       { operation: 'start', workspace: './review folder', create: true, offline: true, port: 65535 });
+    assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-contents']), { operation: 'check', workspace: './existing', contents: true });
+    for (const extra of [['--check-workspace'], ['--init'], ['--offline'], ['--port', '0']]) {
+      assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', '--check-contents', ...extra]), /only with --workspace/u);
+    }
     assert.equal(parseLocalApplicationArguments(['--workspace', './existing']).port, 0);
-    assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace']), { operation: 'check', workspace: './existing' });
+    for (const port of [0, 79, 81, 443, 8080]) {
+      assert.equal(parseLocalApplicationArguments(['--workspace', './existing', '--port', String(port)]).port, port);
+    }
+    for (const port of ['80', '65536', '-1']) {
+      assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', `--port=${port}`]), /port/iu, port);
+    }
+    assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace']), { operation: 'check', workspace: './existing', contents: false });
     assert.throws(() => parseLocalApplicationArguments(['--check-workspace']));
     for (const flags of [['--init'], ['--offline'], ['--port=0']]) {
       assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace', ...flags]));

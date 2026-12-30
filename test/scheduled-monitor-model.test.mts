@@ -17,12 +17,14 @@ import {
   normalizeScheduledWatchlistName,
   nextScheduledMonitorRevision,
   pruneScheduledMonitorHistoryToStaticBudget,
-  scheduledMonitorPublicState,
   SCHEDULED_MONITOR_SCHEMA,
   SCHEDULED_MONITOR_SCHEMA_VERSION,
 } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import type { ScheduledWatchlist } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import { selectScheduledMonitorTick } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
+import { scheduledMonitorPublicState } from '../packages/monitoring/scheduled-monitor-protocol.mts';
+import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
+import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore } from '../packages/workspace/watchlist-store.mts';
 
 const NOW = '2026-07-16T08:00:00.000Z';
 const WATCHLIST_ID = 'watchlist-00000001';
@@ -127,7 +129,7 @@ test('validates creation names, identifiers, intervals, timestamps, and domain l
 test('uses an explicit identity and rejects missing, unrelated, and future schemas', () => {
   assert.deepEqual(emptyScheduledMonitorState(), {
     schema: 'whoisleuth.scheduled-monitor',
-    version: 1,
+    version: SCHEDULED_MONITOR_SCHEMA_VERSION,
     watchlists: [],
     activeRun: null,
   });
@@ -139,7 +141,7 @@ test('uses an explicit identity and rejects missing, unrelated, and future schem
   }), /unsupported schema version/i);
   assert.throws(() => normalizeScheduledMonitorState({
     ...emptyScheduledMonitorState(),
-    version: 2,
+    version: SCHEDULED_MONITOR_SCHEMA_VERSION + 1,
   }), /unsupported schema version/i);
 });
 
@@ -285,6 +287,38 @@ test('keeps only bounded recent history and discloses newly omitted relevant cha
   assert.equal(latest.changeCount, 107);
   assert.equal(Object.hasOwn(required(latest.changes[0]), 'raw'), false);
   assert.equal(required(result.entry.history[0]).checkedAt, '2026-07-04T08:00:00.000Z');
+});
+
+test('compact history preserves a recorded web limit separately from zero and an unknown older count', () => {
+  const check = { mode: 'deep', resultCount: 1, conclusiveCount: 1, changeCount: 0, omittedChanges: 0, changes: [] };
+  const history = [
+    { ...check, checkedAt: '2026-07-16T04:00:00.000Z' },
+    { ...check, checkedAt: '2026-07-16T05:00:00.000Z', webComparisonLimitedCount: 0 },
+    { ...check, checkedAt: '2026-07-16T06:00:00.000Z', webComparisonLimitedCount: 1 },
+    { ...check, checkedAt: '2026-07-16T07:00:00.000Z', webComparisonLimitedCount: '0' },
+    { ...check, checkedAt: NOW, resultCount: MAX_SCHEDULED_DOMAINS + 1, webComparisonLimitedCount: 0 },
+  ];
+  const saved = watchlist({ entry: entry({ history }) });
+  const reopened = scheduledMonitorPublicState(JSON.parse(JSON.stringify(state([saved]))));
+  assert.deepEqual(required(reopened.watchlists[0]).entry.history.map(event => event.webComparisonLimitedCount),
+    [undefined, 0, 1, undefined, 0]);
+});
+
+test('scheduling a smaller list keeps the original coverage, without restoring former members', () => {
+  for (const length of [MAX_SCHEDULED_DOMAINS, MAX_SCHEDULED_DOMAINS + 1, MAX_SCHEDULED_DOMAINS + 2]) {
+    const rows = Array.from({ length }, (_, index) => ({
+      domain: `member-${index}.example`, scanDepth: 'fast', availability: index ? 'registered' : 'error',
+    }));
+    const original = appendWatchlistScan(null, rows, { mode: 'fast', checkedAt: '2026-07-16T05:00:00.000Z' }).entry;
+    const reduced = appendWatchlistScan(original, rows.slice(0, 1), { mode: 'fast', checkedAt: NOW }).entry;
+    const saved = watchlist({ entry: reduced });
+    const projected = required(scheduledMonitorPublicState(JSON.parse(JSON.stringify(state([saved])))).watchlists[0]).entry;
+    const restored = required(applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', projected)).Review);
+    for (const copy of [projected, restored, watchlist({ entry: restored }).entry]) {
+      assert.equal(copy.results.length, 1);
+      assert.deepEqual(copy.history.map(event => [event.conclusiveCount, event.resultCount]), [[length - 1, length], [0, 1]]);
+    }
+  }
 });
 
 test('filters baseline and history evidence to the scheduled membership', () => {

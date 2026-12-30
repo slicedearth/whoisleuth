@@ -1,6 +1,6 @@
 <script lang="ts">
   import CaseRouteGuidance from './CaseRouteGuidance.svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import {
     CASE_ACTION_EVENT_SOURCE_CLASSES,
     CASE_ACTION_STATES,
@@ -11,7 +11,7 @@
   import { isLegalCaseActionTransition, providerOutcomeRequiresObjectScope, type CaseActionEventSourceClass } from '#lib/analysis/case-response-model.ts';
   import { isoFromUtcInput, utcInputFromIso, utcDateTimeInputAttributes, list } from '#lib/analysis/case-response-form-values.ts';
   import { caseRecordedDeliveryAnchor, type CaseResponsePresentation, type PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
-  import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
+  import { createCaseDraft, trackStageDrafts } from '#lib/controllers/case-draft.svelte.ts';
   import CaseDraftRecovery from './CaseDraftRecovery.svelte';
   import CaseEvidencePinSelect from './CaseEvidencePinSelect.svelte';
   import CaseLinkedEvidence from './CaseLinkedEvidence.svelte';
@@ -33,10 +33,14 @@
   } = $props();
 
   let expanded = $state(false);
-  $effect(() => { expanded = mode === 'quick'; });
+  const drafts = trackStageDrafts();
+  // Quick lists recorded actions above, so this editor opens on request, for unfinished entries or for the first action.
+  $effect(() => { expanded = mode === 'quick' && untrack(() => record.actions.length === 0); });
+  $effect(() => { if (mode === 'quick' && drafts.unfinished) expanded = true; });
 
   let receipt = $state<ReturnType<typeof CaseActionReceipt>>();
   let requestedEvidence = $state<ReturnType<typeof CaseRequestedEvidence>>();
+  let correction = $state<ReturnType<typeof CasePacketCorrection>>();
   let metadataExpanded = $state(false);
 
   async function reviewRecipient(actionId: string) {
@@ -49,6 +53,12 @@
   export async function prepareDeliveryRecord(actionId: string, digestSha256: string, packetReceipt?: CaseDeliveryPacketReceipt, actionSignature?: string, responseContext?: string): Promise<boolean> {
     return await receipt?.prepareDeliveryRecord(actionId, digestSha256, packetReceipt, actionSignature, responseContext) ?? false;
   }
+
+  export function prepareCorrection(actionId: string, eventId: string): Promise<boolean> {
+    return correction?.prepareFor(actionId, eventId) ?? Promise.resolve(false);
+  }
+
+  export function showCorrection() { correction?.show(); }
 
   export async function selectReceipt(actionId: string): Promise<boolean> {
     return await receipt?.selectReceipt(actionId) ?? false;
@@ -348,7 +358,7 @@
     <div class="response-form">
       <CaseActionReceipt bind:this={receipt} {record} {mode} {mutationBusy} {persist} onreviewrecipient={reviewRecipient} metadata={receiptMetadata} />
       <CaseRequestedEvidence bind:this={requestedEvidence} {record} {mutationBusy} {persist} onamendment={async id => { await selectReceipt(id); await reviewRecipient(id); }} />
-      <CasePacketCorrection {record} {mutationBusy} {persist} oncreated={async id => { await selectReceipt(id); await reviewRecipient(id); }} />
+      <CasePacketCorrection bind:this={correction} {record} {mutationBusy} {persist} oncreated={async id => { await selectReceipt(id); await reviewRecipient(id); }} />
       {#if mode === 'advanced'}
         <CaseDraftRecovery draft={transitionDraft} />
         {#if record.actions.length}<label class="field">Action for transition<select value={transitionDraft.value.transitionActionId} onchange={(event) => void changeFormTarget(event.currentTarget, () => transitionDraft.value.transitionActionId, selectTransitionAction)}><option value="">Select an action</option>{#each record.actions as action}<option value={action.id}>{action.type.replaceAll('_', ' ')} · {action.recipient}</option>{/each}</select></label>{/if}

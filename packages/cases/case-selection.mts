@@ -1,7 +1,8 @@
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import type { CaseRecord } from './case-record-contracts.mts';
 
-export type CaseOpenSelection = Readonly<{ caseId?: string; newIncident?: boolean }>;
+/** `onlyIfNone` allows a new Case only while its domain has none, so a Case that this view has not shown is never reused. */
+export type CaseOpenSelection = Readonly<{ caseId?: string; newIncident?: boolean; onlyIfNone?: boolean }>;
 export class CaseSelectionError extends Error {
   constructor(message: string) { super(message); this.name = 'CaseSelectionError'; }
 }
@@ -27,6 +28,7 @@ export function selectExistingCase(records: readonly CaseRecord[], domain: strin
     return selected;
   }
   if (matches.length > 1) throw new CaseSelectionError(`Several Cases use ${domain}. Select the intended incident before saving evidence or decisions.`);
+  if (matches.length && selection.onlyIfNone) throw new CaseSelectionError(`A Case for ${domain} was saved after this view was read. No data was changed. Review that Case before trying again.`);
   return matches[0] ?? null;
 }
 

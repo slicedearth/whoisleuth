@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { getContext } from 'svelte';
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '../appearance.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
@@ -23,7 +24,8 @@
     type RetainedTimelineTimeFilter,
   } from '#lib/analysis/retained-evidence-timeline.ts';
 
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = 10;
+  let results = $state<HTMLOListElement>();
   let { timeline, recordNavigation = true }: { timeline: RetainedEvidenceTimeline; recordNavigation?: boolean } = $props();
   let entity = $state('');
   let caseId = $state('');
@@ -143,7 +145,7 @@
   <p class="result-count" role="status">{filtered.length} matching event{filtered.length === 1 ? '' : 's'}{family ? ` · ${RETAINED_TIMELINE_FAMILIES[family]}` : ''}</p>
 
   {#if visible.length}
-    <ol class="timeline-list">
+    <ol class="timeline-list" bind:this={results} tabindex="-1" start={(currentPage - 1) * PAGE_SIZE + 1}>
       {#each visible as item (item.id)}
         <li class={{ change: item.eventType === 'change', derived: item.derived }}>
           <div class="rail" aria-hidden="true"><span></span></div>
@@ -167,7 +169,7 @@
               {/if}
               {#if item.eventType !== 'activity' || item.storedAt}<div><dt>{['case_snapshot', 'bulk_session', 'watchlist_check'].includes(item.kind) ? 'Record updated' : 'Stored'}</dt><dd>{#if item.storedAt}<time datetime={item.storedAt}>{formatDate(item.storedAt)}</time>{:else}Storage time unavailable{/if}</dd></div>{/if}
               {#if item.eventType !== 'activity'}<div><dt>Freshness</dt><dd>{item.ageDays === null ? 'Unknown age' : `${item.ageDays} day${item.ageDays === 1 ? '' : 's'} old`} · stale at {item.freshnessThresholdDays} days</dd></div>{/if}
-              <div><dt>Source</dt><dd>{item.source} · {item.sourceState}</dd></div>
+              <div><dt>Source</dt><dd>{item.source === 'bulk_relationship_analysis' ? tokenLabel(item.source) : item.source} · {item.sourceState}</dd></div>
               <div><dt>Family</dt><dd>{RETAINED_TIMELINE_FAMILIES[item.family]}</dd></div>
               <div><dt>Area</dt><dd>{item.areas.map(areaLabel).join(' · ')}</dd></div>
               {#if item.eventType !== 'activity'}<div><dt>Interpretation</dt><dd>{item.derived ? 'Derived relationship' : item.eventType === 'change' ? 'Observed change record' : 'Retained observation'}</dd></div>{/if}
@@ -187,7 +189,11 @@
         </li>
       {/each}
     </ol>
-    <Pagination currentPage={currentPage} {pageCount} setPage={(value)=>page=value} ariaLabel="Investigation timeline pages" pageInputLabel="Investigation timeline page number" />
+    <Pagination {currentPage} {pageCount} setPage={value => page = value} ariaLabel="Investigation timeline pages"
+      pageInputLabel="Investigation timeline page number" onPageStart={() => {
+        results?.focus({ preventScroll: true });
+        results?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }} />
   {:else}
     <section class="empty card">
       <h3>No retained events match</h3>

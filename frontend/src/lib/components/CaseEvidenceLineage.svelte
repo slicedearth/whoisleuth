@@ -3,6 +3,9 @@
   import type { CaseRecord } from '#lib/cases.ts';
   import { caseEvidenceChoiceName, caseEvidenceOrigin } from '#lib/analysis/case-evidence-presentation.ts';
   import { caseEvidenceReferenceResolver } from '../../../../packages/cases/case-evidence-references.mts';
+  import { caseEvidenceTrail } from '#lib/analysis/case-evidence-trail.ts';
+  import CasePinDeliveryReview from './CasePinDeliveryReview.svelte';
+  import Pagination from './Pagination.svelte';
   import CaseEvidenceFact from './CaseEvidenceFact.svelte';
   import CollectionReceiptReview from './CollectionReceiptReview.svelte';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
@@ -13,6 +16,11 @@
   const references = $derived(expanded ? caseEvidenceReferenceResolver(record.evidencePins)(pinIds) : []);
   const origin = $derived(selectedId && references.some(reference => reference.id === selectedId)
     ? caseEvidenceOrigin(record, selectedId) : null);
+  const trail = $derived(origin?.pin ? caseEvidenceTrail(record, origin.pin.id) : null);
+  const pageSize = 10;
+  let page = $state(1);
+  const pages = $derived(Math.ceil((trail?.entries.length ?? 0) / pageSize));
+  const current = $derived(Math.min(page, pages || 1));
   $effect(() => { identity; untrack(() => { expanded = false; selectedId = ''; }); });
 </script>
 
@@ -24,7 +32,7 @@
       : 'Follow one retained pin to its exact checkpoint and collection choices. This does not collect or save evidence.'}</p>
     {#if references.length}
       <label>Evidence reference to trace
-        <select bind:value={selectedId}>
+        <select bind:value={selectedId} onchange={() => { page = 1; }}>
           <option value="">Choose a retained reference</option>
           {#each references as reference, index (reference.id)}
             <option value={reference.id}>{reference.pin ? caseEvidenceChoiceName(reference.pin, index) : `Unavailable reference · ${reference.id}`}</option>
@@ -44,7 +52,26 @@
               <div><dt>Checkpoint reference</dt><dd>{#if origin.pin.checkpointId}<code>{origin.pin.checkpointId}</code>{:else}Not recorded{/if}</dd></div>
               {#if origin.pin.importContentSha256}<div><dt>Imported finding identity</dt><dd><code>{origin.pin.importContentSha256}</code></dd></div>{/if}
             </dl>
-            <p>Observation and saving times are separate. A checkpoint groups selected facts; it is not a complete saved Lookup or an independent observation.</p>
+            <h5>What the copies retain</h5>
+            {#if origin.pin.truncated}<p>Shortened at retention. The omitted part cannot be recovered from this pin.</p>
+            {:else if origin.pin.truncated == null}<p>Whether the value was shortened is unknown.</p>{/if}
+            <p>The full Case report lists the saved value, source, observation time and limits.
+              The response packet’s selected evidence lists references, not the pin value,
+              checkpoint or collection receipt.</p>
+            {#if trail}
+              <h5>Recorded links ({trail.entries.length})</h5>
+              {#if trail.unresolved}<p>Unavailable source references: {trail.unresolved}.</p>{/if}
+              {#if trail.entries.length}
+                <ol start={(current - 1) * pageSize + 1}>
+                  {#each trail.entries.slice((current - 1) * pageSize, current * pageSize) as item}
+                    <li><strong>{item.kind}</strong> · {item.at}<br />
+                      {item.detail} · <code>{item.id}</code></li>
+                  {/each}
+                </ol>
+                <Pagination currentPage={current} pageCount={pages} setPage={value => { page = value; }} ariaLabel="Recorded links" />
+              {:else}<p>No retained relationships or citations for this pin.</p>{/if}
+            {/if}
+            {#key selectedId}<CasePinDeliveryReview {record} selectedPin={selectedId} />{/key}
             {#if origin.receipt}<CollectionReceiptReview receipt={origin.receipt} />
             {:else}<p>Collection context is unavailable for this exact reference. It is not reconstructed from matching labels, timestamps, values or the collection depth.</p>{/if}
           {:else}<p>This exact evidence reference is unavailable or ambiguous in the current Case: <code>{selectedId}</code>. No other pin or collection context was substituted.</p>{/if}
@@ -61,6 +88,7 @@
   select{width:100%;max-width:100%;min-width:0}
   section{min-width:0;padding-block:12px}h5{font-size:var(--text-sm);margin:8px 0}
   p,dt,dd{font-size:var(--text-xs);line-height:1.6;overflow-wrap:anywhere}
+  ol{padding-inline-start:1.5rem;font-size:var(--text-sm)}li{margin-block:.6rem}
   dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}dt{color:var(--muted)}dd{margin:4px 0 0}
   code{white-space:normal;overflow-wrap:anywhere;font-size:inherit}
   @media(max-width:600px){dl{grid-template-columns:minmax(0,1fr)}}

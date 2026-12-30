@@ -138,6 +138,19 @@ describe('domain change review', () => {
     assert.equal(empty.certificate.observedAt, null);
   });
 
+  test('an optional resolver comparison needs query evidence, even for empty answers', () => {
+    const pair = (role: string, queried: boolean) => ['A', 'B'].map(label => ({
+      label: role + label, source: 'fixture', state: 'observed', observedAt: NOW, records: [],
+      queries: queried ? [{ owner: '@', type: 'A', state: 'observed' }] : [],
+    }));
+    const value = { schema: DOMAIN_CHANGE_INPUT_SCHEMA, version: 2, domain: 'example.test', authoritySnapshots: pair('Authority', true) };
+    assert.equal(reviewDomainChange(value, NOW).gate.pass, true);
+    const empty = reviewDomainChange({ ...value, resolverSnapshots: pair('Resolver', false) }, NOW);
+    assert.equal(empty.gate.pass, false);
+    assert.match(empty.gate.reasons.join(' '), /resolver query evidence/u);
+    assert.equal(reviewDomainChange({ ...value, resolverSnapshots: pair('Resolver', true) }, NOW).gate.pass, true);
+  });
+
   test('future authority and resolver observations retain provenance but cannot establish agreement', () => {
     const samples = (role: string) => ['A', 'B', 'C'].map(label => ({
       label: `${role} ${label}`, source: 'fixture', state: 'observed', observedAt: NOW,

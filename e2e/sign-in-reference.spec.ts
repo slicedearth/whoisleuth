@@ -158,7 +158,7 @@ test('a complete scope list is compared beside an unrelated omitted parameter, a
   const requests: string[] = [];
   await page.route(url => isLookupEndpointUrl(url.href) || url.hostname.endsWith('.example'), route => { requests.push(route.request().url()); return route.abort(); });
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   const clipped = Array.from({ length: 65 }, (_, index) => `scope.${index}`).join('%20');
   await intake.getByLabel('Text to review').fill([

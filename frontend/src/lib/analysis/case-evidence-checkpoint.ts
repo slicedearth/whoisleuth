@@ -30,7 +30,7 @@ import {
 } from '../../../../packages/evidence/registration-nameservers.mts';
 import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../../../../packages/evidence/registry-dates.mts';
 import { lookupTlsScope, tlsPublicKeyDigest } from '../../../../packages/evidence/lookup-tls-observation.mts';
-import { dnsAddressFamilyEvidence, dnsQueryLimited, dnsQueryState, lookupMxObservation } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, dnsAnswerContradicted, dnsQueryLimited, dnsQueryState, lookupMxObservation } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 // This bounded selection accommodates separately attributed registration and
 // DNS fields; it is not a baseline count of the current projection.
@@ -405,7 +405,8 @@ export function buildLookupCheckpointFacts(
     const query = fact.field === 'dns.nameservers' ? 'ns'
       : ['dns.caa', 'dns.spf', 'dns.dmarc'].includes(fact.field) ? fact.field.slice(4) : null;
     const diagnostic = query && record(dns.diagnostics)[query] != null ? record(record(dns.diagnostics)[query]) : null;
-    const state = diagnostic ? dnsQueryState(diagnostic) : fact.sourceState;
+    const state = !diagnostic ? fact.sourceState
+      : dnsAnswerContradicted(diagnostic, record(dns.records)[query!]) ? 'error' : dnsQueryState(diagnostic);
     const wrongHost = fact.category === 'tls' && !tlsScoped;
     // A limited answer supports the values it returned. Only a complete empty answer supports an absence.
     const limitedQuery = query !== null && dnsQueryLimited(dns, query);

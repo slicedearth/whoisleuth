@@ -368,6 +368,35 @@ describe('discovery observation snapshots', () => {
     }
   });
 
+  test('newly usable components establish baselines without inventing changes or agreement', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-baseline-'));
+    const snapshot = path.join(directory, 'observed.json');
+    const selected = candidates().slice(0, 1);
+    const next = (item: BulkLookupResult, day: number) => updateDiscoveryObservationSnapshot(
+      snapshot, selected, [item], { deep: true, resolverServers: [] }, `2026-08-0${day}T00:00:00.000Z`);
+    try {
+      const failed: BulkLookupResult = { index: 0, query: 'one.example', ok: false, error: 'timeout' };
+      await next(failed, 1);
+      const partial = success(0, 'one.example', 'registered', true);
+      assert.ok(partial.ok);
+      (partial.result as ReturnType<typeof compactResult>).availability.dns.status = 'partial';
+      const registered = success(0, 'one.example');
+      for (const recovered of [await next(partial, 2), await next(registered, 3)]) {
+        assert.deepEqual(recovered.changed, []);
+        assert.equal(recovered.unchanged, 0);
+        assert.match(recovered.limitations.join(' '), /newly usable component: 1/u);
+      }
+      assert.equal((await next(registered, 4)).unchanged, 1);
+      await next(failed, 5);
+      const changed = await next(success(0, 'one.example', 'available'), 6);
+      assert.deepEqual(changed.changed[0]?.changes, [{ field: 'availabilityState', before: 'registered', after: 'available' }]);
+      const mismatched = JSON.stringify({ ...JSON.parse(await readFile(snapshot, 'utf8')), observations: [], observationCount: 0 });
+      await writeFile(snapshot, mismatched);
+      await assert.rejects(next(registered, 7), /members do not match/u);
+      assert.equal(await readFile(snapshot, 'utf8'), mismatched);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
   test('resumed older observations cannot roll newer component baselines backwards', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-observed-order-'));
     const snapshot = path.join(directory, 'observed.json');
@@ -452,6 +481,39 @@ describe('discovery observation snapshots', () => {
       assert.equal(observation.dns.status, 'success');
       assert.equal(observation.dnsObservedAt, '2026-08-01T00:00:00.000Z');
       assert.equal(observation.registrationObservedAt, '2026-08-02T00:00:00.000Z');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('DNS answers without a usable time are not dated by the attempt, and never replace dated ones', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-observed-undated-'));
+    const selected = candidates().slice(0, 1), configuration = { deep: true, resolverServers: [] };
+    const query = { status: 'success', detail: 'records' };
+    const check = (address: string, clock: Readonly<Record<string, unknown>>) => {
+      const item = success(0, 'one.example');
+      assert.ok(item.ok);
+      const { availability } = item.result as { availability: Record<string, unknown> };
+      Object.assign(availability, { hasNullMx: false, hasSpf: true, hasDmarc: true, dns: { source: 'dns', truncated: false,
+        diagnostics: { a: query, spf: query, dmarc: query }, records: { a: [address], aaaa: [], ns: [], mx: [], spf: ['v=spf1 -all'], dmarc: ['v=DMARC1; p=none'] }, ...clock } });
+      return item;
+    };
+    const dated = (day: number) => ({ status: 'success', complete: true, observedAt: `2026-08-0${day}T00:00:00.000Z` });
+    const undated = { status: 'partial', complete: false, observedAt: null };
+    try {
+      for (const [name, first] of [['kept', dated(1)], ['empty', undated]] as const) {
+        const snapshot = path.join(directory, `${name}.json`);
+        const read = async (item: BulkLookupResult, day: number) => {
+          const { changed } = await updateDiscoveryObservationSnapshot(snapshot, selected, [item], configuration, `2026-08-0${day}T00:00:00.000Z`);
+          const { dnsObservedAt, latestDnsState, dns } = JSON.parse(await readFile(snapshot, 'utf8')).observations[0];
+          return [dnsObservedAt, latestDnsState, dns.a[0], changed.length];
+        };
+        const known = first !== undated;
+        assert.deepEqual(await read(check('192.0.2.1', first), 1), [known ? '2026-08-01T00:00:00.000Z' : null, known ? 'success' : 'partial', '192.0.2.1', 0]);
+        assert.deepEqual(await read(check('192.0.2.2', undated), 2), [known ? '2026-08-01T00:00:00.000Z' : null, 'partial', '192.0.2.1', 0]);
+        // The next dated answer is compared with the last dated one, where there is one.
+        assert.deepEqual(await read(check('192.0.2.2', dated(3)), 3), ['2026-08-03T00:00:00.000Z', 'success', '192.0.2.2', known ? 1 : 0]);
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -561,9 +623,9 @@ describe('discover-scan runner', () => {
   test('metadata CSV preserves a partial exit and emits events only on stderr', async () => {
     const stdout = capture();
     const stderr = capture();
-    let requests = 0;
+    let requests = 0, tick = 0;
     const code = await runCli(['discover-scan', 'brand.example', '--scan-limit', '2', '--csv-with-metadata', '--events'], {
-      stdout: stdout.stream, stderr: stderr.stream, now: () => '2026-08-02T00:00:00.000Z',
+      stdout: stdout.stream, stderr: stderr.stream, now: () => new Date(Date.UTC(2026, 7, 2, 0, 0, tick++)).toISOString(),
       loadTyposquatGenerator: async () => ({
         MAX_GENERATION_TLDS: 20, MUTATION_FAMILY_IDS: ['character_omission'],
         MUTATION_LABELS: { character_omission: 'Character omission' },
@@ -579,6 +641,9 @@ describe('discover-scan runner', () => {
     });
     assert.equal(code, EXIT_CODES.PARTIAL_FAILURE);
     assert.equal(requests, 2);
+    const clocks = [...stdout.value().matchAll(/,(\d{4}-[^,]+Z),(\d{4}-[^,]+Z),current_run,/gu)];
+    assert.equal(clocks.length, 2);
+    assert.ok(clocks.every(match => match[1]! < match[2]! && match[2] === clocks[0]![2]));
     assert.match(stdout.value(), /^domain,availability,/u);
     assert.match(stdout.value(), /,source_schema,source_version,observed_at,report_generated_at,/u);
     assert.match(stdout.value(), /,'=fixture failure,whoisleuth\.cli\.discovery-scan,/u);
@@ -611,12 +676,13 @@ describe('discover-scan runner', () => {
     const stdout = capture();
     const stderr = capture();
     const received: Array<Record<string, unknown>> = [];
+    let tick = 0;
     const code = await runCli([
       'discover-scan', 'brand.example', '--scan-limit', '2', '--resolver', '8.8.8.8', '--json',
     ], {
       stdout: stdout.stream,
       stderr: stderr.stream,
-      now: () => '2026-08-01T00:00:00.000Z',
+      now: () => new Date(Date.UTC(2026, 7, 1, 0, 0, tick++)).toISOString(),
       loadTyposquatGenerator: async () => ({
         MAX_GENERATION_TLDS: 20,
         MUTATION_FAMILY_IDS: ['character_omission'],
@@ -647,7 +713,10 @@ describe('discover-scan runner', () => {
     });
     assert.match(document.limitations.join(' '), /selected resolver applies to DNS record and delegation evidence only/iu);
     assert.ok(received.every((options) => options.fast === true && options.compact === true));
-    assert.equal(document.results[0].observedAt, '2026-08-01T00:00:00.000Z');
+    for (const result of document.results) {
+      assert.ok(result.observedAt > '2026-08-01T00:00:00.000Z');
+      assert.ok(result.observedAt < document.generatedAt);
+    }
     assert.equal(document.results[0].collectionOrigin, 'current_run');
     assert.deepEqual(document.results[0].collectionContext, {
       dnsResolver: 'analyst_selected', resolverServers: ['8.8.8.8'],
@@ -701,7 +770,7 @@ describe('discover-scan runner', () => {
       assert.ok(complete.results.every((item: Record<string, unknown>) => item.collectionOrigin === 'resumed_checkpoint'));
 
       const mixedStdout = capture();
-      let mixedCollections = 0;
+      let mixedCollections = 0, offset = 0;
       const snapshot = path.join(directory, 'observed.json');
       const mixedCode = await runCli([
         'discover-scan', 'brand.example', '--deep', '--scan-limit', '2', '--resolver', '8.8.8.8',
@@ -709,7 +778,7 @@ describe('discover-scan runner', () => {
       ], {
         stdout: mixedStdout.stream,
         stderr: capture().stream,
-        now: () => generatedAt,
+        now: () => new Date(Date.parse(generatedAt) + offset++).toISOString(),
         loadTyposquatGenerator: generator,
         classifyQuery: classified,
         createBulkCheckpointWriter: async () => ({
@@ -724,14 +793,16 @@ describe('discover-scan runner', () => {
       const mixed = JSON.parse(mixedStdout.value());
       assert.equal(mixed.results[0].observedAt, retainedAt);
       assert.equal(mixed.results[0].collectionOrigin, 'resumed_checkpoint');
-      assert.equal(mixed.results[1].observedAt, generatedAt);
+      assert.ok(mixed.results[1].observedAt > generatedAt);
+      assert.ok(mixed.results[1].observedAt < mixed.generatedAt);
       assert.equal(mixed.results[1].collectionOrigin, 'current_run');
       const stored = JSON.parse(await readFile(snapshot, 'utf8'));
       assert.equal(stored.observations[0].registrationObservedAt, retainedAt);
       assert.equal(stored.observations[0].dnsObservedAt, retainedAt);
       assert.equal(stored.observations[0].latestAttemptAt, retainedAt);
       assert.equal(stored.observations[0].collectionOrigin, 'resumed_checkpoint');
-      assert.equal(stored.observations[1].latestAttemptAt, generatedAt);
+      assert.equal(stored.generatedAt, mixed.generatedAt);
+      assert.equal(stored.observations[1].latestAttemptAt, mixed.results[1].observedAt);
       assert.equal(stored.observations[1].collectionOrigin, 'current_run');
       assert.equal(stored.observations[1].latestAttemptState, 'error');
       assert.equal(stored.observations[1].observedAt, null);

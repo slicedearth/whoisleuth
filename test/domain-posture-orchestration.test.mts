@@ -9,6 +9,8 @@ import {
 import { requiredValue } from './value-assertions.mts';
 import { parseRdap } from '../lib/rdap.mts';
 import { formatTerminalPosture } from '../cli/formatters/terminal.mts';
+import { parseDomainPostureHttpResponse } from '../frontend/src/lib/analysis/client-response-contracts.ts';
+import { MAX_POSTURE_CHECK_RECORDS, MAX_POSTURE_RECORD_LENGTH } from '../packages/evidence/domain-posture-context.mts';
 
 const OBSERVED_AT = '2026-08-30T02:30:00.000Z';
 
@@ -29,6 +31,8 @@ function registryRecord(overrides: Readonly<Record<string, unknown>> = {}) {
   return {
     fetchedAt: OBSERVED_AT,
     parsed: {
+      domain: 'example.test',
+      nameserversTruncated: false,
       dnssec: 'Signed',
       statuses: ['client transfer prohibited'],
       statusesTruncated: false,
@@ -99,6 +103,46 @@ function checkById(
 }
 
 describe('domain-posture collection orchestration', () => {
+  test('a limited policy does not invalidate the whole report or appear absent or complete', async () => {
+    for (const excess of [0, 1]) {
+      const length = MAX_POSTURE_RECORD_LENGTH + excess;
+      const policy = 'v=spf1'.padEnd(length - 4, ' ') + '-all';
+      const many = Array.from({ length: MAX_POSTURE_CHECK_RECORDS + excess }, (_, index) => 'v=spf1 ip4:192.0.2.' + index + ' -all');
+      for (const records of [[policy.match(/.{1,255}/gu)], many]) {
+        const fixture = fixtureDependencies({
+          txt: { 'example.test': ['unrelated', ...records] }, mx: [{ priority: 10, exchange: 'mail.example.test' }],
+        });
+        const result = await checkDomainPosture('example.test', {}, fixture.dependencies);
+        const parsed = parseDomainPostureHttpResponse(JSON.parse(JSON.stringify(result)), 'example.test');
+        assert.ok(parsed.ok);
+        assert.equal(checkById(result, 'mx').status, 'pass');
+        const spf = checkById(result, 'spf');
+        if (excess) {
+          assert.equal(spf.status, 'info');
+          assert.match(spf.detail, /incomplete/u);
+          assert.deepEqual(spf.records, []);
+          assert.notEqual(result.spfExpansion.state, 'complete');
+        } else {
+          assert.equal(spf.status, records === many ? 'danger' : 'pass');
+          assert.equal(spf.records.length, records.length);
+        }
+      }
+    }
+  });
+
+  test('malformed exchangers qualify the primary check, inbound policies and defensive profile together', async () => {
+    for (const record of [{ priority: 10, exchange: 'bad host' }, {}, null, { priority: 9, exchange: '.' }]) {
+      const fixture = fixtureDependencies({ mx: [record] });
+      const report = await checkDomainPosture('example.test', { mailProtectionProfile: 'defensive_no_mail' }, fixture.dependencies);
+      const mx = checkById(report, 'mx');
+      assert.equal(mx.sourceContext?.state, 'partial');
+      assert.equal(mx.status, 'info');
+      assert.match(mx.detail, /incomplete/u);
+      for (const id of ['mta_sts', 'tls_rpt']) assert.match(checkById(report, id).detail, /applicability is unknown/iu);
+      assert.equal(checkById(report, 'defensive_mail_profile').status, 'info');
+    }
+  });
+
   test('preserves failed MX and malformed RDAP DS uncertainty through collection and terminal output', async () => {
     const parsed = parseRdap('domain', { ldhName: 'example.test', secureDNS: { delegationSigned: false,
       dsData: [{ keyTag: 1234, algorithm: 8, digestType: 2, digest: 'not-hex' }] } });
@@ -384,6 +428,36 @@ describe('domain-posture collection orchestration', () => {
     });
     await checkDomainPosture('example.test', {}, unadvertised.dependencies);
     assert.equal(unadvertised.calls.some((call) => call.startsWith('MTA-STS ')), false);
+  });
+
+  test('reports DNS independently of the registry publisher, whole answer and individual set limits', async () => {
+    const ns = ['ns1.example.net', 'ns2.example.net'];
+    const short = { nameservers: ns.slice(0, 1) };
+    for (const rdap of [null, new Error('No response'), registryRecord({ ...short, domain: 'other.test' }),
+      registryRecord({ ...short, domain: null }), registryRecord({ ...short, serverTruncated: true }),
+      { ...registryRecord(short), complete: false }]) {
+      const report = await checkDomainPosture('example.test', {}, fixtureDependencies({ ns, rdap }).dependencies);
+      const check = checkById(report, 'nameservers');
+      assert.equal(check.status, 'pass');
+      assert.deepEqual(check.records, ns);
+      assert.match(check.detail, /comparison unavailable.*DS count unavailable/u);
+      assert.match(formatTerminalPosture(report), /DS count unavailable/u);
+      for (const id of ['dnssec', 'dnssec_delegation_consistency', 'registration_lock']) {
+        assert.equal(checkById(report, id).status, 'info');
+      }
+    }
+    for (const limited of ['ns', 'ds', 'neither']) {
+      const parsed = parseRdap('domain', {
+        ldhName: 'example.test',
+        nameservers: [{ ldhName: ns[0] }, ...(limited === 'ns' ? [{}] : [])],
+        secureDNS: { delegationSigned: false, dsData: limited === 'ds' ? [{}] : [] },
+      });
+      const report = await checkDomainPosture('example.test', {}, fixtureDependencies({ ns, rdap: { parsed } }).dependencies);
+      const check = checkById(report, 'nameservers');
+      assert.equal(check.status, limited === 'ns' ? 'pass' : 'warning');
+      assert.equal(check.detail.includes('comparison unavailable'), limited === 'ns');
+      assert.match(check.detail, limited === 'ds' ? /DS count unavailable/u : /0 registry DS records/u);
+    }
   });
 
   test('preserves DNS and RDAP nameserver disagreement as a review warning', async () => {

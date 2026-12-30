@@ -117,7 +117,7 @@ function normaliseTestPath(value: unknown, label = 'Timing file'): string {
   return value;
 }
 
-function normalisePlaywrightTestPath(value: unknown): string {
+export function normalisePlaywrightTestPath(value: unknown): string {
   if (typeof value !== 'string') throw new TypeError('Playwright test file must be a string.');
   const normalized = value.replaceAll('\\', '/');
   const candidate = path.isAbsolute(value)
@@ -278,25 +278,14 @@ export function readVerificationTimingProfile(): VerificationTimingProfile {
   return parseVerificationTimingProfile(readFileSync(profilePath));
 }
 
-export function buildBalancedBrowserShardPlan(
-  profile: VerificationTimingProfile,
-  shardCount = VERIFICATION_BROWSER_SHARD_COUNT,
-  inventory: readonly string[] = readVerificationTestInventory(),
-): VerificationBrowserShardPlan {
+/** Whole specifications stay together. Allocate the longest jobs first, with stable tie breaks. */
+export function balanceBrowserSpecifications(
+  browser: readonly Readonly<{ file: string; weightMs: number }>[],
+  shardCount: number,
+): readonly VerificationBrowserShard[] {
   if (!Number.isSafeInteger(shardCount) || shardCount < 1 || shardCount > 16) {
     throw new TypeError('Browser shard count must be between 1 and 16.');
   }
-  const inventoryFingerprint = verificationTestInventoryFingerprint(inventory);
-  const measured = new Map(profile.files.map((item) => [item.file, item]));
-  const estimate = (lane: VerificationTimingLane): number => {
-    const weights = profile.files.filter((item) => item.lane === lane
-      && (lane !== 'browser' || isPlaywrightFunctionalSpec(item.file))).map((item) => item.weightMs);
-    return weights.length ? median(weights) : 1;
-  };
-  const browserEstimate = estimate('browser');
-  const browser = inventory.filter(isPlaywrightFunctionalSpec).map((file) => ({
-    file, weightMs: measured.get(file)?.weightMs ?? browserEstimate,
-  }));
   if (browser.length < shardCount) throw new TypeError('Browser inventory is smaller than the requested shard count.');
   const working = Array.from({ length: shardCount }, (_, index) => ({ shard: index + 1, files: [] as string[], weight: 0 }));
   for (const item of [...browser].sort((left, right) => right.weightMs - left.weightMs || left.file.localeCompare(right.file))) {
@@ -314,6 +303,26 @@ export function buildBalancedBrowserShardPlan(
     files: Object.freeze([...item.files].sort()),
     plannedWeightMs: item.weight,
   }));
+  return Object.freeze(shards);
+}
+
+export function buildBalancedBrowserShardPlan(
+  profile: VerificationTimingProfile,
+  shardCount = VERIFICATION_BROWSER_SHARD_COUNT,
+  inventory: readonly string[] = readVerificationTestInventory(),
+): VerificationBrowserShardPlan {
+  const inventoryFingerprint = verificationTestInventoryFingerprint(inventory);
+  const measured = new Map(profile.files.map((item) => [item.file, item]));
+  const estimate = (lane: VerificationTimingLane): number => {
+    const weights = profile.files.filter((item) => item.lane === lane
+      && (lane !== 'browser' || isPlaywrightFunctionalSpec(item.file))).map((item) => item.weightMs);
+    return weights.length ? median(weights) : 1;
+  };
+  const browserEstimate = estimate('browser');
+  const browser = inventory.filter(isPlaywrightFunctionalSpec).map((file) => ({
+    file, weightMs: measured.get(file)?.weightMs ?? browserEstimate,
+  }));
+  const shards = balanceBrowserSpecifications(browser, shardCount);
   const weights = shards.map((item) => item.plannedWeightMs);
   const maximum = Math.max(...weights);
   const minimum = Math.min(...weights);
@@ -325,7 +334,7 @@ export function buildBalancedBrowserShardPlan(
     shardCount,
     setupFiles: Object.freeze([...setup].sort()),
     setupWeightMs: setup.reduce((sum, file) => sum + (measured.get(file)?.weightMs ?? estimate('browser_setup')), 0),
-    shards: Object.freeze(shards),
+    shards,
     totalPlannedWeightMs: total,
     unavoidableImbalanceMs: maximum - minimum,
     imbalanceRatio: total === 0 ? 0 : Number(((maximum - minimum) / (total / shardCount)).toFixed(6)),

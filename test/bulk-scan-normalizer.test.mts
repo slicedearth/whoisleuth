@@ -9,6 +9,8 @@ import {
 import { fromBulkSessionResult, toBulkSessionResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
 import { buildBulkDomainComparison } from '../frontend/src/lib/analysis/bulk-domain-comparison.ts';
 import { normalizeBulkSessionResult } from '../frontend/src/lib/analysis/bulk-session-model.ts';
+import { buildBulkResultDisplayRows } from '../frontend/src/lib/analysis/bulk-route-model.ts';
+import { eligibleLookupDate } from '../lib/lookup-key-facts.mts';
 import type { CompactLookupHttpResponse } from '../frontend/src/lib/analysis/lookup-response.ts';
 
 test('DNS comparison uses qualified live queries without upgrading lost or contradictory evidence after compaction', () => {
@@ -72,7 +74,7 @@ describe('Bulk scan normalizer', () => {
       assert.equal(result.opportunity, null);
       assert.equal(result.saved.scanDepth, 'deep');
       assert.equal(result.saved.profileContext.sourceState, state);
-      assert.equal(result.saved.faviconMatch, state === 'ready' ? false : null);
+      assert.equal(result.saved.faviconMatch, null);
       assert.deepEqual(result.sourceCoverage, [{ source: 'lookup', state: 'error' }]);
       assert.deepEqual(result.mutationTypes, ['dictionary']);
       assert.equal(result.registrant, null);
@@ -93,6 +95,22 @@ describe('Bulk scan normalizer', () => {
       } as const satisfies CompactLookupHttpResponse;
       const row = normalizeBulkScanResult(body, context);
       assert.equal(row.saved.observedAt, observedAt === '2026-08-01T01:00:00+01:00' ? '2026-08-01T00:00:00.000Z' : null);
+    }
+  });
+
+  test('unknown and observed password flags survive display, save and reopen', () => {
+    const targetDomain = 'candidate.example';
+    for (const flag of [true, false, null, undefined]) {
+      const row = normalizeBulkScanResult({
+        availability: { applicable: true, domain: targetDomain, state: 'registered', confidence: 'high',
+          ...(flag !== undefined ? { hasPasswordField: flag } : {}) },
+        diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+      }, { targetDomain, mode: 'deep', profile: null, candidate: null });
+      const stored = normalizeBulkSessionResult(JSON.parse(JSON.stringify(toBulkSessionResult(row))));
+      assert.ok(stored);
+      for (const value of [row, row.saved, stored, fromBulkSessionResult(stored)]) {
+        assert.equal(value.hasPasswordField, flag ?? null);
+      }
     }
   });
 
@@ -162,8 +180,8 @@ describe('Bulk scan normalizer', () => {
     assert.equal(result.saved.profileContext.sourceState, 'ready');
     assert.equal(result.saved.profileContext.activeProfileId, null);
     assert.equal(result.saved.hasActiveBrandProfile, false);
-    assert.equal(result.faviconMatch, false);
-    assert.equal(result.reusesOfficialAssets, false);
+    assert.equal(result.faviconMatch, null);
+    assert.equal(result.reusesOfficialAssets, null);
     assert.ok(result.risk !== null && result.risk > 0);
     assert.ok(result.saved.riskModelVersion !== null);
     assert.ok(result.saved.riskFactors.length > 0);
@@ -175,8 +193,33 @@ describe('Bulk scan normalizer', () => {
     assert.equal(persisted.riskModelVersion, result.saved.riskModelVersion);
     assert.deepEqual(persisted.riskFactors, result.saved.riskFactors);
     assert.equal(persisted.trusted, null);
-    assert.equal(persisted.faviconMatch, false);
+    assert.equal(persisted.faviconMatch, null);
     assert.deepEqual(persisted.relationship.officialAssetHosts, []);
+  });
+
+  test('a DNS collection without a usable time reaches no mail flag, score or explanation, beside other evidence', () => {
+    const query = { status: 'success', detail: 'records' };
+    const read = (clock: Readonly<Record<string, unknown>>) => normalizeBulkScanResult({
+      availability: {
+        applicable: true, domain: 'candidate.example', state: 'registered', confidence: 'high', activityStatus: 'active',
+        hasPasswordField: true, phishingLanguageMatch: true, hasMx: true, hasNullMx: false, hasSpf: true, hasDmarc: false,
+        dns: { source: 'dns', truncated: false, diagnostics: { mx: query, spf: query, dmarc: { status: 'not_found', detail: 'no_data' } },
+          records: { mx: [{ priority: 10, exchange: 'mx.candidate.example' }], spf: ['v=spf1 -all'], dmarc: [] }, ...clock },
+      },
+      diagnostics: { rdap: { status: 'complete' }, availability: { status: 'complete' } },
+    } as unknown as CompactLookupHttpResponse, { targetDomain: 'candidate.example', mode: 'deep', profile: null, candidate: null });
+    const flags = ({ saved: { hasMx, hasSpf, hasDmarc } }: ReturnType<typeof read>) => [hasMx, hasSpf, hasDmarc];
+    const dated = read({ status: 'success', complete: true, observedAt: '2026-10-01T00:00:00.000Z' });
+    assert.deepEqual(flags(dated), [true, true, false]);
+    assert.ok(dated.risk);
+    const refused = read({ status: 'partial', complete: false, observedAt: null });
+    assert.deepEqual(flags(refused), [null, null, null]);
+    assert.deepEqual([refused.risk, refused.saved.riskScore, refused.saved.riskModelVersion, refused.saved.riskFactors], [null, null, null, []]);
+    assert.equal(refused.hasPasswordField, true, 'the page evidence stays');
+    assert.equal(normalizeBulkSessionResult(toBulkSessionResult(refused))?.risk, null);
+    // An older partial answer that never recorded a time keeps the score that it always had.
+    const older = read({ status: 'partial', complete: false });
+    assert.deepEqual([flags(older), older.risk], [flags(dated), dated.risk]);
   });
 
   test('persists null rather than negative profile conclusions when profile context is unavailable', () => {
@@ -342,4 +385,31 @@ test('Bulk qualifies the creation date by the registration source that supplied 
     assert.equal(limited.registrationCreation, null);
   }
   assert.equal(Object.hasOwn(toBulkSessionResult(qualified), 'registrationCreation'), false);
+});
+
+test('the creation date in the Bulk list is the date and source that Lookup supports, or a dash', () => {
+  const observedAt = '2026-03-01T00:00:00.000Z', rdapDate = '2024-03-01T09:30:00.000Z', whoisDate = '2020-01-05T00:00:00.000Z';
+  const domain = 'candidate.example';
+  const complete = { status: 'complete' }, failed = { status: 'error' }, partial = { status: 'partial', complete: false };
+  const read = (source: string | undefined, created: string, rdap: object, whois: object) => {
+    const body = { observedAt,
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high', createdDateIso: created, ...(source ? { source } : {}) },
+      diagnostics: { version: 7, rdap, whois, availability: { status: 'complete' } },
+      whoisDates: { domainName: domain, createdDateIso: whoisDate, expiryDateIso: null },
+    } as unknown as CompactLookupHttpResponse;
+    const row = normalizeBulkScanResult(body, { targetDomain: domain, mode: 'deep', profile: null, candidate: null });
+    const expected = eligibleLookupDate({ type: 'domain', registrableDomain: domain, observedAt, availability: body.availability,
+      diagnostics: body.diagnostics, whois: { parsed: body.whoisDates } }, 'createdDate')?.value ?? null;
+    assert.equal(row.saved.createdDate, expected && new Date(expected).toISOString());
+    const reopened = fromBulkSessionResult(normalizeBulkSessionResult(toBulkSessionResult(row))!);
+    const [shown, afterReload] = [row, reopened].map((visible) => buildBulkResultDisplayRows({ visibleResults: [visible], allResults: [visible],
+      shortlistedDomains: new Set(), caseByDomain: new Map(), reviewStateByDomain: new Map(), mutationLabels: {} })[0]!.created);
+    assert.deepEqual(afterReload, shown, 'a saved session keeps the date and its source');
+    return shown && [shown.date, shown.source];
+  };
+  assert.deepEqual(read('rdap', rdapDate, complete, complete), ['2024-03-01', 'RDAP'], 'conflicting publications are not mixed');
+  assert.deepEqual(read('whois', whoisDate, failed, complete), ['2020-01-05', 'WHOIS']);
+  assert.equal(read('rdap', rdapDate, partial, failed), null, 'an incomplete source supports no date');
+  assert.equal(read('rdap', '2026-04-01T00:00:00.000Z', complete, failed), null, 'a date after the check is not used');
+  assert.equal(read('rdap', 'unknown', complete, failed), null);
 });

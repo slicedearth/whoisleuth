@@ -1,4 +1,5 @@
 import { hammingDistanceHex, isInformativePerceptualHash } from './perceptual-hash-comparison.mts';
+import { isWebCollectionQuality } from '../evidence/collection-quality.mts';
 
 export type BrandProfileSignalProfile = Readonly<{
   officialDomains: readonly string[];
@@ -82,22 +83,26 @@ function evaluateSignals(
   match: ReturnType<typeof prepareDomainMatch>,
 ): Readonly<{
   trusted: 'official' | 'partner' | 'allowlisted' | null;
-  faviconMatch: boolean;
-  faviconNearMatch: boolean;
-  reusesOfficialAssets: boolean;
+  faviconMatch: boolean | null;
+  faviconNearMatch: boolean | null;
+  reusesOfficialAssets: boolean | null;
 }> {
   const trusted = match(domain)?.kind ?? null;
-  if (!profile || trusted) return { trusted, faviconMatch: false, faviconNearMatch: false, reusesOfficialAssets: false };
-  const exact = Boolean(evidence.faviconHash && profile.officialFaviconHash && evidence.faviconHash === profile.officialFaviconHash);
+  if (!profile || trusted) return { trusted, faviconMatch: null, faviconNearMatch: null, reusesOfficialAssets: null };
+  const exact = typeof evidence.faviconHash === 'string' && evidence.faviconHash && profile.officialFaviconHash
+    ? evidence.faviconHash === profile.officialFaviconHash : null;
   const distance = !exact && isInformativePerceptualHash(evidence.faviconPHash) && isInformativePerceptualHash(profile.officialFaviconPHash)
     ? hammingDistanceHex(evidence.faviconPHash, profile.officialFaviconPHash)
     : null;
-  const reused = Array.isArray(evidence.externalAssetHosts)
-    && evidence.externalAssetHosts.some((host: unknown) => typeof host === 'string' && match(host)?.kind === 'official');
+  const assets = evidence.externalAssetHosts;
+  const reused = Array.isArray(assets) && assets.some(host => typeof host === 'string' && match(host)?.kind === 'official');
+  const assetsChecked = profile.officialDomains.length > 0 && Array.isArray(assets)
+    && isWebCollectionQuality(evidence.webCollectionQuality) && evidence.webCollectionQuality.page === 'complete'
+    && assets.every(host => typeof host === 'string' && host.length > 0);
   return {
     trusted: null,
     faviconMatch: exact,
-    faviconNearMatch: !exact && distance !== null && distance <= 8,
-    reusesOfficialAssets: reused,
+    faviconNearMatch: distance === null ? null : distance <= 8,
+    reusesOfficialAssets: reused || assetsChecked ? reused : null,
   };
 }

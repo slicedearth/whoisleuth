@@ -27,7 +27,7 @@
         {#each overview.bars as { period, count } (period.start)}
           {const active = $derived(!!selected && selected !== 'undated' && period.start === selected.start && period.end === selected.end)}
           <button type="button" aria-pressed={active} disabled={count === 0 && !active}
-            aria-label={period.label + ' UTC · ' + count + (count === 1 ? ' record' : ' records')}
+            aria-label={period.label + ' ' + count + (count === 1 ? ' record' : ' records') + ' · UTC'}
             onclick={() => choose(active ? null : period)}>
             <span class="range">{period.label}</span>
             <strong>{count}</strong>

@@ -134,7 +134,7 @@
   fieldset{display:grid;gap:7px;margin:0;padding:13px;border:1px solid var(--border);border-radius:var(--radius-sm)}
   legend{padding:0 6px;font:700 var(--text-xs) var(--mono)}
   fieldset label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:start;padding:10px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);font-size:var(--text-xs);line-height:1.45}
-  fieldset label:hover,fieldset label.selected{border-color:var(--border-strong);background:var(--panel-raised);color:var(--text)}
+  fieldset label:hover{border-color:var(--border-strong);background:var(--panel-raised);color:var(--text)}fieldset label.selected{background:var(--selection-surface);color:var(--text);box-shadow:inset 3px 0 var(--interface-accent)}
   fieldset input{margin-top:2px}
   .feedback,.completion{padding:14px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .045)}
   .feedback.correct,.completion{border-left-color:var(--accent2);background:rgb(var(--accent2-rgb) / .045)}

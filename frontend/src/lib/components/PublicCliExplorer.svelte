@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
   import CommandTokens from './CommandTokens.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import PublicExampleGallery from './PublicExampleGallery.svelte';
-  import { findCommands, suggestCommand } from '#lib/command-search.ts';
+  import { findCommands, matchedCommandTasks, suggestCommand } from '#lib/command-search.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
   import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
   import { CLI_REFERENCE_FILTER_KEYS, CLI_REFERENCE_NETWORK_LABELS, commandReferenceSections, resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
@@ -282,13 +282,20 @@
     return index < 0 ? null : filtered[index + direction] ?? null;
   }
 
-  onMount(() => {
-    function openHashCommand() {
-      const selected = resolveCommandReferenceHash(location.hash);
-      if (selected) void revealCommand(selected.id, selected.anchor);
-      else clearCommandSelection();
-    }
+  function openHashCommand() {
+    const selected = resolveCommandReferenceHash(location.hash);
+    if (selected) void revealCommand(selected.id, selected.anchor);
+    else clearCommandSelection();
+  }
 
+  // Same-page search uses routed navigation, which need not emit a native hashchange.
+  afterNavigate(({ from, to }) => {
+    if (!from || !to || from.url.pathname !== to.url.pathname || changingCommand || from.url.hash === to.url.hash) return;
+    readFiltersFromLocation();
+    openHashCommand();
+  });
+
+  onMount(() => {
     readFiltersFromLocation();
     urlSyncReady = true;
     openHashCommand();
@@ -392,6 +399,7 @@
         <p>{labelToken(command.group)} · {command.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</p>
         <h2 id="selected-command-title"><code>{command.id}</code></h2>
         <p class="command-purpose">{command.summary}</p>
+        {#if command.tasks.length}<ul class="command-tasks" aria-label={`Common uses of ${command.id}`}>{#each command.tasks as task}<li>{task}.</li>{/each}</ul>{/if}
         <nav class="command-contents" aria-label={`${command.id} command sections`}>
           {#each commandReferenceSections(command.id) as section}<a href={section.href}>{section.label}</a>{/each}
         </nav>
@@ -477,6 +485,7 @@
               <span class="command-copy">
                 <span class="command-identity"><code>{command.id}</code><small>{labelToken(command.group)} · {command.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</small></span>
                 <span class="command-summary" id={`command-summary-${command.id}`}>{command.summary}</span>
+                {#each matchedCommandTasks(query, command.tasks) as task}<span class="command-summary">{task}.</span>{/each}
               </span>
               <span class={['command-action', { 'sr-only': loadingId !== command.id }]}>{loadingId === command.id ? 'Loading…' : 'View command'}</span>
             </a>
@@ -553,7 +562,7 @@
   .command-index a[aria-current]{box-shadow:inset 3px 0 var(--interface-accent);background:var(--selection-surface)}
   @container catalogue (min-width:55rem){
     .reading-command .explorer-layout{display:grid;grid-template-columns: minmax(15rem,27%) minmax(0,1fr);gap:20px;align-items:start}
-    .reading-command .filter-pane{display:flex;flex-direction:column;position:sticky;top:var(--reference-anchor-offset);max-height:calc(100dvh - var(--reference-anchor-offset) - 1rem);min-width:0;overflow:auto}
+    .reading-command .filter-pane{display:flex;flex-direction:column;position:sticky;top:calc(var(--public-header-height, 80px) + var(--reference-anchor-offset));max-height:calc(100dvh - var(--public-header-height, 80px) - var(--reference-anchor-offset) - 1rem);min-width:0;overflow:auto}
     .reading-command .filters{position:static;grid-template-columns:minmax(0,1fr);padding:12px;gap:10px}
     .reading-command .filters :is(input,select){font-size:var(--text-xs)}
     .reading-command .example-filters summary{font-size:var(--text-xs);line-height:1.55}
@@ -563,6 +572,7 @@
   }
   @media print{.reading-command .explorer-layout{display:block}.reading-command .explorer-layout .filter-pane{display:none}}
   .command-workspace { min-width: 0; scroll-margin-top: var(--reference-anchor-offset, 24px); outline: none; }
+  .command-tasks { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--muted); font-size: var(--text-sm); }
   .command-workspace:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
   .command-detail-heading { padding: 0 0 24px; border-bottom: 1px solid var(--border); }
   .command-detail-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-bottom: 22px; }

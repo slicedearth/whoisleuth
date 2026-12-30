@@ -1,5 +1,6 @@
 import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packages/evidence/observation.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
+import { registrationContactScope } from '../packages/evidence/registration-nameservers.mts';
 import { parseLookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import { recordOrEmpty as row, recordOrNull, type UnknownRecord as Row } from './json-record.mts';
 import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
@@ -73,23 +74,27 @@ function boundCollectedRegistration(document: Row, generatedAt: string): Row {
       registrarRdapFetchedAt: registrationClockRejected('rdap', limitedRegistrar) ? '' : registrar.fetchedAt,
       whoisParsed: whois.parsed, whoisStatus: limitedDirectory.status,
       whoisQueriedAt: registrationClockRejected('whois', limitedDirectory) ? '' : directory.queriedAt,
+      contactTimes: registrationContactScope(result).contactTimes,
     });
   }
   return result;
 }
 
+/** For an observation that has no clock note of its own: withhold a refused time and say that the observation is limited. */
+export function boundObservation(value: unknown, boundary: string) {
+  const observation = recordOrNull(value);
+  if (!observation || qualifyObservationTime(observation.observedAt, boundary).timeStatus !== 'rejected') return value;
+  const notes = Array.isArray(observation.limitations) ? observation.limitations.slice(0, 9) : [];
+  return {
+    ...observation, observedAt: null, complete: false,
+    limitations: ['The observation time could not be verified at collection.', ...notes],
+  };
+}
+
 // These private arrays are never projected into a portable Lookup. Each
 // route or provider has its own observation: don't borrow its parent's time.
 function boundRelatedObservations(document: Row, generatedAt: string) {
-  function bounded(value: unknown) {
-    const observation = recordOrNull(value);
-    if (!observation || qualifyObservationTime(observation.observedAt, generatedAt).timeStatus !== 'rejected') return value;
-    const notes = Array.isArray(observation.limitations) ? observation.limitations.slice(0, 9) : [];
-    return {
-      ...observation, observedAt: null, complete: false,
-      limitations: ['The observation time could not be verified at collection.', ...notes],
-    };
-  }
+  const bounded = (value: unknown) => boundObservation(value, generatedAt);
   let result = document;
   const network = row(document.networkContext);
   const routes = network.abuseRouting;

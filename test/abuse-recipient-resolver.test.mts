@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { REGISTRAR_REPORTING_ROUTE_CATALOGUE } from '../packages/investigation/registrar-reporting-routes.mts';
 import {
   abuseRecipientKindLabel,
   resolveAbuseRecipients,
@@ -7,8 +8,8 @@ import {
 
 describe('abuse recipient resolver', () => {
   test('uses evidence-limited analyst labels without changing durable route kinds', () => {
-    assert.equal(abuseRecipientKindLabel('registrar'), 'Registrar-published contact');
-    assert.equal(abuseRecipientKindLabel('registry'), 'Registry-published contact');
+    assert.equal(abuseRecipientKindLabel('registrar'), 'Registrar contact');
+    assert.equal(abuseRecipientKindLabel('registry'), 'Registry contact');
     assert.equal(abuseRecipientKindLabel('security_txt'), 'security.txt contact');
     assert.equal(abuseRecipientKindLabel('application_platform'), 'Application-platform reporting route');
     assert.equal(abuseRecipientKindLabel('observed_edge'), 'Observed edge-service reporting route');
@@ -22,17 +23,15 @@ describe('abuse recipient resolver', () => {
     const result = resolveAbuseRecipients({
       registryInsights: {
         version: 1,
-        publications: [
-          { source: 'registry_rdap', observedAt: '2026-07-30T01:00:00.000Z' },
-          { source: 'whois', observedAt: '2026-07-30T01:01:00.000Z' },
-          { source: 'registrar_rdap', observedAt: '2026-07-30T01:02:00.000Z' },
-        ],
+        // Each route keeps its own time, whatever the stored publications say.
+        publications: ['registry_rdap', 'whois', 'registrar_rdap'].map(source => ({ source, observedAt: '2026-07-01T00:00:00.000Z' })),
         abuseRouting: [
           {
             kind: 'registrar',
             channel: 'email',
             contact: 'Abuse@Example.test',
             source: 'registrar RDAP abuse entity',
+            observedAt: '2026-07-30T01:02:00.000Z',
             limitations: ['Mailbox monitoring is not verified.'],
           },
           {
@@ -40,11 +39,9 @@ describe('abuse recipient resolver', () => {
             channel: 'url',
             contact: 'https://registry.example/report#form',
             source: 'Registry RDAP abuse entity',
+            observedAt: '2026-07-30T01:00:00.000Z',
           },
         ],
-      },
-      availabilityAbuse: {
-        email: 'abuse@example.test',
       },
       securityTxt: {
         securityTxtVersion: 1,
@@ -118,6 +115,45 @@ describe('abuse recipient resolver', () => {
     assert.equal(result.coverage.find((item) => item.kind === 'network_hosting')?.state, 'found');
   });
 
+  test('withholds a registration route without a usable time, and a destination shared by the registry and the registrar', () => {
+    const at = '2026-07-30T01:00:00.000Z';
+    const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE.find(item => item.channel === 'email')!;
+    const now = new Date(`${entry.reviewedAt}T12:00:00.000Z`);
+    const resolve = (abuseRouting: readonly Record<string, unknown>[], catalogue: Readonly<{ registrarIanaId?: unknown; registrationObservedAt?: unknown; registryContacts?: unknown }> = {}) => {
+      const { recipients, publishedRoutes } = resolveAbuseRecipients({ now, ...catalogue, registryInsights: { version: 1, abuseRouting,
+        publications: ['registry_rdap', 'registrar_rdap', 'whois'].map(source => ({ source, observedAt: at })) } });
+      return { recipients: recipients.map(item => [item.kind, item.contact, item.observedAt]), published: publishedRoutes.length };
+    };
+    const route = (kind: string, contact: string, extra: Record<string, unknown> = {}) =>
+      ({ kind, channel: 'email', contact, source: 'Registry RDAP abuse entity', observedAt: at, ...extra });
+    const { observedAt: _, ...undated } = route('registry', 'desk@example.test');
+    assert.deepEqual(resolve([undated]), { recipients: [], published: 0 }, 'missing');
+    for (const observedAt of [undefined, null, '', 'yesterday', 0]) {
+      assert.deepEqual(resolve([{ ...undated, observedAt }]), { recipients: [], published: 0 }, String(observedAt));
+    }
+    assert.deepEqual(resolve([{ ...undated, observedAt: at }]), { recipients: [['registry', 'desk@example.test', at]], published: 1 });
+    // The same address in another written form is still the same destination.
+    assert.deepEqual(resolve([route('registry', 'mailto:Desk@Example.test'), route('registrar', 'desk@example.test'), route('registrar', 'other@example.test')]),
+      { recipients: [['registrar', 'other@example.test', at]], published: 1 });
+    const telephone = (kind: string, contact: string) => route(kind, contact, { channel: 'phone' });
+    assert.deepEqual(resolve([telephone('registry', 'tel:+61-2-5550-0123'), telephone('registrar', '+61 (2) 5550.0123')]), { recipients: [], published: 0 });
+    // A country code is not inferred, and each number is shown as it was published.
+    assert.deepEqual(resolve([telephone('registry', '+61 2 5550 0123'), telephone('registrar', '02 5550 0123')]).recipients,
+      [['registrar', '02 5550 0123', at], ['registry', '+61 2 5550 0123', at]]);
+    // Catalogue guidance needs the time of the answer that named the registrar, and is not counted as a published contact.
+    const registrarIanaId = entry.ianaIds[0], guidance = ['registrar', entry.contact, at];
+    assert.deepEqual(resolve([], { registrarIanaId, registrationObservedAt: at }), { recipients: [guidance], published: 0 });
+    for (const registrationObservedAt of [undefined, null, 'yesterday']) {
+      assert.deepEqual(resolve([], { registrarIanaId, registrationObservedAt }).recipients, [], String(registrationObservedAt));
+    }
+    assert.deepEqual(resolve([route('registry', entry.contact)], { registrarIanaId, registrationObservedAt: at }), { recipients: [], published: 0 });
+    // Nor does it restore an address that the registry lists as its own, even one that supplies no route.
+    for (const contact of [entry.contact, 'mailto:' + entry.contact.toUpperCase()]) {
+      assert.deepEqual(resolve([], { registrarIanaId, registrationObservedAt: at, registryContacts: [{ channel: 'email', contact }] }).recipients, [], contact);
+    }
+    assert.deepEqual(resolve([], { registrarIanaId, registrationObservedAt: at, registryContacts: [{ channel: 'email', contact: 'desk@example.test' }, null] }).recipients, [guidance]);
+  });
+
   test('rejects malformed, credential-bearing, and overlong contacts', () => {
     const result = resolveAbuseRecipients({
       registryInsights: {
@@ -126,10 +162,8 @@ describe('abuse recipient resolver', () => {
           { kind: 'registrar', contact: 'not a contact', channel: 'email' },
           { kind: 'registry', contact: 'https://user:secret@registry.example/report', channel: 'url' },
           { kind: 'registry', contact: `https://registry.example/${'a'.repeat(400)}`, channel: 'url' },
-        ],
-      },
-      availabilityAbuse: {
-        phone: '+61 (0) 1234 5678',
+          { kind: 'registrar', contact: '+61 (0) 1234 5678', channel: 'phone' },
+        ].map(route => ({ ...route, observedAt: '2026-01-01T01:02:03.000Z' })),
       },
       securityTxt: {
         securityTxtVersion: 1,

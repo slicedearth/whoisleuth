@@ -4,6 +4,7 @@ import { expect, test } from './fixtures';
 import { caseRecord, openCaseResponseWorkspace, openSeededTimelineCase } from './case-test-fixtures';
 import { currentActionFixture, openPacketWizardStep, caseWorkspaceActionStatus } from './case-response-fixtures';
 import { openCaseSection } from './console-navigation';
+import { expectCloseToRespectFocus } from './dialog-focus';
 import { expectNoHorizontalOverflow, requiredValue, useTheme } from './helpers';
 
 test('an analyst disclosure read cannot return after its Case section is replaced', { tag: '@timing-sensitive' }, async ({ page }) => {
@@ -241,6 +242,9 @@ test('printable packets preserve the exact audience projection, isolate print co
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(openReport).toBeFocused();
+  await openReport.click();
+  await expectCloseToRespectFocus(dialog, closeButton, openReport,
+    packet.getByRole('button', { name: 'Export JSON draft or authorised packet', exact: true }));
 
   await openReport.click();
   await page.emulateMedia({ media: 'print' });

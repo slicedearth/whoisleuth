@@ -14,6 +14,7 @@ import { lookupObservationHostname } from '../packages/evidence/lookup-target.mt
 import { caseEvidenceIncomparableReasons, compareCaseEvidence, normalizeSnapshot } from '../packages/cases/case-evidence-model.mts';
 import { normalizeCaseEvidencePins } from '../packages/cases/case-response-model.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import { buildLookupKeyFacts } from '../lib/lookup-key-facts.mts';
 
 const HOST = 'portal.example.test';
 const ROOT = 'example.test';
@@ -53,6 +54,32 @@ test('Deep supporting collectors examine the selected hostname without relabelli
   assert.equal(result.observationHostname, HOST);
   assert.deepEqual(result.nameservers, [], 'child resolver NS records cannot become registry nameservers');
   assert.deepEqual(result.dns.records.ns, ['ns.child.example.test']);
+});
+
+test('apex resolver nameservers do not become a registration publication on collection or replay', async () => {
+  for (const nameservers of [[], ['ns.registry.example'], ['ns.resolver.example']]) {
+    const rdap = { ...RDAP, fetchedAt: NOW, parsed: { ...RDAP.parsed, nameservers } };
+    const availability = await checkDomainAvailability(ROOT, {
+      rdapRecord: rdap,
+      collectDnsIntelligence: (hostname, options) => collectDnsIntelligence(hostname, {
+        ...options, resolvers: { ...emptyResolvers, resolveNs: async () => ['ns.resolver.example'] },
+        queryAuthority: async () => { throw new Error('Not collected'); },
+      }),
+      collectTlsIntelligence: async () => skippedTlsObservation(),
+      fetchHomepage: hostname => fetchHomepage(hostname, { fetcher: async () => new Response('Example') }),
+      fetchFaviconHash: async () => null,
+    });
+    assert.ok('nameservers' in availability);
+    assert.deepEqual(availability.nameservers, nameservers);
+    const lookup = { type: 'domain', query: ROOT, registrableDomain: ROOT, rdap, availability,
+      diagnostics: { rdap: { status: 'success', fetchedAt: NOW }, whois: { status: 'skipped' } } };
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(buildLookupEvidence(lookup)));
+    for (const facts of [buildLookupKeyFacts(lookup), replay.facts]) {
+      const selected = facts.find(fact => fact.id === 'registration.nameservers');
+      assert.equal(selected?.value, nameservers[0] ?? 'ns.resolver.example');
+      assert.equal(selected?.source, nameservers.length ? 'Registry RDAP' : 'DNS');
+    }
+  }
 });
 
 test('Fast collection and standalone registrable-domain collection keep their existing request scope', async () => {

@@ -4,26 +4,32 @@ import { describe, test } from 'node:test';
 
 import {
   defineSchemaLifecycleRegistry,
+  type SchemaLifecycleFixture,
   type SchemaLifecycleRegistry,
+  type SchemaLifecycleShape,
 } from '../packages/contracts/schema-lifecycle.mts';
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
 import {
   CASE_CONTRACT_OWNER,
   CASE_DOMAIN_COMPATIBILITY_FACADES,
   CASE_DOMAIN_RUNTIME_ADAPTERS,
+  WORKSPACE_ARCHIVE_SCHEMA,
 } from '../packages/contracts/case-portability.mts';
 import {
   WORKSPACE_CONTRACT_OWNER,
   WORKSPACE_DOMAIN_COMPATIBILITY_FACADES,
 } from '../packages/contracts/workspace-portability.mts';
+import { buildWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 import {
   assertSchemaLifecycleFixtureDiscriminator,
   buildSchemaLifecycleCompatibilityMatrix,
   discoverSchemaLifecycleSourceBindings,
+  schemaLifecycleShapeIssues,
   validateCasePortabilitySourceSnapshot,
   validateWorkspacePortabilitySourceSnapshot,
   validateSchemaLifecycleDefinitionCoverage,
 } from '../tools/schema-lifecycle-repository.mts';
+import { rewriteLifecycleSample } from './schema-lifecycle-samples.mts';
 
 const LIFECYCLE_MODULE = Object.freeze({
   file: 'packages/contracts/schema-lifecycle.mts',
@@ -57,6 +63,30 @@ function registrySource(
 
 function cloneRegistry(): Array<Record<string, unknown>> {
   return structuredClone(SCHEMA_LIFECYCLE_REGISTRY) as unknown as Array<Record<string, unknown>>;
+}
+
+function fixtureText(fixture: Pick<SchemaLifecycleFixture, 'path'>): Promise<string> {
+  return readFile(new URL(`../${fixture.path}`, import.meta.url), 'utf8');
+}
+
+type SavedArchive = Readonly<{
+  manifest: Readonly<{ sections: readonly Readonly<{ id: string; schema: string | null; version: number; recordCount: number }>[] }>;
+  sections: Readonly<Record<string, unknown>>;
+}>;
+
+/** All of an archive, except the data of sections that the other archive holds at another version. */
+function sharedArchiveContent(archive: SavedArchive, other: SavedArchive) {
+  const versions = new Map(other.manifest.sections.map((section) => [section.id, section.version]));
+  const { manifest, sections, ...envelope } = archive;
+  return {
+    ...envelope,
+    manifest: {
+      ...manifest,
+      sections: manifest.sections.map((section) => (versions.get(section.id) === section.version
+        ? { ...section, data: sections[section.id] }
+        : { id: section.id, schema: section.schema, recordCount: section.recordCount })),
+    },
+  };
 }
 
 async function casePortabilitySources() {
@@ -133,6 +163,98 @@ describe('schema lifecycle repository closure', () => {
       () => buildSchemaLifecycleCompatibilityMatrix(overbound as unknown as SchemaLifecycleRegistry),
       /aggregate bounds/u,
     );
+  });
+
+  test('the summary lists every declared earlier sample with its result, and refuses one that names none', () => {
+    const matrix = buildSchemaLifecycleCompatibilityMatrix(SCHEMA_LIFECYCLE_REGISTRY);
+    const listed = matrix.families.flatMap((family) => family.compatibility.flatMap((entry) => (
+      entry.expectedOutputs.map((link) => `${link.inputFixtureId} to ${link.expectedOutputFixtureId}`)
+    )));
+    const samples = SCHEMA_LIFECYCLE_REGISTRY.flatMap((family) => family.fixtures);
+    const declared = samples.filter((fixture) => (
+      fixture.expectation === 'normalises_to_current_output' || fixture.expectedOutputFixtureId !== null
+    ));
+    assert.ok(declared.some((fixture) => fixture.role === 'historical') && declared.some((fixture) => fixture.role === 'input'));
+    assert.deepEqual([...listed].sort(), declared.map((fixture) => `${fixture.id} to ${fixture.expectedOutputFixtureId}`).sort());
+
+    for (const id of ['browser-case-v12-public', 'workspace-archive-v5-public', 'review-session-v1', 'scheduled-monitor-v1']) {
+      const registry = cloneRegistry();
+      const fixture = registry.flatMap((family) => family.fixtures as Array<Record<string, unknown>>).find((candidate) => candidate.id === id);
+      assert.ok(fixture, id);
+      fixture.expectedOutputFixtureId = null;
+      assert.throws(
+        () => buildSchemaLifecycleCompatibilityMatrix(registry as unknown as SchemaLifecycleRegistry),
+        /migration output is missing/u,
+        id,
+      );
+    }
+  });
+
+  test('every earlier sample, opened by its real reader, becomes the exact current sample it names', async () => {
+    for (const family of SCHEMA_LIFECYCLE_REGISTRY) {
+      for (const fixture of family.fixtures) {
+        if (fixture.expectedOutputFixtureId === null) continue;
+        const target = family.fixtures.find((candidate) => candidate.id === fixture.expectedOutputFixtureId);
+        assert.ok(target, fixture.id);
+        const expected = JSON.parse(await fixtureText(target)) as Record<string, unknown>;
+        const writtenAt = String(expected.generatedAt ?? expected.exportedAt ?? '2000-01-01T00:00:00.000Z');
+        const actual = await rewriteLifecycleSample(fixture, await fixtureText(fixture), writtenAt);
+        if (fixture.schema !== WORKSPACE_ARCHIVE_SCHEMA) {
+          assert.deepEqual(actual, expected, fixture.id);
+          continue;
+        }
+        // A frozen archive keeps each section at the version it was written with,
+        // so a section that has since moved on is compared as rewritten from both.
+        assert.deepEqual(actual, await rewriteLifecycleSample(target, await fixtureText(target), writtenAt), fixture.id);
+        assert.deepEqual(
+          sharedArchiveContent(actual as SavedArchive, expected as SavedArchive),
+          sharedArchiveContent(expected as SavedArchive, actual as SavedArchive),
+          fixture.id,
+        );
+      }
+    }
+
+    // The frozen archives hold no saved records, so show that the same path carries one.
+    const writtenAt = '2026-08-22T00:00:00.000Z';
+    const store = JSON.parse(await readFile(new URL('./fixtures/case-lifecycle/browser-case-v24.json', import.meta.url), 'utf8')) as { cases: unknown[] };
+    const archive = await buildWorkspaceArchive({ cases: store.cases }, { generatedAt: writtenAt });
+    const reopened = await rewriteLifecycleSample({ id: 'populated-archive', schema: WORKSPACE_ARCHIVE_SCHEMA }, JSON.stringify(archive), writtenAt);
+    assert.equal(archive.sections.cases.cases.length, 1);
+    assert.deepEqual(reopened, JSON.parse(JSON.stringify(archive)));
+  });
+
+  test('reports each way a document departs from its declared fields', () => {
+    const shape: Pick<SchemaLifecycleShape, 'objects' | 'fixedArrays'> = {
+      objects: [
+        { path: '$', requiredKeys: ['schema', 'rows'], optionalKeys: ['summary'], alternativeRequiredKeys: [{ keys: ['savedAt', 'exportedAt'], resolution: 'first_present' }], unknownKeys: 'reject' },
+        { path: '$.rows[]', requiredKeys: ['id'], optionalKeys: ['records'], alternativeRequiredKeys: [], unknownKeys: 'reject' },
+        { path: '$.rows[].records[]', requiredKeys: [], optionalKeys: ['value'], alternativeRequiredKeys: [], unknownKeys: 'reject' },
+        { path: '$.summary', requiredKeys: ['total'], optionalKeys: [], alternativeRequiredKeys: [], unknownKeys: 'preserve_bounded' },
+      ],
+      fixedArrays: [{ path: '$.limits', values: ['one', 'two'] }],
+    };
+    const good = { schema: 'whoisleuth.test', savedAt: 'now', rows: [{ id: 'a', records: ['10 mail.example', { value: 1 }] }], summary: null };
+    const issues = (document: unknown) => schemaLifecycleShapeIssues(document, { ...shape, fixedArrays: [] });
+    assert.deepEqual(issues(good), []);
+    assert.deepEqual(issues({ ...good, summary: { total: 1, later: true } }), []);
+    const { savedAt: _savedAt, ...undated } = good;
+    const cases: readonly (readonly [unknown, string])[] = [
+      [undated, '$ is missing one of savedAt, exportedAt'],
+      [{ ...good, extra: 1 }, '$ has undeclared extra'],
+      [{ ...good, rows: [{ id: 'a' }, {}] }, '$.rows[] is missing id'],
+      [{ ...good, rows: ['a'] }, '$.rows[] is not an object'],
+      [{ ...good, rows: [{ id: 'a', records: [{ other: 1 }] }] }, '$.rows[].records[] has undeclared other'],
+      [{ ...good, summary: {} }, '$.summary is missing total'],
+    ];
+    for (const [document, issue] of cases) assert.deepEqual(issues(document), [issue]);
+    assert.ok(issues({ ...good, rows: {} }).includes('$.rows[] is not a list'));
+    assert.deepEqual(issues([]), ['$ is not an object']);
+
+    const fixed = (limits: unknown) => schemaLifecycleShapeIssues({ limits }, { objects: [], fixedArrays: shape.fixedArrays });
+    assert.deepEqual(fixed(['one', 'two']), []);
+    for (const limits of [undefined, ['one'], ['two', 'one'], ['one', 'two', 'three'], 'one']) {
+      assert.deepEqual(fixed(limits), ['$.limits does not hold its fixed list']);
+    }
   });
 
   test('binds fixture content to its declared variant discriminator', () => {

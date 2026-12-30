@@ -31,6 +31,30 @@ test('DNS presentation retains null MX and withheld family evidence without clai
     '10 mail.example.test · additional malformed or excess values withheld');
 });
 
+test('DNS lists preserve individual answers, including literal separators and withheld-value notes', () => {
+  const policies = ['0 issue ca.example', '0 issuewild ca.example | alternate'];
+  const names = ['one.example.test', 'two.example.test'];
+  const answers = [
+    { critical: 0, tag: 'issue', value: 'ca.example' },
+    { critical: 0, tag: 'issuewild', value: 'ca.example | alternate' },
+  ];
+  const display = buildLookupNetworkDisplay({
+    ...emptyNetworkInput(),
+    dnsEvidence: {
+      diagnostics: { caa: { status: 'success', discarded: 1 } },
+      caaPolicy: { policyVersion: 1, records: answers },
+    },
+    dnsRecords: { caa: answers },
+    reverseDnsRecords: { ptr: names },
+  });
+  const caa = display.dnsRows.find(row => row.label === 'CAA');
+  assert.deepEqual(caa?.answers, policies);
+  assert.match(caa?.note ?? '', /withheld/u);
+  assert.deepEqual(display.dnsRows.find(row => row.label === 'Effective CAA policy')?.answers, policies);
+  assert.deepEqual(display.reverseDnsRows[0]?.answers, names);
+  assert.equal(display.reverseDnsRows[0]?.value, names.join(' · '));
+});
+
 test('TLS presentation shows a recheck basis only for one complete leaf and never implies a revocation status', () => {
   const leaf = (tls: JsonObject, certificate: JsonObject) => buildLookupNetworkDisplay({
     ...emptyNetworkInput(),

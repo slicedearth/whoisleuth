@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isEdgeDownloadsPreloadDiagnostic, isInjectedBrowserLayoutDiagnostic, isNativePromiseResolutionDiagnostic, isCancelledSessionPageDiagnostic, isNativePreloadTimingDiagnostic, isPolicyFixtureDiagnostic } from '../tools/playwright-execution-contract.mts';
+import { isEdgeDownloadsPreloadDiagnostic, isInjectedBrowserLayoutDiagnostic, isNativePromiseResolutionDiagnostic, isCancelledSessionPageDiagnostic, isNativePreloadTimingDiagnostic, isPolicyFixtureDiagnostic, layoutShortfall } from '../tools/playwright-execution-contract.mts';
+
+test('a reserved size may lose only rounding, never a visible part of a pixel', () => {
+  for (const height of [220, 219.99998474121094, 220.5, 400]) assert.equal(layoutShortfall(height, 220), 0, String(height));
+  assert.equal(layoutShortfall(219, 220), 1);
+  assert.ok(layoutShortfall(219.9, 220) > 0);
+  for (const missing of [undefined, null, 0, Number.NaN]) assert.equal(layoutShortfall(missing, 220), 220, String(missing));
+});
 
 test('native policy diagnostics cannot suppress application errors or errors from another document', () => {
   const origin = 'http://127.0.0.1:4173', fixture = `${origin}/__policy-fixture`;

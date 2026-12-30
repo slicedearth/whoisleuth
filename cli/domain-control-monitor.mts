@@ -46,7 +46,7 @@ import {
 } from '../lib/domain-control-manifest.mts';
 import { requireDomainName, requireIsoTimestamp } from '../lib/bounded-contract-normalizers.mts';
 import type { LookupDependency } from './runner-types.mts';
-import { buildCliLookupDocument } from './formatters/json.mts';
+import { buildCliLookupDocument } from './saved-lookup.mts';
 import {
   buildCliDomainControlReview,
   DOMAIN_CONTROL_REVIEW_SOURCE_FIELDS,

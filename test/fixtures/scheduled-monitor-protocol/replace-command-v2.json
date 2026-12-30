@@ -1,0 +1,205 @@
+{
+  "stateVersion": 2,
+  "command": {
+    "action": "update",
+    "id": "watchlist-00000002",
+    "entry": {
+      "updatedAt": "2026-07-09T12:00:00.000Z",
+      "results": [
+        {
+          "domain": "alpha.invalid",
+          "scanDepth": "deep",
+          "observedAt": "2026-07-09T12:00:00.000Z",
+          "webCollectionQuality": {
+            "version": 1,
+            "page": "complete",
+            "favicon": "complete",
+            "combined": "complete"
+          },
+          "availability": "registered",
+          "registrarName": "Second Registrar",
+          "nameservers": [
+            "ns1.example.invalid",
+            "ns2.example.invalid"
+          ],
+          "createdDate": "2020-01-02",
+          "expiryDate": "2027-01-02",
+          "privacyProtected": false,
+          "registrationSource": "rdap",
+          "registrationFieldSources": {
+            "registrarName": "whois",
+            "nameservers": "dns"
+          },
+          "hasMx": true,
+          "hasSpf": true,
+          "hasDmarc": false,
+          "activityStatus": "active",
+          "pageTitle": "Example sign in",
+          "httpSummaryVersion": 1,
+          "httpEvidenceStatus": "success",
+          "httpFinalOrigin": "https://www.alpha.invalid",
+          "httpResponseStatus": 200,
+          "httpTransportSecurity": "https",
+          "httpRedirectCount": 1,
+          "httpCrossOriginRedirect": true,
+          "httpHttpsDowngrade": false,
+          "httpContentType": "text/html",
+          "httpSecurityHeaders": [
+            "hsts",
+            "referrer-policy"
+          ],
+          "faviconHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "faviconMatch": false,
+          "faviconNearMatch": true,
+          "hasPasswordField": true,
+          "phishingLanguageMatch": "sign in",
+          "reusesOfficialAssets": true,
+          "riskModelVersion": 1,
+          "riskScore": 61,
+          "mutationTypes": [
+            "homoglyph",
+            "omission"
+          ]
+        },
+        {
+          "domain": "zeta.invalid",
+          "scanDepth": "fast",
+          "observedAt": "2026-07-09T12:00:00.000Z",
+          "availability": "registered",
+          "registrarName": "Example Registrar",
+          "nameservers": [
+            "ns1.example.invalid"
+          ],
+          "createdDate": null,
+          "expiryDate": "2027-03-04",
+          "privacyProtected": null,
+          "registrationSource": "rdap",
+          "mutationTypes": []
+        }
+      ],
+      "baseline": [
+        {
+          "domain": "alpha.invalid",
+          "scanDepth": "deep",
+          "observedAt": "2026-07-09T12:00:00.000Z",
+          "webCollectionQuality": {
+            "version": 1,
+            "page": "complete",
+            "favicon": "complete",
+            "combined": "complete"
+          },
+          "availability": "registered",
+          "registrarName": "Second Registrar",
+          "nameservers": [
+            "ns1.example.invalid",
+            "ns2.example.invalid"
+          ],
+          "createdDate": "2020-01-02",
+          "expiryDate": "2027-01-02",
+          "privacyProtected": false,
+          "registrationSource": "rdap",
+          "registrationFieldSources": {
+            "registrarName": "whois",
+            "nameservers": "dns"
+          },
+          "hasMx": true,
+          "hasSpf": true,
+          "hasDmarc": false,
+          "activityStatus": "active",
+          "pageTitle": "Example sign in",
+          "httpSummaryVersion": 1,
+          "httpEvidenceStatus": "success",
+          "httpFinalOrigin": "https://www.alpha.invalid",
+          "httpResponseStatus": 200,
+          "httpTransportSecurity": "https",
+          "httpRedirectCount": 1,
+          "httpCrossOriginRedirect": true,
+          "httpHttpsDowngrade": false,
+          "httpContentType": "text/html",
+          "httpSecurityHeaders": [
+            "hsts",
+            "referrer-policy"
+          ],
+          "faviconHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "faviconMatch": false,
+          "faviconNearMatch": true,
+          "hasPasswordField": true,
+          "phishingLanguageMatch": "sign in",
+          "reusesOfficialAssets": true,
+          "riskModelVersion": 1,
+          "riskScore": 61,
+          "mutationTypes": [
+            "homoglyph",
+            "omission"
+          ],
+          "registrationAlternates": {
+            "registrarName": {
+              "source": "rdap",
+              "value": "Registry Name"
+            }
+          }
+        },
+        {
+          "domain": "zeta.invalid",
+          "scanDepth": "fast",
+          "observedAt": "2026-07-09T12:00:00.000Z",
+          "availability": "registered",
+          "registrarName": "Example Registrar",
+          "nameservers": [
+            "ns1.example.invalid"
+          ],
+          "createdDate": null,
+          "expiryDate": "2027-03-04",
+          "privacyProtected": null,
+          "registrationSource": "rdap",
+          "mutationTypes": []
+        }
+      ],
+      "history": [
+        {
+          "checkedAt": "2026-07-05T12:00:00.000Z",
+          "mode": "deep",
+          "resultCount": 2,
+          "conclusiveCount": 2,
+          "changeCount": 3,
+          "omittedChanges": 0,
+          "webComparisonLimitedCount": 0,
+          "changes": []
+        },
+        {
+          "checkedAt": "2026-07-09T12:00:00.000Z",
+          "mode": "fast",
+          "resultCount": 2,
+          "conclusiveCount": 1,
+          "changeCount": 3,
+          "omittedChanges": 1,
+          "webComparisonLimitedCount": 1,
+          "changes": [
+            {
+              "domain": "alpha.invalid",
+              "field": "registrarName",
+              "before": "First Registrar",
+              "after": "Second Registrar",
+              "kind": "infrastructure_changed",
+              "tone": "warn",
+              "observedAt": "2026-07-09T12:00:00.000Z",
+              "source": "whois"
+            },
+            {
+              "domain": "alpha.invalid",
+              "field": "riskScore",
+              "before": 40,
+              "after": 61,
+              "kind": "high_risk",
+              "tone": "danger",
+              "observedAt": "2026-07-09T12:00:00.000Z",
+              "riskModelVersion": 1
+            }
+          ]
+        }
+      ]
+    },
+    "intervalHours": 12,
+    "expectedContent": "watchlist-content-v1:7607e4186e3c0c256ff147920c01084dec2cbb0a28c607c0ccb48b98d3636887"
+  }
+}

@@ -6,10 +6,7 @@
   type LegendColour =
     | 'registration'
     | 'certificate'
-    | 'observation'
-    | 'activity-empty'
-    | 'activity-checked'
-    | 'activity-changed';
+    | 'observation';
   type LegendShape = 'circle' | 'square' | 'diamond';
   type LegendItem = Readonly<{ colour: LegendColour; label: string; shape?: LegendShape; dashed?: boolean }>;
 
@@ -43,7 +40,7 @@
     fallback: Snippet;
   } = $props();
 
-  // Both consumers use small, static keys; keep the shared contract bounded if
+  // Consumers use small, static keys; keep the shared contract bounded if
   // a later caller accidentally supplies a larger collection.
   const boundedLegend = $derived(legend.slice(0, 8));
 </script>
@@ -79,9 +76,6 @@
   .token-registration{--legend-colour:var(--visual-registration-stroke)}
   .token-certificate{--legend-colour:var(--visual-certificate-stroke)}
   .token-observation{--legend-colour:var(--visual-observation-stroke)}
-  .token-activity-empty{--legend-colour:var(--border-strong)}
-  .token-activity-checked{--legend-colour:var(--source-network-stroke);background:color-mix(in srgb,var(--source-network-stroke) 18%,var(--panel))}
-  .token-activity-changed{--legend-colour:var(--source-whois-stroke);background:var(--source-whois-stroke)}
   .visual-note{margin:9px 0 0;color:var(--muted);font-size:var(--text-2xs);line-height:1.5}
   .mobile-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
   .visual-fallback :global(.visual-fallback-list){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:6px;margin:9px 0 0;padding:0;list-style:none}

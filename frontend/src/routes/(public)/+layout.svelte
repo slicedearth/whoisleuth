@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { page } from '$app/state';
   import { onMount, setContext } from 'svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
@@ -25,6 +26,8 @@
   let signingOut = $state(false);
   let logoutError = $state('');
   let logoutUnknown = $state(false);
+  let header: HTMLElement;
+  let main: HTMLElement;
   let siteMenu = $state<HTMLDetailsElement>();
   let resourcesMenu = $state<HTMLDetailsElement>();
   // Keep the full guide text out of the public shell.
@@ -38,7 +41,27 @@
   const referenceSectionActive = $derived(referenceSection !== null);
 
   setContext(PUBLIC_SESSION_CONTEXT, () => session);
-  onMount(() => { void checkSession(); });
+  onMount(() => {
+    void checkSession();
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty('--public-header-height', header.offsetHeight + 'px');
+    // Changing the scroll inset during a resize delivery can trigger another
+    // layout in the same cycle when the mobile menu closes.
+    let frame = 0;
+    const resize = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    measure();
+    resize.observe(header);
+    const focus = keepFocusBelow(main, () => header);
+    return () => {
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+      root.style.removeProperty('--public-header-height');
+      focus.destroy();
+    };
+  });
 
   function publicItemCurrent(href: string): 'page' | 'location' | undefined {
     if (page.url.pathname === href) return 'page';
@@ -103,7 +126,7 @@
 
 <div class={['public-shell', { 'documentation-shell': referenceSectionActive }]}>
   <a class="skip-link" href="#main-content">Skip to main content</a>
-  <div class="site-header">
+  <div class="site-header" bind:this={header}>
   <header class="public-header">
     <a class="public-brand" href="/"><span class="brand-copy"><strong><BrandWordmark /><span class="sr-only"> overview</span></strong><small>Domain intelligence console</small></span></a>
     <nav class="public-navigation-desktop" aria-label="Public navigation">
@@ -112,7 +135,7 @@
         <a data-public-route={item.href} class={{ active: Boolean(current) }} aria-current={current} href={item.href}>{item.label}</a>
         {#if item.href === '/resources'}
           <details class="resource-menu" bind:this={resourcesMenu}>
-            <summary aria-label="Browse resources"><span class="sr-only">Browse resources</span><IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></summary>
+            <summary aria-label="Browse resources" title="Browse resource shortcuts"><span class="sr-only">Browse resources</span><IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></summary>
             <!-- A disclosure's links remain in the Tab sequence even when ordinary links are skipped. -->
             <div class="resource-panel" role="group" aria-label="Resource shortcuts">
               <div>
@@ -159,7 +182,7 @@
   <main class={['public-content', {
     'reference-page': referenceSectionActive,
     'login-page': page.url.pathname === '/login',
-  }]} id="main-content" tabindex="-1">
+  }]} id="main-content" bind:this={main} tabindex="-1">
     {@render children()}
   </main>
 
@@ -172,7 +195,12 @@
   .public-body{display:flex;flex-direction:column;flex:1 0 auto;min-width:0}
   .public-body .public-content{flex:1 0 auto}
   .public-shell.documentation-shell{--public-width:1528px;background:var(--reading-surface)}
-  .site-header{position:relative;z-index:31}
+  .site-header{position:sticky;top:0;z-index:31;flex:none;background:var(--bg)}
+  .documentation-shell .site-header{background:var(--reading-surface)}
+  @media screen {
+    :global(html:has(.public-shell)){scroll-padding-block-start:var(--public-header-height, 80px)}
+  }
+  @media print{.site-header{display:none}}
   .public-header{max-width:calc(var(--public-width) - 2 * var(--public-gutter));margin-inline:auto;display:flex;position:static;inset:auto;z-index:auto;height:auto;align-items:center;justify-content:space-between;gap:12px 24px;padding:18px 0;border-bottom:1px solid var(--border);background:transparent;container:public-header/inline-size;flex-wrap:wrap}
   :global(:root[data-theme='light']) .public-shell{width:100%;padding-inline:0}
   :global(:root[data-theme='light']) :is(.public-body,.public-header){width:min(var(--public-width),100%);margin:auto;padding-inline:var(--public-gutter)}
@@ -197,12 +225,18 @@
   .public-navigation-desktop a.console-link,.public-navigation-mobile>a.console-link{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .console-label-short{display:none}
   .public-navigation-desktop button.sign-out{color:var(--muted)}
-  .public-navigation-desktop a[data-public-route="/resources"]{padding-inline-end:5px}
-  .resource-menu{position:static;margin-inline-start:-2px}
-  .resource-menu summary{display:flex;align-items:center;justify-content:center;list-style:none;width:28px;min-height:var(--public-nav-control-h);border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);cursor:pointer}
+  .public-navigation-desktop a[data-public-route="/resources"]{padding-inline-end:6px;border-start-end-radius:0;border-end-end-radius:0}
+  .public-navigation-desktop a[data-public-route="/resources"][aria-current]::after{inset-inline-end:6px}
+  .resource-menu{position:static;margin-inline-start:-5px}
+  .public-navigation-desktop a[data-public-route="/resources"]:has(+ .resource-menu:is([open],:focus-within)),
+  .public-navigation-desktop a[data-public-route="/resources"]:is(:hover,:focus-visible) + .resource-menu summary{
+    background:var(--selection-surface);
+    border-color:var(--border)
+  }
+  .resource-menu summary{display:flex;align-items:center;justify-content:center;list-style:none;width:26px;min-height:var(--public-nav-control-h);border:1px solid transparent;border-radius:0 var(--radius-sm) var(--radius-sm) 0;color:var(--muted);cursor:pointer}
   .resource-menu summary::-webkit-details-marker{display:none}
   .resource-menu summary:is(:hover,:focus-visible),.resource-menu[open] summary{color:var(--interface-accent);border-color:currentColor;background:var(--selection-surface)}
-  .resource-panel{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;grid-template-columns:1.2fr 1fr;gap:16px;width:min(32rem,100cqi);max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:var(--floating-shadow)}
+  .resource-panel{position:absolute;max-height:calc(100dvh - var(--public-header-height, 80px) - 16px);overflow:auto;z-index:30;top:calc(100% + 8px);right:0;display:grid;grid-template-columns:1.2fr 1fr;gap:16px;width:min(32rem,100cqi);max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:var(--floating-shadow)}
   .resource-panel strong{display:block;margin:4px 10px 8px;color:var(--text);font:700 var(--text-sm)/1.4 var(--font-sans)}
   .public-navigation-desktop .resource-panel a{display:flex;height:auto;min-height:44px;padding:8px 10px;justify-content:flex-start;white-space:normal;line-height:1.4}
   .resource-panel a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:.2em}
@@ -216,7 +250,7 @@
   .site-menu:not([open]) .close-icon,.site-menu[open] .menu-icon{display:none}
   .site-menu>summary::-webkit-details-marker{display:none}
   .site-menu[open]>summary{border-color:var(--accent);color:var(--accent);background:rgb(var(--accent-rgb) / .08)}
-  .site-menu nav{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;width:min(250px,calc(100vw - 24px));gap:4px;padding:8px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:var(--floating-shadow)}
+  .site-menu nav{position:absolute;max-height:calc(100dvh - var(--public-header-height, 80px) - 16px);overflow:auto;overscroll-behavior:contain;z-index:30;top:calc(100% + 8px);right:0;display:grid;width:min(250px,calc(100vw - 24px));gap:4px;padding:8px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:var(--floating-shadow)}
   .site-menu nav a,.site-menu nav button{display:flex;min-height:44px;align-items:center;padding:8px 10px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-sans);text-align:left}
   .site-menu nav a:hover,.site-menu nav a:focus-visible,.site-menu nav a.active,.site-menu nav button:hover,.site-menu nav button:focus-visible{border-color:var(--border);color:var(--text);background:rgb(var(--accent-rgb) / .07)}
   .site-menu nav button{width:100%}

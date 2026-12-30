@@ -93,6 +93,13 @@ describe('SPF', () => {
 });
 
 describe('DMARC', () => {
+  test('the version identifies a policy independently of its validity', () => {
+    assert.deepEqual(parseSpfRecords(['v=spf10 -all', 'unrelated', 'V=SPF1 -all']).records, ['V=SPF1 -all']);
+    const broken = parseDmarcRecords(['v=DMARC10; p=none', 'V = DMARC1; broken']);
+    assert.deepEqual(broken.records, ['V = DMARC1; broken']);
+    assert.equal(broken.valid, false);
+  });
+
   test('uses exact case-sensitive version values for policy and external authorisation', () => {
     for (const record of ['v=DMARC10', 'v=dmarc1', 'v=DMARC1extra', 'p=none;v=DMARC1']) {
       assert.equal(parseDmarcRecords([record]).valid, false, record);

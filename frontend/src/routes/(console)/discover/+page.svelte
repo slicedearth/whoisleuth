@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
   import FieldGuide from '#lib/components/FieldGuide.svelte';
   import { HANDOFF_SOURCE_LABELS } from '#lib/candidate-handoff-core.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { getContext, onMount, tick } from 'svelte';
   import DiscoverCandidateResults from '#lib/components/DiscoverCandidateResults.svelte';
   import DiscoverCalibration from '#lib/components/DiscoverCalibration.svelte';
   import DiscoverCtHistory from '#lib/components/DiscoverCtHistory.svelte';
   import DiscoverCertificateGroups from '#lib/components/DiscoverCertificateGroups.svelte';
+  import DiscoverFamilyPreview from '#lib/components/DiscoverFamilyPreview.svelte';
+  import type { KeyboardLayoutId } from '#lib/analysis/discovery-family-preview.ts';
   import DiscoverIdnPolicyReview from '#lib/components/DiscoverIdnPolicyReview.svelte';
+  import BrandScope from '#lib/components/BrandScope.svelte';
   import DiscoverGenerationOptions from '#lib/components/DiscoverGenerationOptions.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
@@ -68,13 +72,12 @@
     selectInvestigationGuideReviewDomains,
     updateInvestigationGuideOutcome,
   } from '#lib/investigation-guide.ts';
-  import { unavailableLocalContextLabels } from '#lib/local-context-load.ts';
+  import { localContextLoadStatus } from '#lib/local-context-load.ts';
   import { MAX_SHORTLIST_ENTRIES } from '#lib/analysis/shortlist-model.ts';
-  import { captureConsoleReferenceScope } from '#lib/console-workflow-state.ts';
+  import { captureConsoleReferenceScope, readBulkWorkflowState } from '#lib/console-workflow-state.ts';
 
   type Mode = 'typosquat' | 'keyword' | 'certificate-transparency' | 'nameserver';
   type GenerationPresetId = 'common' | 'impersonation' | 'all' | 'custom';
-  type KeyboardLayoutId = 'qwerty' | 'azerty' | 'qwertz' | 'all';
   type CandidateScope = 'all' | 'review-cues' | 'unicode' | 'mixed' | 'reference' | 'selected';
   const DISCOVER_PAGE_SIZE = 100;
   let mode = $state<Mode>('typosquat');
@@ -125,7 +128,8 @@
   let ctCertificateGroups = $state<CtCertificateGroup[]>([]);
   let ctCertificateGroupsTruncated = $state(false);
   let rdapSearchSummary = $state<RdapNameserverSearchView|null>(null);
-  let page = $state(1);
+  let page = $state(1), batch=$state(50), sameStem=$state(false), editGeneration=$state(false);
+  $effect(()=>{if(candidates.length)editGeneration=false});
   const capabilityReport=getContext<CapabilityGetter>(CAPABILITY_CONTEXT);
   const ctDisabled=$derived(disabledCapability(capabilityReport?.()||null,'certificate_transparency'));
   const rdapSearchDisabled=$derived(disabledCapability(capabilityReport?.()||null,'rdap_nameserver_search'));
@@ -201,11 +205,19 @@
       if (candidateScope === 'selected' && !selected.has(candidate.domain)) return false;
       return true;
     });
-    return sortDiscoverCandidates(filtered, candidateSort, candidateMetadata);
+    const sorted=sortDiscoverCandidates(filtered,candidateSort,candidateMetadata);
+    if(!sameStem)return sorted;
+    const byStem=new Map<string,Candidate[]>();
+    for(const row of sorted){
+      const stem=row.domain.split('.')[0]!;
+      const group=byStem.get(stem)??[];
+      group.push(row); byStem.set(stem,group);
+    }
+    return Array.from(byStem.values()).flat();
   });
-  const pageCount = $derived(Math.max(1, Math.ceil(visible.length / DISCOVER_PAGE_SIZE)));
+  const pageCount = $derived(Math.max(1, Math.ceil(visible.length / batch)));
   const currentPage = $derived(Math.min(page, pageCount));
-  const pagedVisible = $derived(visible.slice((currentPage - 1) * DISCOVER_PAGE_SIZE, currentPage * DISCOVER_PAGE_SIZE));
+  const pagedVisible = $derived(visible.slice((currentPage - 1) * batch, currentPage * batch));
   const idnPolicyCandidates = $derived(candidates.map((candidate) => ({
     domain: candidate.domain,
     unicodeDomain: candidateMetadata.get(candidate.domain)?.unicodeDomain || '',
@@ -271,6 +283,38 @@
       || ctNewOnly,
   );
 
+  // Only Back from this exact, admitted handoff can restore the generated list.
+  // The active profile may have changed while Bulk was open.
+  let returnToken: string | null = null;
+  afterNavigate(navigation => {
+    const from = navigation.from?.url;
+    if (navigation.type !== 'popstate' || navigation.delta !== -1
+      || from?.pathname !== '/bulk' || from.searchParams.get('source') !== 'discover') return;
+    returnToken = from.searchParams.get('handoff');
+    restoreGeneratedList();
+  });
+
+  function restoreGeneratedList() {
+    if (!returnToken || profileSourceState === 'loading') return;
+    const batch = readBulkWorkflowState()?.handoff;
+    const token = returnToken;
+    returnToken = null;
+    if (!mounted || !batch || batch.token !== token || seed || candidates.length
+      || mode !== 'typosquat' || searching || error) return;
+    if (batch.source !== 'typosquat' && batch.source !== 'keyword') return;
+    const generated = batch.generatedCandidates;
+    if (!generated?.length || batch.generatedCandidatesTruncated || profileSourceState !== 'ready') {
+      status = 'The previous list could not be restored in full. Review the current queue in Bulk.';
+      return;
+    }
+    mode = batch.source;
+    seed = generated[0]!.source;
+    const review = withoutAllowlisted(generated);
+    setResults(review.filtered, 'Returned from Bulk. Current exclusions apply. Generation options have reset.', generated);
+    const transferred = new Set(batch.candidates.map(candidate => candidate.domain));
+    selected = new Set(review.filtered.map(candidate => candidate.domain).filter(domain => transferred.has(domain)));
+  }
+
   onMount(() => {
     mounted = true;
     void (async()=>{
@@ -278,11 +322,12 @@
     if(profileResult.status==='fulfilled'){profile=profileResult.value;profileSourceState='ready';}
     else{profile=null;profileSourceState='unavailable';}
     if(historyResult.status==='fulfilled')ctHistory=historyResult.value;
-    const unavailable=unavailableLocalContextLabels([profileResult,historyResult],['profile','certificate history']);
-    if(unavailable.length)localContextStatus=`Some saved context could not be loaded (${unavailable.join(', ')}). Candidate generation remains available; reload to retry the missing context.`;
+    localContextStatus=localContextLoadStatus([profileResult,historyResult],['profile','certificate history'],
+      labels=>`Some saved context could not be loaded (${labels}). Candidate generation remains available; reload to retry the missing context.`)||localContextStatus;
     if (candidates.length) candidateMetadata = buildCandidateMetadata(candidates);
     const guidedDomain = normalizeInvestigationGuideDomain(new URL(window.location.href).searchParams.get('q'));
-    if (guidedDomain) seed = guidedDomain;
+    restoreGeneratedList();
+    if (guidedDomain && !seed) seed = guidedDomain;
     })();
     return () => { mounted = false; cancelHostedSearch(); };
   });
@@ -401,6 +446,7 @@
   );
   const customDictionary = $derived(normalizeCustomDictionaryTerms(customDictionaryText));
 
+  let configure = $state(false);
   function clearGeneratedResults() {
     candidates = [];
     generatedContext = [];
@@ -498,7 +544,10 @@
     status = `Loaded discovery defaults from ${profile.name}.`;
   }
 
-  function selectMode(next:Mode){cancelHostedSearch();mode=next;candidates=[];generatedContext=[];selected=new Set();candidateMetadata=new Map();status='';error='';ctResultKind=null;ctCertificateGroups=[];ctCertificateGroupsTruncated=false;rdapSearchSummary=null;resetCandidateView();resetCtComparison();}
+  function selectMode(next: Mode) {
+    if (next !== mode) resetMethod(next);
+  }
+  function resetMethod(next:Mode){cancelHostedSearch();mode=next;candidates=[];generatedContext=[];selected=new Set();candidateMetadata=new Map();status='';error='';ctResultKind=null;ctCertificateGroups=[];ctCertificateGroupsTruncated=false;rdapSearchSummary=null;resetCandidateView();resetCtComparison();}
   function tabKeydown(event:KeyboardEvent){const order:Mode[]=['typosquat','keyword','certificate-transparency','nameserver'];const current=order.indexOf(mode);let index=-1;if(event.key==='ArrowRight')index=(current+1)%order.length;else if(event.key==='ArrowLeft')index=(current+order.length-1)%order.length;else if(event.key==='Home')index=0;else if(event.key==='End')index=order.length-1;if(index<0)return;const nextMode=order[index];if(!nextMode)return;event.preventDefault();selectMode(nextMode);const tablist=(event.currentTarget as HTMLButtonElement).closest('[role="tablist"]');requestAnimationFrame(()=>tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus());}
 
   function generate() {
@@ -549,7 +598,7 @@
   }
 
   async function focusGeneratedCandidates() {
-    if (!candidates.length || !window.matchMedia('(max-width: 700px)').matches) return;
+    if (!candidates.length) return;
     const origin = document.activeElement;
     await tick();
     if (!mounted || document.activeElement !== origin) return;
@@ -705,7 +754,7 @@
   }
 
   function useHistoryEntry(entry:CtHistoryEntry) {
-    selectMode('certificate-transparency');
+    resetMethod('certificate-transparency');
     seed = entry.query;
   }
 
@@ -850,13 +899,18 @@
 </script>
 
 <svelte:head><title>Discover · WHOISleuth</title></svelte:head>
-<PageHeading eyebrow="Investigate" title="Discover" description="Generate explainable lookalikes, search certificate logs, or pivot through one registry's nameserver results." />
+<PageHeading guide="discover" eyebrow="Investigate" title="Discover" />
 
-<section class="controls card">
+{#if candidates.length && ['typosquat','keyword'].includes(mode)}
+  <div class="discovery-edit wide-action"><strong>{generatedContext[0]?.source ?? seed}</strong> · {mode==='typosquat'?'Lookalikes':mode}
+    <button type="button" class="text-link" aria-expanded={editGeneration} onclick={()=>editGeneration=!editGeneration}>{editGeneration?'Hide inputs':'Edit inputs'}</button>
+  </div>
+{/if}
+<section class={['controls card',{foldInputs:candidates.length&&!editGeneration&&!error&&['typosquat','keyword'].includes(mode)}]}>
   {#if mode==='certificate-transparency'&&ctDisabled}<p class="feature-disabled" role="note">{ctDisabled.reason||'Certificate Transparency search is disabled by deployment policy.'}</p>{/if}
   {#if mode==='nameserver'&&rdapSearchDisabled}<p class="feature-disabled" role="note">{rdapSearchDisabled.reason||'RDAP nameserver search is disabled by deployment policy.'}</p>{/if}
-  {#if profile&&mode!=='nameserver'}<div class="profile-context"><span>Active profile: <strong>{profile.name}</strong></span><button class="btn small" onclick={useProfile}>Use profile defaults</button></div>{/if}
-  <div class="modes" role="tablist" aria-label="Discovery method">
+  {#if profile&&mode!=='nameserver'}<BrandScope {profile} note="Results leave out exact matches to its official, partner and allowlisted domains, and its current exceptions."><button class="btn small" onclick={useProfile}>Use profile defaults</button></BrandScope>{/if}
+  <div class="modes section-strip" {@attach sectionStrip} role="tablist" aria-label="Discovery method">
     {#each ['typosquat', 'keyword', 'certificate-transparency', 'nameserver'] as method}
       {const id = $derived(method as Mode)}
       <button id={`discovery-tab-${id}`} role="tab" aria-controls="discovery-method-panel" aria-selected={mode===id} tabindex={mode===id?0:-1} class={{ active: mode===id }} onclick={()=>selectMode(id)} onkeydown={tabKeydown}>{HANDOFF_SOURCE_LABELS[id]}</button>
@@ -866,11 +920,11 @@
   <div class="fields">
     <label class="field">{mode==='keyword' ? 'Keyword' : mode==='certificate-transparency' ? 'Certificate-log keyword' : mode==='nameserver' ? 'Nameserver hostname' : 'Brand or domain'}<input id="discovery-seed" bind:value={seed} maxlength={mode==='certificate-transparency'?MAX_CT_QUERY_LENGTH:mode==='nameserver'?1024:MAX_GENERATION_INPUT_LENGTH} aria-describedby={mode==='certificate-transparency'?'ct-query-guidance':mode==='nameserver'?'rdap-search-guidance':undefined} placeholder={mode==='typosquat'?'example.com':mode==='nameserver'?'ns1.example.net':'Example brand'}></label>
     {#if mode==='nameserver'}<label class="field">Registry suffix<input bind:value={registryScope} maxlength="128" aria-describedby="rdap-search-guidance" placeholder="com"></label>{:else if mode!=='certificate-transparency'}<label class="field">TLDs<input bind:value={tldText} maxlength={maxTldTextLength} aria-describedby="generation-limits" placeholder="com, net, org"></label>{/if}
-    <button class="primary" onclick={mode==='certificate-transparency'?searchCt:mode==='nameserver'?searchNameserver:generate} disabled={searching||(mode==='certificate-transparency'&&Boolean(ctDisabled))||(mode==='nameserver'&&Boolean(rdapSearchDisabled))}>{searching?'Searching…':mode==='certificate-transparency'?'Search certificates':mode==='nameserver'?'Search registry':'Generate candidates'}</button>
   </div>
-  <FieldGuide terms={['Confusable', 'IDN and Punycode', 'Opportunity score']} />
   {#if mode==='typosquat'}
-    <DiscoverGenerationOptions
+    <button type="button" class="configure text-link" aria-expanded={configure} aria-controls="variant-settings" onclick={()=>configure=!configure}>Configure generation · {generationPreset}</button>
+      <div hidden={!configure} id="variant-settings">
+      <DiscoverGenerationOptions
       presets={generationPresets}
       selectedPreset={generationPreset}
       selectPreset={(id)=>selectGenerationPreset(id as GenerationPresetId)}
@@ -892,13 +946,18 @@
       maxTlds={MAX_GENERATION_TLDS}
       maxNameVariants={MAX_NAME_VARIANTS}
       maxCandidates={MAX_GENERATED_CANDIDATES}
-    />
+    >
+      {#snippet preview()}<DiscoverFamilyPreview hasResults={candidates.length > 0} families={effectiveMutationFamilies} {keyboardLayout} />{/snippet}
+    </DiscoverGenerationOptions>
+      </div>
   {/if}
   {#if mode==='certificate-transparency'}<p class="generation-limits" id="ct-query-guidance">Search public certificate names using a keyword of up to {MAX_CT_QUERY_LENGTH} characters.</p>{/if}
   {#if mode==='nameserver'}<p class="generation-limits" id="rdap-search-guidance">Search the official registry for domains using this nameserver. Results cover that domain ending only and may be incomplete.</p>{/if}
   {#if mode==='keyword'}<p class="generation-limits" id="generation-limits">Generation is bounded to {MAX_GENERATION_TLDS} TLDs, {MAX_NAME_VARIANTS.toLocaleString()} label variants, and {MAX_GENERATED_CANDIDATES.toLocaleString()} candidates per run.</p>{/if}
-  {#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
-  {#if error}<p class="error" role="alert">{error}</p>{:else if status}<p class="status" role="status" aria-live="polite">{status}</p>{/if}
+  <div class="generate-row">
+    <button class="primary" onclick={mode==='certificate-transparency'?searchCt:mode==='nameserver'?searchNameserver:generate} disabled={searching||(mode==='certificate-transparency'&&Boolean(ctDisabled))||(mode==='nameserver'&&Boolean(rdapSearchDisabled))}>{searching?'Searching…':mode==='certificate-transparency'?'Search certificates':mode==='nameserver'?'Search registry':'Generate candidates'}</button>
+  <FieldGuide terms={['Confusable', 'IDN and Punycode', 'Opportunity score']} />
+  </div>
   {#if candidates.length}<a class="candidate-jump" href="#discover-candidates-title">Review candidates</a>{/if}
   {#if ctHistoryNotice}<p class="ct-history-notice" role="status">{ctHistoryNotice}</p>{/if}
   {#if mode==='certificate-transparency' && ctHistory.entries.length}
@@ -914,36 +973,18 @@
   </div>
 </section>
 
+{#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
+{#if error}<p class="error" role="alert">{error}</p>{:else if status}<p class="status" role="status" aria-live="polite">{status}</p>{/if}
+
 {#if mode==='certificate-transparency' && ctCertificateGroups.length}
   <DiscoverCertificateGroups groups={ctCertificateGroups} truncated={ctCertificateGroupsTruncated} />
 {/if}
 
-{#if generatedContext.length}
-  <details class="excluded-candidates card" ontoggle={event => { excludedOpen = event.currentTarget.open; }}>
-    <summary>Excluded by exact profile match ({exclusionReview.excluded.length})</summary>
-    {#if excludedOpen}
-      <h3 tabindex="-1" bind:this={excludedHeading}>Exact profile exclusions</h3>
-      <p>Excluded candidates are not queued for collection. For Lookalikes and Name ideas, Bulk also receives the bounded generated set in this tab to calculate coverage. An exclusion does not mark a domain as safe.</p>
-      <button class="btn" onclick={reapplyCandidateExclusions} disabled={profileSourceState !== 'ready'}>Re-evaluate retained candidates without collection</button>
-      <p>Expired exceptions, changed provenance or a new rule make candidates eligible again.</p>
-      {#if exclusionReview.limitation}<p role="status">{exclusionReview.limitation}</p>
-      {:else if !exclusionReview.excluded.length}<p>No candidates were excluded from this admitted set.</p>{/if}
-      {#if exclusionReview.truncated}<p>Candidate admission was capped. Omitted candidates were not evaluated.</p>{/if}
-      <ol aria-label="Excluded discovery candidates">
-        {#each exclusionReview.excluded.slice((currentExcludedPage - 1) * DISCOVER_PAGE_SIZE, currentExcludedPage * DISCOVER_PAGE_SIZE) as row}
-          <li><strong>{row.candidate.domain}</strong><span>{row.match.reason}: {row.match.matchedDomain}</span></li>
-        {/each}
-      </ol>
-      <Pagination currentPage={currentExcludedPage} pageCount={excludedPageCount} setPage={value => void setExcludedPage(value)} ariaLabel="Excluded candidate pages" />
-    {/if}
-  </details>
+{#if generatedContext.length && (exclusionReview.excluded.length||exclusionReview.limitation||exclusionReview.truncated)}
+ <a href="#profile-exclusions">Excluded by profile: {exclusionReview.excluded.length} · Check generation limits</a>
 {/if}
-
 {#if candidates.length}
-  {#if mode === 'typosquat' || mode === 'keyword'}
-    <DiscoverIdnPolicyReview candidates={idnPolicyCandidates} />
-  {/if}
-  <DiscoverCandidateResults
+<DiscoverCandidateResults
     selectedCount={selected.size}
     candidateCount={candidates.length}
     continueToBulk={sendToBulk}
@@ -977,7 +1018,7 @@
     visibleCount={visible.length}
     {currentPage}
     {pageCount}
-    pageSize={DISCOVER_PAGE_SIZE}
+    pageSize={batch} onsize={(size:number)=>{batch=size;page=1}} {sameStem} regroup={(on:boolean)=>{sameStem=on;page=1}}
     {setPage}
     toggleCandidate={toggle}
   >
@@ -1000,19 +1041,45 @@
     {/snippet}
   </DiscoverCandidateResults>
 {/if}
+{#if generatedContext.length}
+  <details id="profile-exclusions" class="excluded-candidates card" ontoggle={event => { excludedOpen = event.currentTarget.open; }}>
+    <summary>Excluded by exact profile match ({exclusionReview.excluded.length})</summary>
+    {#if excludedOpen}
+      <h3 tabindex="-1" bind:this={excludedHeading}>Exact profile exclusions</h3>
+      <p>Excluded candidates are not queued for collection. For Lookalikes and Name ideas, Bulk also receives the bounded generated set in this tab to calculate coverage. An exclusion does not mark a domain as safe.</p>
+      <button class="btn" onclick={reapplyCandidateExclusions} disabled={profileSourceState !== 'ready'}>Re-evaluate retained candidates without collection</button>
+      <p>Expired exceptions, changed provenance or a new rule make candidates eligible again.</p>
+      {#if exclusionReview.limitation}<p role="status">{exclusionReview.limitation}</p>
+      {:else if !exclusionReview.excluded.length}<p>No candidates were excluded from this admitted set.</p>{/if}
+      {#if exclusionReview.truncated}<p>Candidate admission was capped. Omitted candidates were not evaluated.</p>{/if}
+      <ol aria-label="Excluded discovery candidates">
+        {#each exclusionReview.excluded.slice((currentExcludedPage - 1) * DISCOVER_PAGE_SIZE, currentExcludedPage * DISCOVER_PAGE_SIZE) as row}
+          <li><strong>{row.candidate.domain}</strong><span>{row.match.reason}: {row.match.matchedDomain}</span></li>
+        {/each}
+      </ol>
+      <Pagination currentPage={currentExcludedPage} pageCount={excludedPageCount} setPage={value => void setExcludedPage(value)} ariaLabel="Excluded candidate pages" />
+    {/if}
+  </details>
+{/if}
+
+{#if candidates.length}
+  {#if mode === 'typosquat' || mode === 'keyword'}
+    <DiscoverIdnPolicyReview candidates={idnPolicyCandidates} />
+  {/if}
+  {/if}
 
 <style>
   .candidate-retention{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-width:0;margin-top:10px;padding:10px 0 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
   .candidate-retention p{margin:0;color:var(--muted);font-size:var(--text-xs)}
   .candidate-retention button{min-height:44px}
+  :global(.secondary-actions) .candidate-retention{margin-top:0;padding:0;border:0}
+  :global(.secondary-actions) .candidate-retention button{min-height:36px;font-size:.85rem}
   .excluded-candidates{min-width:0;margin-top:16px;padding:var(--card-pad);font-size:var(--text-xs);line-height:1.55}.excluded-candidates summary{cursor:pointer;overflow-wrap:anywhere}.excluded-candidates p{color:var(--muted);overflow-wrap:anywhere}.excluded-candidates ol{list-style:none;margin:12px 0;padding:0;display:grid;gap:10px}.excluded-candidates li{min-width:0;display:grid;gap:4px;border-top:1px solid var(--border);padding-top:10px;overflow-wrap:anywhere}.excluded-candidates span{color:var(--muted)}
   .controls{padding:var(--card-pad)}
-  .profile-context{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;padding:9px 9px 9px 12px;border:1px solid rgb(var(--accent2-rgb) / .3);border-radius:var(--radius-md);background:rgb(var(--accent2-rgb) / .04);color:var(--muted);font-size:var(--text-xs)}
-  .profile-context strong{color:var(--text)}
-  .modes{display:flex;gap:4px;margin-bottom:18px;padding:4px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg)}
-  .modes button{flex:1 1 auto;min-height:40px;padding:8px 12px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);background:transparent;font:650 var(--text-sm) var(--font-sans)}
-  .modes button:hover{color:var(--text)}
-  .modes button.active{color:var(--text);border-color:var(--interface-accent);background:var(--selection-surface)}
+  .modes{display:flex;gap:4px;margin-bottom:18px;border-bottom:1px solid var(--border)}
+  .modes button{flex:0 1 auto;min-height:44px;padding:8px 12px;border:0;border-radius:0;color:var(--muted);background:transparent;font:650 var(--text-sm) var(--font-sans)}
+  .modes button:hover{color:var(--text);box-shadow:inset 0 -3px var(--border-strong)}
+  .modes button.active{color:var(--interface-accent);box-shadow:inset 0 -3px var(--interface-accent)}
   .fields{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(160px,.7fr) auto;gap:10px;align-items:end}
   .generation-limits{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .ct-history-notice{color:var(--amber);font-size:var(--text-xs)}
@@ -1024,8 +1091,16 @@
   .rdap-search-summary p{margin:2px 0 0}
   @media(max-width:700px){
     .fields{grid-template-columns:1fr}
-    .modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}
-    .modes button{min-width:0;min-height:44px;padding-inline:4px;font-size:var(--text-2xs);line-height:1.2;white-space:normal}
-    .profile-context{align-items:flex-start;flex-direction:column}
+    .modes button{padding-inline:8px}
   }
+  .controls .fields{grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr))}
+  .generate-row{display:flex;align-items:center;gap:6px 24px;margin-top:12px;flex-wrap:wrap}
+  @media(max-width:540px){.generate-row .primary{width:100%}}
+  .configure{min-height:44px;margin-top:6px}
+  @media(max-width:650px){.controls{padding:12px}.controls .modes{gap:4px}.controls .generate-row{margin-top:8px}}
+ @media(min-width:901px){
+ .discovery-edit{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+ .discovery-edit strong{overflow-wrap:anywhere}
+ .controls.foldInputs{display:none}
+ }
 </style>

@@ -1,5 +1,6 @@
 // Target-free controls for preparing and activating bounded source editions.
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
+import { operationOutcome } from '../packages/contracts/operation-outcome.mts';
 import {
   isAutomaticSourceId, REVIEW_SOURCE_IDS, MAX_RETAINED_SOURCE_EDITION_BYTES, MIN_SOURCE_CHECK_INTERVAL_MS,
   type AutomaticSourceId, type EditionReview, type HostedSourceId, type ReviewSourceId,
@@ -95,6 +96,22 @@ async function claimAutomaticAttempt(store: VersionedTextStore, source: HostedSo
   return store.compareAndSet(key, attempt.version, now.toISOString(), { signal });
 }
 
+// A lost reply or a refused resend can follow a successful write. Confirm only the complete bytes
+// under the same deadline. This cannot prove who acquired a fetch slot, so never use it for claims.
+async function saveEdition(store: VersionedTextStore, key: string, version: string | null, text: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const acknowledged = await store.compareAndSet(key, version, text, { signal }).catch(() => null);
+  signal.throwIfAborted();
+  if (acknowledged === true) return true;
+  const stored = await store.read(key, { signal });
+  signal.throwIfAborted();
+  switch (operationOutcome({ acknowledged, verification: stored.value === text ? 'exact' : 'different' })) {
+    case 'committed': return true;
+    case 'rejected': return false;
+    case 'unknown': throw new Error('Edition storage did not confirm the update.');
+  }
+}
+
 export async function runSourceEditionCycle(options: Readonly<{
   source: HostedSourceId;
   store: VersionedTextStore;
@@ -149,7 +166,7 @@ export async function runSourceEditionCycle(options: Readonly<{
       }
       if ((await store.read(controlKey, { signal })).version !== command.version) return { source, status: 'conflict', digest: from };
       signal.throwIfAborted();
-      const committed = await store.compareAndSet(stagedKey, staged.version, candidate.text, { signal });
+      const committed = await saveEdition(store, stagedKey, staged.version, candidate.text, signal);
       return committed
         ? { source, status: 'staged', digest: from, candidateDigest: candidate.digest }
         : { source, status: 'conflict', digest: from };
@@ -195,7 +212,10 @@ export async function runSourceEditionCycle(options: Readonly<{
     // also prevents a second invocation from replacing a more recent edition.
     if ((await store.read(controlKey, { signal })).version !== command.version) return { source, status: 'conflict', digest: from };
     signal.throwIfAborted();
-    const committed = await store.compareAndSet(stateKey, stored.version, JSON.stringify(next), { signal });
+    const content = JSON.stringify(next);
+    const committed = status === 'updated'
+      ? await saveEdition(store, stateKey, stored.version, content, signal)
+      : await store.compareAndSet(stateKey, stored.version, content, { signal });
     return { source, status: committed ? status : 'conflict', digest: committed ? next.current?.digest ?? null : from };
   } catch {
     // Do not log untrusted payloads, provider errors, paths or secrets.

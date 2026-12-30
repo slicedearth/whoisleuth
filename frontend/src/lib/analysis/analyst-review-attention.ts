@@ -1,6 +1,6 @@
 import type { AnalystReviewLifecycle } from './analyst-review-state.ts';
 
-/** The Dashboard and inbox must describe the same retained attention set. */
+/** Whether a saved decision still leaves its item open, before any follow-up time is considered. */
 export function analystReviewNeedsAttention(lifecycle: AnalystReviewLifecycle): boolean {
   return !['expected', 'suppressed', 'resolved'].includes(lifecycle.state);
 }

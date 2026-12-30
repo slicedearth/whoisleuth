@@ -6,10 +6,11 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import EvidencePackageEncryption from './EvidencePackageEncryption.svelte';
 
-  let { getFiles, workflow, disabled = false, onbusy = () => {}, onmessage, onprepared, requireEncryption = false, validateSelection, allowBagIt = false, deliveryPacketDigest = null }: {
+  let { getFiles, workflow, disabled = false, onbusy = () => {}, onmessage, onprepared, onhandoff, requireEncryption = false, validateSelection, allowBagIt = false, deliveryPacketDigest = null }: {
     getFiles: (signal: AbortSignal) => Promise<readonly SelectedInvestigationFile[]>;
     workflow: string; disabled?: boolean; onbusy?: (value: boolean) => void; onmessage?: (value: string) => void; onprepared?: () => void;
     requireEncryption?: boolean; validateSelection?: () => Promise<void>; allowBagIt?: boolean; deliveryPacketDigest?: string | null;
+    onhandoff?: (digest: string) => void;
   } = $props();
   let folderSupported = $state(false), busy = $state(false), stopping = $state(false);
   let message = $state(''), error = $state('');
@@ -80,10 +81,12 @@
           const checked = await runInvestigationPackageWorker('bagitInspect', { file: prepared.file }, { signal: current.signal });
           if (checked.review.state !== 'valid') throw new Error('The BagIt download did not pass its read-back check. Nothing was downloaded.');
         }
+        let handoffSha256: string | undefined;
         if (verifyEncrypted) {
           if (submittedPassphrase === undefined) throw new Error('The encrypted handoff passphrase is unavailable. Nothing was downloaded.');
           const checked = await runInvestigationPackageWorker('inspect', { file: prepared.file, passphrase: submittedPassphrase }, { signal: current.signal });
           if (checked.encryption !== 'verified' || !checked.identityVerified || checked.manifest.integrity.digestSha256 !== prepared.manifest.integrity.digestSha256) throw new Error('The encrypted handoff did not pass its independent read-back check. Nothing was downloaded.');
+          handoffSha256 = checked.handoffSha256;
         }
         await validateSelection?.();
         current.signal.throwIfAborted();
@@ -96,6 +99,7 @@
           }
         }
         downloadLocalFile(prepared.file, `whoisleuth-${bagit ? 'bagit' : 'evidence'}-${generatedAt.slice(0, 10)}.${protect ? 'wlep' : 'zip'}`);
+        if (handoffSha256 && !disposed && !current.signal.aborted) onhandoff?.(handoffSha256);
         const count = prepared.manifest.artifacts.length;
         message = `Prepared ${bagit ? 'an unencrypted BagIt ZIP' : protect ? 'an encrypted package' : 'a private package'} of ${count} unchanged file${count === 1 ? '' : 's'} for download.${verifyEncrypted ? ' The encrypted container and every file passed read-back verification.' : bagit ? ' All declared checksums passed read-back verification.' : ''} Confirm that the download completed; this is not a complete workspace backup.`;
       }

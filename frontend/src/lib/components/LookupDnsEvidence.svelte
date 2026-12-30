@@ -4,8 +4,9 @@
   import { evidenceStatusTone } from '#lib/analysis/evidence-status-tone.ts';
   import type { DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
   import DeferredSurface from './DeferredSurface.svelte';
-  import type { delegationNameserverReview, DelegationNameserverCondition, DelegationNameserverRow } from '#lib/analysis/lookup-dns-display.ts';
+  import type { delegationNameserverReview, DelegationNameserverCondition, DelegationNameserverRow, LookupDnsRow } from '#lib/analysis/lookup-dns-display.ts';
   let {
+    inReport = false, initiallyExpanded = false,
     status,
     complete,
     rows,
@@ -17,7 +18,6 @@
     domain = '',
     observationHostname = '',
     allowRehearsal = false,
-    initiallyExpanded = false,
     headingId = 'dns-title',
     title = 'DNS evidence',
     summaryDetail = 'Observed records, provenance and limits',
@@ -25,7 +25,7 @@
   }: {
     status: string;
     complete: boolean;
-    rows: Array<{ label: string; value: string }>;
+    rows: readonly LookupDnsRow[];
     failureDetail: string;
     truncated: boolean;
     delegation?: {
@@ -92,6 +92,7 @@
     observationHostname?: string;
     allowRehearsal?: boolean;
     getExportTime?: () => string;
+    inReport?: boolean;
     initiallyExpanded?: boolean;
     headingId?: string;
     title?: string;
@@ -118,19 +119,41 @@
   let verificationOpen = $state(false);
 </script>
 
-<details class="dns-card evidence-card card" aria-labelledby={headingId} open={initiallyExpanded}>
-  <summary class="evidence-summary">
-    <span class="evidence-summary-row">
-      <span class="evidence-summary-copy"><span class="eyebrow">Deep-scan evidence</span><span class="evidence-summary-title" id={headingId} role="heading" aria-level="4">{title}</span><span class="evidence-summary-detail">{summaryDetail}</span></span>
+{#snippet titleRow()}
+<span class="evidence-summary-row">
+      <span class="evidence-summary-copy">{#if !inReport}<span class="eyebrow">Deep-scan evidence</span>{/if}<span class="evidence-summary-title" id={headingId} role="heading" aria-level="4">{title}</span><span class="evidence-summary-detail">{summaryDetail}</span></span>
       <span class="evidence-status {evidenceStatusTone(status, { complete })}">{status}</span>
     </span>
-  </summary>
+{/snippet}
+{#snippet answerText(value: string, label: string)}
+  {#if label === 'AAAA' && value.length <= 45 && value.includes(':')}
+    <!-- Allow breaks between IPv6 groups without changing the copied address. -->
+    <bdi>{#each value.split(/(?<=:)(?!:)/u) as part, index}{#if index}<wbr>{/if}{part}{/each}</bdi>
+  {:else}
+    <bdi>{value}</bdi>
+  {/if}
+{/snippet}
+{#snippet body()}
   <div class="evidence-body">
     <div class="dns-grid stat-grid">
-      {#each rows as row}<article><small>{row.label}</small><strong>{row.value}</strong></article>{/each}
+      {#each rows as row}
+        <article class={{ 'many-answers': (row.answers?.length ?? 0) > 3 }}>
+          <small>{row.label}</small>
+          {#if row.answers && row.answers.length > 1}
+            <ul class="dns-answers" role="list">
+              {#each row.answers as answer}<li>{@render answerText(answer, row.label)}</li>{/each}
+            </ul>
+            {#if row.note}<p>{row.note}</p>{/if}
+          {:else}
+            <strong class={{ 'long-value': row.value.length > 32, answer: !!row.answers }}>
+              {@render answerText(row.answers?.[0] ?? row.value, row.label)}{#if row.note}{' · '}{row.note}{/if}
+            </strong>
+          {/if}
+        </article>
+      {/each}
     </div>
     {#if failureDetail}
-      <p class="callout warn dns-warning">Partial observation: {failureDetail}. A resolver failure is not evidence that a record is absent.</p>
+      <p class="callout warn dns-warning">DNS check incomplete: {failureDetail}.</p>
     {/if}
     {#if delegation}
       <section class="delegation" aria-labelledby="delegation-title">
@@ -267,9 +290,27 @@
     <p class="card-note">{note}{truncated ? ' Some record inventories were capped.' : ''}</p>
     {#if allowRehearsal && observationHostname}<ResolverComparison hostname={observationHostname} />{/if}
   </div>
-</details>
+{/snippet}
+{#if inReport}
+  <section class="dns-card evidence-card card" aria-labelledby={headingId}>
+    <header class="record-heading">{@render titleRow()}</header>
+    {@render body()}
+  </section>
+{:else}
+  <details class="dns-card evidence-card card" aria-labelledby={headingId} open={initiallyExpanded}>
+    <summary class="evidence-summary">{@render titleRow()}</summary>
+    {@render body()}
+  </details>
+{/if}
+
 
 <style>
+  .dns-grid {--stat-label-width:min(36%,10rem)}
+  .many-answers{grid-column:1/-1}
+  .dns-answers,.answer bdi{font:500 var(--text-sm)/1.5 var(--mono);overflow-wrap:anywhere}
+  .dns-answers{min-width:0;margin:0;padding:0;list-style:none}
+  .dns-answers li + li{margin-top:4px;padding-top:4px;border-top:1px solid var(--border)}
+  @media (max-width:600px){.dns-answers,.long-value{grid-column:1/-1}}
   .card-note{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .delegation{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
   .delegation-head,.delegation-finding>div,.authority-detail article>div{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}

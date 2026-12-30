@@ -165,6 +165,28 @@ export function assertWorkspaceInputGraph(
   }
 }
 
+/** The counts that a byte-budgeted check compares with its limits, see `boundedJsonLimitsForBytes`. */
+export interface WorkspaceInputSize { values: number; keys: number; stringCodeUnits: number }
+
+/** Those counts for ordinary data after it is stored and read again. Nothing is shared then, so a shared part counts each time. */
+export function measureWorkspaceInput(value: unknown): WorkspaceInputSize {
+  const size: WorkspaceInputSize = { values: 0, keys: 0, stringCodeUnits: 0 };
+  const count = (item: unknown): void => {
+    size.values += 1;
+    if (typeof item === 'string') size.stringCodeUnits += item.length;
+    else if (Array.isArray(item)) for (const child of item) count(child);
+    else if (item && typeof item === 'object') for (const [key, child] of Object.entries(item)) { size.keys += 1; size.stringCodeUnits += key.length; count(child); }
+  };
+  count(value);
+  return size;
+}
+
+/** How many objects and lists a value has once it is stored, which is what a reader's node ceiling then counts. */
+export function countWorkspaceInputNodes(value: unknown): number {
+  if (!value || typeof value !== 'object') return 0;
+  return Object.values(value).reduce<number>((total, item) => total + countWorkspaceInputNodes(item), 1);
+}
+
 export function assertWorkspacePortableVersion(
   value: unknown,
   currentVersion: number,

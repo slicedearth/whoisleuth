@@ -23,6 +23,11 @@ export function matchesCommandTerms(terms: readonly string[], text: string, flag
     : text.includes(term) || alternatives.get(term)?.some(alias => text.includes(alias)));
 }
 
+/** The listed jobs of one command that a search names in full. They explain why it was found. */
+export function matchingTasks(terms: readonly string[], tasks: readonly string[]): readonly string[] {
+  return terms.length ? tasks.filter(task => matchesCommandTerms(terms, task.toLowerCase(), [])) : [];
+}
+
 /** Suggest only a known public name, never query text. One edit or adjacent swap. */
 export function suggestTerm(query: string, dictionary: Iterable<string>): string | null {
   const input = query.trim().toLowerCase();

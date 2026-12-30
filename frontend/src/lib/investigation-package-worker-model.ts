@@ -25,7 +25,9 @@ type BuildResult = Readonly<{ file: Blob; manifest: Awaited<ReturnType<typeof bu
 export type InvestigationFolderFile = Readonly<{ path: string; file: Blob }>;
 export type BrowserInvestigationFolder = Readonly<{ files: readonly InvestigationFolderFile[]; manifest: BuildResult['manifest'] }>;
 type Inspection = Awaited<ReturnType<typeof inspectInvestigationPackage>>;
-export type BrowserInvestigationPackageReview = Omit<Inspection, 'contents'> & Readonly<{ contents: ReadonlyMap<string, Blob>; encryption: 'verified' | 'not_applicable' }>;
+export type BrowserInvestigationPackageReview = Omit<Inspection, 'contents'> & Readonly<{
+  contents: ReadonlyMap<string, Blob>; encryption: 'verified' | 'not_applicable'; handoffSha256?: string;
+}>;
 export type BrowserBagItReview = Readonly<{ review: BagItReview; contents: ReadonlyMap<string, Blob> }>;
 export type BrowserCaptureAttachmentReview = ReturnType<typeof readWebCaptureManifest> & Readonly<{
   matches: readonly CaptureArtifactMatch[];
@@ -132,6 +134,7 @@ export async function runInvestigationPackageOperation(request: InvestigationPac
     if (request.kind === 'inspect' || request.kind === 'inspectFolder') {
       let inspected: Inspection;
       let encryption: BrowserInvestigationPackageReview['encryption'] = 'not_applicable';
+      let handoffSha256: string | undefined;
       if (request.kind === 'inspectFolder') {
         assertInvestigationFolderSelection(request.input.files);
         const selected = request.input.files.map(item => ({ path: item.path, file: item.file }));
@@ -148,6 +151,8 @@ export async function runInvestigationPackageOperation(request: InvestigationPac
           inspected = decrypted.review;
           decrypted.bytes.fill(0);
           encryption = 'verified';
+          // Bind optional claim selections to this exact encrypted file, never the decrypted contents alone.
+          if (inspected.identityVerified) handoffSha256 = await sha256ArtifactBytes(bytes);
         } else {
           if (request.input.passphrase !== undefined) throw new TypeError('The package is not encrypted.');
           inspected = await inspectInvestigationPackage(bytes);
@@ -158,7 +163,7 @@ export async function runInvestigationPackageOperation(request: InvestigationPac
         const bytes = inspected.contents.get(entry.entry.id);
         if (bytes) contents.set(entry.entry.id, localBlob(bytes, 'application/octet-stream'));
       }
-      return { kind: request.kind, result: { ...inspected, contents, encryption } };
+      return { kind: request.kind, result: { ...inspected, contents, encryption, ...(handoffSha256 ? { handoffSha256 } : {}) } };
     }
     if (request.kind === 'build' || request.kind === 'folder' || request.kind === 'bagitBuild' || request.kind === 'bagitFolder') {
       const { files, workflow, generatedAt, applicationVersion } = request.input;

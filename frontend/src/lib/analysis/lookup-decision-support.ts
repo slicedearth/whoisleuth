@@ -213,7 +213,8 @@ function comparisonDetail(left: unknown, right: unknown): string {
   const suffix = '.';
   const valueLimit = Math.floor((MAX_LOOKUP_DECISION_DETAIL - separator.length - suffix.length) / 2);
   const display = (value: unknown) => summary(value, valueLimit) || 'not published';
-  return `${display(left)}${separator}${display(right)}${suffix}`;
+  const detail = `${display(left)}${separator}${display(right)}`;
+  return detail.endsWith('…') || detail.endsWith('.') ? detail : detail + suffix;
 }
 
 function taskGuidance(task: LookupTaskView): LookupTaskGuidance {
@@ -240,7 +241,7 @@ function comparisonEntries(
         id: `${kind}-${suffix || output.length}`,
         state: 'conflict',
         importance: ['Domain', 'Registrar', 'Name servers', 'Statuses'].includes(label) ? 'high' : 'medium',
-        title: `${label} differs between registration sources`,
+        title: `${label} ${label === 'Name servers' || label === 'Statuses' ? 'differ' : 'differs'} between registration sources`,
         detail: comparisonDetail(left, right),
         sources: kind === 'registry-whois'
           ? ['Registry RDAP', 'WHOIS']

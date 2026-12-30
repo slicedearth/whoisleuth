@@ -5,12 +5,12 @@ import { parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { exact } from '../packages/evidence/artifact-structure.mts';
 import { sha256ArtifactDigestV2 } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
-import { buildMonitoringPlan, monitoringPriorityRank } from '../packages/monitoring/monitoring-plan.mts';
-import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorStateWithRecovery, scheduledNextRunAt,
+import { buildMonitoringPlan, initialScheduler, monitoringGroups } from '../packages/monitoring/monitoring-plan.mts';
+import { normalizeScheduledMonitorStateWithRecovery, scheduledNextRunAt,
   MAX_SCHEDULED_DOMAINS, type ScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 import { selectScheduledMonitorTick, SCHEDULED_MONITOR_RETRY_DELAY_MS, type ScheduledMonitorRepositoryContract } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
-import { LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_STATE_VERSION, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_VERSION, MAX_LOCAL_MONITOR_STATE_BYTES, LOCAL_MONITOR_STALE_RUN_MS } from '../packages/contracts/monitoring-plan.mts';
+import { LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_STATE_SUPPORTED_VERSIONS, LOCAL_MONITOR_STATE_VERSION, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_VERSION, MAX_LOCAL_MONITOR_STATE_BYTES, LOCAL_MONITOR_STALE_RUN_MS } from '../packages/contracts/monitoring-plan.mts';
 import { MAX_WATCHLIST_IMPORT_BYTES } from '../packages/contracts/workspace-portability.mts';
 import { CliReviewError, CliUsageError } from './errors.mts';
 import type { LookupDependency } from './runner-types.mts';
@@ -18,6 +18,8 @@ import type { LookupDependency } from './runner-types.mts';
 type MonitorPlan = ReturnType<typeof buildMonitoringPlan>;
 type LocalState = { schema: typeof LOCAL_MONITOR_STATE_SCHEMA; version: typeof LOCAL_MONITOR_STATE_VERSION;
   configurationDigestSha256: string; quota: { day: string; attempts: number }; scheduler: ScheduledMonitorState };
+
+const UNSUPPORTED_STATE = 'Local monitor state is unsupported or differs from the selected configuration. Keep the original and deliberately choose a new state file.';
 
 export function readLocalMonitoringPlan(raw: string, at: string): MonitorPlan {
   const input = parseBoundedJson(raw, { maximumBytes: MAX_WATCHLIST_IMPORT_BYTES, label: 'Monitoring plan' });
@@ -40,56 +42,45 @@ export async function localMonitorConfiguration(plan: MonitorPlan) {
   return { targets, digest: await sha256ArtifactDigestV2({ targets, limits: plan.localLimits }) };
 }
 
+/** Read one saved state on its own terms. The caller decides whether it matches a selected plan. */
+export function parseLocalMonitorState(raw: string): LocalState {
+  const input = exact(parseBoundedJson(raw, { maximumBytes: MAX_LOCAL_MONITOR_STATE_BYTES, label: 'Local monitor state' }),
+    ['schema', 'version', 'configurationDigestSha256', 'quota', 'scheduler'], 'Local monitor state');
+  const quota = exact(input.quota, ['day', 'attempts'], 'Local monitor quota');
+  const scheduler = input.scheduler && typeof input.scheduler === 'object' ? input.scheduler as Record<string, unknown> : {};
+  if (input.schema !== LOCAL_MONITOR_STATE_SCHEMA || !LOCAL_MONITOR_STATE_SUPPORTED_VERSIONS.includes(input.version as number) || scheduler.version !== input.version
+    || typeof input.configurationDigestSha256 !== 'string' || !input.configurationDigestSha256 || input.configurationDigestSha256.length > 200 || typeof quota.day !== 'string'
+    || !/^\d{4}-\d{2}-\d{2}$/u.test(quota.day) || normalizeExplicitIsoTimestamp(`${quota.day}T00:00:00.000Z`)?.slice(0, 10) !== quota.day
+    || !Number.isSafeInteger(quota.attempts) || Number(quota.attempts) < 0) throw new CliUsageError(UNSUPPORTED_STATE);
+  const inspected = normalizeScheduledMonitorStateWithRecovery(input.scheduler);
+  if (inspected.recovery?.recoveredItems) throw new CliUsageError('Local monitor state needs recovery; no collection started and no evidence was pruned.');
+  return { schema: LOCAL_MONITOR_STATE_SCHEMA, version: LOCAL_MONITOR_STATE_VERSION, configurationDigestSha256: input.configurationDigestSha256,
+    quota: { day: quota.day, attempts: Number(quota.attempts) }, scheduler: inspected.state };
+}
+
+export function serializeLocalMonitorState(state: LocalState): string {
+  const text = `${JSON.stringify(state, null, 2)}\n`;
+  if (Buffer.byteLength(text) > MAX_LOCAL_MONITOR_STATE_BYTES) throw new CliUsageError('Local monitor state exceeds its byte bound.');
+  return text;
+}
+
 export async function prepareLocalMonitorState(plan: MonitorPlan, raw: string | null, at: string): Promise<LocalState> {
   const configuration = await localMonitorConfiguration(plan);
   const time = normalizeExplicitIsoTimestamp(at);
   if (!time) throw new CliUsageError('Local monitoring requires a valid clock.');
   if (raw !== null) {
-    const input = exact(parseBoundedJson(raw, { maximumBytes: MAX_LOCAL_MONITOR_STATE_BYTES, label: 'Local monitor state' }),
-      ['schema', 'version', 'configurationDigestSha256', 'quota', 'scheduler'], 'Local monitor state');
-    const quota = exact(input.quota, ['day', 'attempts'], 'Local monitor quota');
-    if (input.schema !== LOCAL_MONITOR_STATE_SCHEMA || input.version !== LOCAL_MONITOR_STATE_VERSION
-      || input.configurationDigestSha256 !== configuration.digest || typeof quota.day !== 'string'
-      || !/^\d{4}-\d{2}-\d{2}$/u.test(quota.day) || normalizeExplicitIsoTimestamp(`${quota.day}T00:00:00.000Z`)?.slice(0, 10) !== quota.day
-      || !Number.isSafeInteger(quota.attempts) || Number(quota.attempts) < 0 || Number(quota.attempts) > plan.localLimits.maxLookupsPerDay) {
-      throw new CliUsageError('Local monitor state is unsupported or differs from the selected configuration. Keep the original and deliberately choose a new state file.');
-    }
-    const inspected = normalizeScheduledMonitorStateWithRecovery(input.scheduler);
-    if (inspected.recovery?.recoveredItems) throw new CliUsageError('Local monitor state needs recovery; no collection started and no evidence was pruned.');
+    const saved = parseLocalMonitorState(raw);
+    if (saved.configurationDigestSha256 !== configuration.digest || saved.quota.attempts > plan.localLimits.maxLookupsPerDay) throw new CliUsageError(UNSUPPORTED_STATE);
     const expected = initialScheduler(plan, time);
-    if (inspected.state.watchlists.length !== expected.watchlists.length || expected.watchlists.some(group => {
-      const retained = inspected.state.watchlists.find(item => item.id === group.id);
+    if (saved.scheduler.watchlists.length !== expected.watchlists.length || expected.watchlists.some(group => {
+      const retained = saved.scheduler.watchlists.find(item => item.id === group.id);
       return !retained?.enabled || retained.intervalHours !== group.intervalHours
         || JSON.stringify(retained.sources) !== JSON.stringify(group.sources);
     })) throw new CliUsageError('Local monitor membership differs from its configuration. No collection started.');
-    return { schema: LOCAL_MONITOR_STATE_SCHEMA, version: LOCAL_MONITOR_STATE_VERSION, configurationDigestSha256: configuration.digest,
-      quota: { day: quota.day, attempts: Number(quota.attempts) }, scheduler: inspected.state };
+    return saved;
   }
   return { schema: LOCAL_MONITOR_STATE_SCHEMA, version: LOCAL_MONITOR_STATE_VERSION, configurationDigestSha256: configuration.digest,
     quota: { day: time.slice(0, 10), attempts: 0 }, scheduler: initialScheduler(plan, time) };
-}
-
-function monitoringGroups(plan: MonitorPlan) {
-  const groups = new Map<string, typeof plan.targets>();
-  for (const target of plan.targets) {
-    const key = `${target.mode}-${target.intervalHours}`, members = groups.get(key) ?? [];
-    members.push(target); groups.set(key, members);
-  }
-  return [...groups].map(([key, members]) => {
-    const priority = [...members].sort((a, b) => monitoringPriorityRank(a.priority) - monitoringPriorityRank(b.priority))[0]!.priority;
-    return { id: `local-${priority}-monitor-${key}`, members, mode: members[0]!.mode };
-  });
-}
-function initialScheduler(plan: MonitorPlan, at: string): ScheduledMonitorState {
-  const state = emptyScheduledMonitorState();
-  state.watchlists = monitoringGroups(plan).map(({ id, members }) => createScheduledWatchlist({ id,
-    name: `${members[0]!.purpose} · ${members[0]!.intervalHours} hours`, intervalHours: members[0]!.intervalHours, now: at,
-    // The first actual local cycle establishes its own baseline. Differing
-    // observations from overlapping watchlists are never arbitrarily merged.
-    entry: { updatedAt: null, results: [...members].sort((a, b) => monitoringPriorityRank(a.priority) - monitoringPriorityRank(b.priority) || a.domain.localeCompare(b.domain))
-      .map(target => ({ domain: target.domain, scanDepth: 'fast', availability: 'unknown', mutationTypes: [] })), history: [], baseline: [] },
-  }));
-  return state;
 }
 
 function quotaAt(state: LocalState, at: string) {
@@ -143,9 +134,7 @@ export async function runLocalMonitorTick(options: Readonly<{ plan: MonitorPlan;
   current.quota = quotaAt(current, at);
   const pendingWrites = new Set<Promise<void>>();
   const persist = async () => {
-    const text = `${JSON.stringify(current, null, 2)}\n`;
-    if (Buffer.byteLength(text) > MAX_LOCAL_MONITOR_STATE_BYTES) throw new CliUsageError('Local monitor state exceeds its byte bound.');
-    const write = options.persist(text);
+    const write = options.persist(serializeLocalMonitorState(current));
     pendingWrites.add(write);
     try { await write; } finally { pendingWrites.delete(write); }
   };

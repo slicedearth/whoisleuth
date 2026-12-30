@@ -15,7 +15,7 @@ import {
   openBulkFilters,
 } from './helpers';
 import { richBulkSessionStore } from '../test/bulk-session-fixture.mts';
-import { openConsoleView } from './console-navigation';
+import { openConsoleView, openWatchlist } from './console-navigation';
 import { normalizeBrandProfile } from '../packages/workspace/brand-profile-model.mts';
 import type { WatchDomainContext, WatchDomainMetadata } from '../packages/workspace/brand-candidate-workflow.mts';
 import { reviseCandidateException, candidateMaterialFingerprint, MAX_CANDIDATE_TEXT } from '../packages/workspace/brand-candidate-workflow.mts';
@@ -139,7 +139,7 @@ test('candidate inspection preserves queue state and keeps inspected and submitt
   await expect(alternate).toContainText('Review status: new');
   await contributors.getByRole('navigation', { name: 'Pattern contributor pages' }).getByRole('button', { name: 'Next', exact: true }).click();
   await expect(contributors.getByRole('button', { name: /^Inspect grouped / })).toHaveCount(4);
-  await expect(contributors.locator('li').filter({ hasText: 'sample-28.example' })).toContainText('Exact official-domain declaration; not a safety verdict.');
+  await expect(contributors.locator('li').filter({ hasText: 'sample-28.example' })).toContainText('Exact official-domain declaration');
   const groupedInspect = contributors.getByRole('button', { name: 'Inspect grouped sample-28.example', exact: true });
   await groupedInspect.click();
   await expect(workspace.getByRole('heading', { name: 'sample-28.example', exact: true })).toBeFocused();
@@ -234,8 +234,9 @@ test('reusing a candidate reason copies editable text without inheriting a decis
   await page.setViewportSize({ width: 320, height: 844 });
   await copy.focus(); await copy.press('Enter');
   await expect(reason).toBeFocused();
-  await expect(reason).toBeInViewport();
+  await expect(reason).toBeInViewport({ ratio: 1 });
   await expect(reason).toHaveValue(originalReason);
+  if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath('reused-reason-focused.png') });
   await expect(workspace.getByRole('checkbox', { name: candidate.domain, exact: true })).not.toBeChecked();
   await expect(workspace.getByRole('checkbox', { name: nextCandidate.domain, exact: true })).toBeChecked();
   await expect(workspace.getByLabel('Next review / expiry date (UTC)', { exact: true })).toHaveValue('2099-01-01');
@@ -426,10 +427,7 @@ test('retained candidate review hands off exact local context without collection
   expect(entry.domainMetadata[0]!.contexts[0]!.priority).toBe('p2');
   await page.goto('/monitor');
   await openConsoleView(page, 'watchlists');
-  await page
-    .getByRole('row', { name: /Example review/ })
-    .getByRole('button', { name: 'History', exact: true })
-    .click();
+  await openWatchlist(page, 'Example review');
   const metadata = page.locator('.domain-metadata');
   await expect(metadata).toContainText(
     '1 retained domains · 0 latest observed results · 0 retained checks',
@@ -456,10 +454,7 @@ test('retained candidate review hands off exact local context without collection
   await expect(metadata.getByRole('status')).toContainText('1 exact domain contexts changed');
   await page.reload();
   await openConsoleView(page, 'watchlists');
-  await page
-    .getByRole('row', { name: /Example review/ })
-    .getByRole('button', { name: 'History', exact: true })
-    .click();
+  await openWatchlist(page, 'Example review');
   await expect(page.locator('.domain-metadata')).toContainText('P3 routine review');
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
@@ -582,7 +577,7 @@ test('domain context pages preserve exact selections beyond 200 and distinguish 
     'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([{ ...profile, id: 'first-brand', name: 'First Brand', candidateObservations: [] }, { ...profile, id: 'second-brand', name: 'Second Brand', candidateObservations: [] }]),
   }, { clearStorage: true, destination: '/monitor?view=watchlists' });
   await openConsoleView(page, 'watchlists');
-  await page.getByRole('row', { name: /Paged/ }).getByRole('button', { name: 'History', exact: true }).click();
+  await openWatchlist(page, 'Paged');
   const workspace = page.locator('.domain-metadata');
   await expect(workspace.locator('.metadata-grid > article')).toHaveCount(200);
   await workspace.getByRole('checkbox', { name: 'domain-000.example — Watchlist-only context', exact: true }).check();

@@ -4,6 +4,7 @@ import net from 'node:net';
 
 import { registryDateIso } from './registry-dates.mts';
 import { resolveRegistrarIanaId } from './registrar-standing-contract.mts';
+import type { AbuseContactHolder } from '../packages/evidence/registration-nameservers.mts';
 import {
   MAX_RDAP_STATUSES,
   MAX_RDAP_REDACTIONS,
@@ -49,6 +50,8 @@ const RDAP_CONTACT_ROLES = new Set([
   'registrar', 'registrant', 'administrative', 'technical', 'billing', 'abuse', 'noc',
   'reseller', 'sponsor', 'proxy', 'notifications',
 ]);
+// Roles that name a party to the registration. The others only say what a contact does.
+const RDAP_PARTY_ROLES = new Set(['registrar', 'registrant', 'reseller', 'sponsor', 'proxy']);
 
 // ---------------------------------------------------------------------------
 // RDAP response parsing (turns the raw JSON into a readable summary)
@@ -677,14 +680,12 @@ function summarizeLifecycle(events: NormalizedRdapEvent[]) {
   };
 }
 
-function summarizeEntity(entity: unknown): EntitySummary | null {
-  if (!entity || typeof entity !== 'object' || Array.isArray(entity)) return null;
-  const record = entity as LooseRecord;
+function normalizeEntityRoles(value: unknown): { roles: string[]; rolesTruncated: boolean } {
   const roles: string[] = [];
-  let rolesTruncated = record.roles !== undefined && !Array.isArray(record.roles);
-  if (Array.isArray(record.roles)) {
-    if (record.roles.length > MAX_ENTITY_ROLES) rolesTruncated = true;
-    for (const rawRole of record.roles.slice(0, 100)) {
+  let rolesTruncated = value !== undefined && !Array.isArray(value);
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ENTITY_ROLES) rolesTruncated = true;
+    for (const rawRole of value.slice(0, 100)) {
       const role = boundedString(rawRole, 80, { lower: true });
       if (!role) {
         rolesTruncated = true;
@@ -695,6 +696,21 @@ function summarizeEntity(entity: unknown): EntitySummary | null {
       if (roles.length >= MAX_ENTITY_ROLES) break;
     }
   }
+  return { roles, rolesTruncated };
+}
+
+/** Whose abuse contact an entity is: the party that it names itself or, failing that, the entity that lists it. */
+function abuseContactHolder(roles: readonly string[], parentRoles: readonly string[] | null): AbuseContactHolder {
+  const own = roles.filter(role => RDAP_PARTY_ROLES.has(role));
+  if (!own.length && !parentRoles) return 'publisher';
+  const parties = own.length ? own : parentRoles!.filter(role => RDAP_PARTY_ROLES.has(role));
+  return parties.length === 1 && parties[0] === 'registrar' ? 'registrar' : 'unresolved';
+}
+
+function summarizeEntity(entity: unknown): EntitySummary | null {
+  if (!entity || typeof entity !== 'object' || Array.isArray(entity)) return null;
+  const record = entity as LooseRecord;
+  const { roles, rolesTruncated } = normalizeEntityRoles(record.roles);
   const handle = boundedString(record.handle, 200);
   const handleTruncated = record.handle !== undefined && handle === null;
   const hasJcard = record.vcardArray !== undefined;
@@ -738,23 +754,26 @@ function summarizeEntity(entity: unknown): EntitySummary | null {
   return hasAny ? summary : null;
 }
 
-function summarizeEntities(entities: unknown) {
+function summarizeEntities(entities: unknown, domain: boolean) {
   const summaries: EntitySummary[] = [];
+  const abuseContacts: { index: number; holder: AbuseContactHolder }[] = [];
+  const registrars: (EntitySummary | null)[] = [];
   const representations = new Set<'jcard' | 'jscontact'>();
   const contactBearing = new Set<EntitySummary>();
   const source = Array.isArray(entities) ? entities : [];
-  let truncated = entities !== undefined && !Array.isArray(entities)
-    || source.length > MAX_RDAP_ENTITIES;
+  // Entities beyond a traversal limit could include another registrar.
+  let unread = source.length > MAX_RDAP_ENTITIES;
+  let truncated = entities !== undefined && !Array.isArray(entities);
   const stack = source
     .slice(0, MAX_RDAP_ENTITIES)
     .reverse()
-    .map((entity) => ({ entity, depth: 0 }));
+    .map((entity) => ({ entity, depth: 0, parentRoles: null as string[] | null }));
   const seen = new WeakSet<object>();
   let visited = 0;
   while (stack.length && visited < MAX_RDAP_ENTITIES) {
     const current = stack.pop();
     if (!current) continue;
-    const { entity, depth } = current as { entity: unknown; depth: number };
+    const { entity, depth, parentRoles } = current as { entity: unknown; depth: number; parentRoles: string[] | null };
     if (!entity || typeof entity !== 'object' || Array.isArray(entity) || seen.has(entity)) {
       truncated = true;
       continue;
@@ -766,20 +785,24 @@ function summarizeEntities(entities: unknown) {
     if (record.vcardArray !== undefined) representations.add('jcard');
     if (record.jscontact_card !== undefined) representations.add('jscontact');
     if (summary && (record.vcardArray !== undefined || record.jscontact_card !== undefined)) contactBearing.add(summary);
+    // An entity without retained details has no summary, but its roles still count.
+    const { roles } = normalizeEntityRoles(record.roles);
+    if (roles.includes('registrar')) registrars.push(summary);
+    if (summary && roles.includes('abuse')) abuseContacts.push({ index: summaries.length, holder: abuseContactHolder(roles, parentRoles) });
     if (summary) summaries.push(summary);
     else truncated = true;
     if (depth >= MAX_RDAP_ENTITY_DEPTH) {
-      if (Array.isArray(record.entities) && record.entities.length) truncated = true;
+      if (Array.isArray(record.entities) && record.entities.length) unread = true;
       continue;
     }
     if (record.entities !== undefined && !Array.isArray(record.entities)) truncated = true;
     if (!Array.isArray(record.entities)) continue;
     const remaining = Math.max(0, MAX_RDAP_ENTITIES - visited - stack.length);
     const nested = record.entities.slice(0, remaining);
-    if (nested.length < record.entities.length) truncated = true;
-    for (let i = nested.length - 1; i >= 0; i -= 1) stack.push({ entity: nested[i], depth: depth + 1 });
+    if (nested.length < record.entities.length) unread = true;
+    for (let i = nested.length - 1; i >= 0; i -= 1) stack.push({ entity: nested[i], depth: depth + 1, parentRoles: roles });
   }
-  if (stack.length) truncated = true;
+  if (stack.length) unread = true;
   // Draft 27 section 3.1.1: one response uses one contact representation for every entity. When entities in the same
   // response use both, no contact value is presented as usable; handles, roles, identifiers and links remain.
   const mixed = representations.has('jcard') && representations.has('jscontact');
@@ -793,7 +816,13 @@ function summarizeEntities(entities: unknown) {
       };
     }
   }
-  return { summaries, truncated, contactRepresentationsMixed: mixed };
+  if (domain) {
+    const identified = registrars.length === 1 && registrars[0] !== null && !unread;
+    for (const { index, holder } of abuseContacts) {
+      summaries[index] = { ...summaries[index]!, abuseContactOf: holder === 'registrar' && !identified ? 'unresolved' : holder };
+    }
+  }
+  return { summaries, truncated: truncated || unread, contactRepresentationsMixed: mixed };
 }
 
 const withheldContact = Object.freeze({
@@ -814,8 +843,8 @@ function groupEntitiesByRole(entities: EntitySummary[]) {
   return { entitiesByRole: grouped, truncatedEntityRoles: [...truncatedRoles].sort() };
 }
 
-function entityInventory(entities: unknown) {
-  const collected = summarizeEntities(entities);
+function entityInventory(entities: unknown, domain = false) {
+  const collected = summarizeEntities(entities, domain);
   const grouped = groupEntitiesByRole(collected.summaries);
   return {
     ...grouped,
@@ -871,7 +900,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
   };
 
   if (type === 'domain') {
-    const { entitiesByRole, entitiesTruncated, truncatedEntityRoles, ...contactRepresentation } = entityInventory(data.entities);
+    const { entitiesByRole, entitiesTruncated, truncatedEntityRoles, ...contactRepresentation } = entityInventory(data.entities, true);
     const registrarEntity = entitiesByRole.registrar?.length === 1 ? entitiesByRole.registrar[0] : null;
     let nameserverAddressesTruncated = false;
     let invalidNameservers = 0;

@@ -6,6 +6,8 @@ import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
+import { compilerHeapOptions } from '../tools/compiler-heap.mts';
+
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const execFileAsync = promisify(execFile);
 const MAX_TRACKED_FILE_LIST_BYTES = 2 * 1024 * 1024;
@@ -78,5 +80,31 @@ describe('repository TypeScript boundary', () => {
       true,
       'Svelte component virtual modules must remain checked alongside the TypeScript sources',
     );
+  });
+
+  test('only the test project gets a larger heap, and only over a small default', async () => {
+    const GIB = 1024 ** 3;
+    const small = { heapLimitBytes: 2 * GIB, execArgv: [], nodeOptions: '' };
+    const options = compilerHeapOptions('test/tsconfig.json', small);
+    assert.equal(options.length, 1);
+    const { stdout } = await execFileAsync(process.execPath, [...options, '-p', 'process.getBuiltinModule("node:v8").getHeapStatistics().heap_size_limit']);
+    assert.ok(Number(stdout) >= 3 * GIB && Number(stdout) < 4 * GIB, stdout);
+
+    for (const project of TYPESCRIPT_CONFIGS.filter((name) => name !== 'test/tsconfig.json')) {
+      assert.deepEqual(compilerHeapOptions(project, small), [], project);
+    }
+    for (const heapLimitBytes of [3 * GIB, 4 * GIB, 8 * GIB]) {
+      assert.deepEqual(compilerHeapOptions('test/tsconfig.json', { ...small, heapLimitBytes }), []);
+    }
+    for (const chosen of [
+      '--max-old-space-size=1024', '--max_old_space_size=6144', '--max-old-space-size-percentage=40', '--max-heap-size=2048',
+    ]) {
+      assert.deepEqual(compilerHeapOptions('test/tsconfig.json', { ...small, execArgv: ['--no-warnings', chosen] }), [], chosen);
+      assert.deepEqual(compilerHeapOptions('test/tsconfig.json', { ...small, nodeOptions: `--no-warnings ${chosen}` }), [], chosen);
+      assert.deepEqual(compilerHeapOptions('test/tsconfig.json', { ...small, nodeOptions: `"${chosen}"` }), [], chosen);
+    }
+    for (const unrelated of ['--no-warnings', '--heap-prof', '--max-http-header-size=32768']) {
+      assert.deepEqual(compilerHeapOptions('test/tsconfig.json', { ...small, execArgv: [unrelated], nodeOptions: unrelated }), options, unrelated);
+    }
   });
 });

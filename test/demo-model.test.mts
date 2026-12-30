@@ -2,6 +2,7 @@ import { requiredValue } from './value-assertions.mts';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { syntheticDemoEvidenceScope } from '../frontend/src/lib/analysis/demo-lookup-scope.ts';
+import { createCasePracticeRecord } from '../frontend/src/lib/analysis/case-practice.ts';
 import { previewTimeline } from '../frontend/src/lib/analysis/public-preview.ts';
 import { buildRetainedEvidenceTimeline, retainedTimelineLanes } from '../frontend/src/lib/analysis/retained-evidence-timeline.ts';
 
@@ -237,6 +238,35 @@ describe('synthetic demo export', () => {
     assert.equal(payload.evidence.observedNetwork.address, '203.0.113.44');
     assert.match(payload.warning, /Synthetic demonstration data only/);
     assert.ok(payload.limitations.every((item) => /fixture|request|live assessment/i.test(item)));
+  });
+
+  test('attributes only the evidence to fixtures and names what was entered, for each walkthrough and after a reload', () => {
+    for (const scenario of ['suspicious-domain', 'brand-lookalike', 'reported-change'] as const) {
+      const started = { ...startSyntheticDemoScenario(scenario), profileReady: true, candidatesReady: true,
+        selectedCandidateId: 'credential-lure', caseReady: true, followUpReady: true, caseStatus: 'monitoring' };
+      const reports = ['', 'My own typed note'].map(note => {
+        // The page restores exactly this text from tab storage after a reload.
+        const restored = parseSyntheticDemoState(JSON.stringify({ ...started, note }));
+        const report = buildSyntheticDemoExport(restored, '2026-07-02T12:00:00.000Z');
+        assert.deepEqual(report.case, { domain: 'exampleshop-login.example', status: 'monitoring', note: note || null }, scenario);
+        const limitations = report.limitations.join(' ');
+        assert.doesNotMatch(limitations, /All values are fixed/iu);
+        assert.match(limitations, /evidence[^.]*fixed local fixtures/iu);
+        assert.match(limitations, /status was set in the walkthrough/iu);
+        assert.match(limitations, /export time[^.]*device[^.]*not from a fixture/iu);
+        assert.equal(/note was typed there; it is not a fixture/iu.test(limitations), Boolean(note), scenario);
+        assert.equal(/no note was typed/iu.test(limitations), !note, scenario);
+        assert.match(report.warning, /apart from what you entered/iu);
+        return report;
+      });
+      assert.deepEqual(reports[0]!.evidence, reports[1]!.evidence);
+      assert.deepEqual(reports[0]!.timeline, reports[1]!.timeline);
+    }
+    // Resetting leaves nothing to report.
+    assert.throws(() => buildSyntheticDemoExport(createSyntheticDemoState(), '2026-07-02T12:00:00.000Z'), /Complete the monitored synthetic case/);
+    // The separate Case-form practice is another record and never enters this report.
+    assert.match(JSON.stringify(createCasePracticeRecord()), /case-practice\.example/u);
+    assert.doesNotMatch(JSON.stringify(buildSyntheticDemoExport(completeState(), '2026-07-02T12:00:00.000Z')), /case-practice\.example/u);
   });
 
   test('does not mutate state or shared fixtures', () => {

@@ -310,7 +310,26 @@ describe('CLI Lookup brief', () => {
     assert.equal(brief.sourceHealth.find(item => item.id === 'dns')?.observedAt, null);
     assert.equal(brief.sourceHealth.find(item => item.id === 'http')?.observedAt, before);
     assert.equal(brief.facts.find(item => item.id === 'registrar')?.source.observedAt, null);
+    // A source that this review cannot date is limited, and the others keep the state that the file gives them.
+    const states = (review: typeof brief) => Object.fromEntries(review.sourceHealth.map(({ id, state }) => [id, state]));
+    const dated = buildCliLookupBrief(JSON.stringify(source), NOW);
+    assert.deepEqual([states(dated).dns, states(dated).rdap], ['success', 'success']);
+    assert.deepEqual(states(brief), { ...states(dated), dns: 'partial', rdap: 'partial' });
+    assert.equal(brief.facts.find(item => item.id === 'registrar')?.source.state, 'partial');
     assert.match(formatCliLookupBrief(brief), /saved Lookup time is later than this brief/u);
+  });
+
+  test('a source is limited by a refused time that its file records, and not by one that was never recorded', () => {
+    const source = lookup();
+    const undated = { status: 'success', observedAt: null };
+    Object.assign(source.availability, { http: undated, tls: undated });
+    const states = (clockIssues?: Readonly<Record<string, unknown>>) => {
+      const file = { ...source, diagnostics: { ...source.diagnostics, ...(clockIssues ? { clockIssues } : {}) } };
+      const { sourceHealth } = buildCliLookupBrief(JSON.stringify(file), NOW);
+      return ['http', 'tls'].map(id => sourceHealth.find(item => item.id === id)).map(item => [item?.state, item?.observedAt]);
+    };
+    assert.deepEqual(states(), [['success', null], ['success', null]]);
+    assert.deepEqual(states({ http: { timeStatus: 'rejected' } }), [['partial', null], ['success', null]]);
   });
 
   test('routes the offline command without collecting', async () => {

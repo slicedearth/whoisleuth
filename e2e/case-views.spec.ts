@@ -29,6 +29,32 @@ function collectionCounter(page: Page) {
   return () => count;
 }
 
+test('a shortened Case name reveals the full domain without widening the mobile page', async ({ page }) => {
+  const domain = 'a-long-hostname-under-a-shared-service.department.example';
+  await page.setViewportSize({ width: 320, height: 640 });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [
+      caseRecord({ id: 'long-name', domain }),
+    ] }),
+  }, { destination: '/cases?case=long-name&section=history' });
+  const toggle = page.getByRole('button', { name: domain, exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await toggle.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await toggle.press('Enter');
+  const name = page.getByRole('heading', { name: domain, level: 1 });
+  await expect(name).toBeInViewport({ ratio: 1 });
+  expect(await name.evaluate(el => el.clientHeight > 20 && el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.goto('/cases?case=long-name&section=history#case-head-long-name');
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await name.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(1);
+  await toggle.click();
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await expectNoHorizontalOverflow(page);
+});
+
 test('filters follow the Case back to the list and the wide switcher keeps the current Case visible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seed(page);
@@ -53,7 +79,7 @@ test('filters follow the Case back to the list and the wide switcher keeps the c
   await expect(rail.locator('a[aria-current="page"]')).toContainText('first-view.example');
   await rail.getByRole('link', { name: /second-view.example/u }).press('Enter');
   await expect(rail.locator('a[aria-current="page"]')).toContainText('second-view.example');
-  await expect(page.locator('.case-return')).toContainText('second-view.example');
+  await expect(page.getByRole('heading', { level: 1, name: 'second-view.example', exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

@@ -134,6 +134,7 @@ export const DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE = defineSchemaLifecycleFami
         encoding: 'utf-8',
         bom: false,
         indentSpaces: 2,
+        compactFallback: true,
         terminalLf: true,
         propertyOrder: 'normalised_fixed',
         canonicalisation: null,

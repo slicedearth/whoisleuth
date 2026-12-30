@@ -24,6 +24,9 @@ function boundedCtHistory(store: CtHistoryStore): CtHistoryStore {
 export async function saveCtHistorySearch(query: string, domains: string[], options: { certificateCount: number; truncated: boolean; checkedAt?: string }): Promise<{ store: CtHistoryStore; comparison: CtHistoryComparison }> {
   return updateBrowserLocalData('ct_history', (current) => {
     const result = recordCtHistorySearch(current, query, domains, options) as { store: CtHistoryStore; comparison: CtHistoryComparison };
+    if (result.comparison.unordered) {
+      throw new Error('The search time was not later than the saved history. Results are shown without updating the baseline or classifying changes.');
+    }
     const store = boundedCtHistory(result.store);
     const retained = new Set(store.entries.map(entry => entry.query));
     if (!retained.has(result.comparison.query) || current.entries.some(entry => !retained.has(entry.query))) {

@@ -83,6 +83,7 @@ export function createInstalledCliRunner(executable: string, cwd: string, enviro
   const run: RunInstalledCli = async (args, label, expectedExitCode = 0, expectedDiagnostics) => {
     let output: { stdout: string; stderr: string };
     let exitCode = 0;
+    const started = performance.now();
     try {
       output = await execFile(process.execPath, invocation.args(args), {
         encoding: 'utf8', timeout: CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS,
@@ -90,8 +91,16 @@ export function createInstalledCliRunner(executable: string, cwd: string, enviro
         ...invocation.options,
       });
     } catch (cause) {
-      const error = cause as { code?: unknown; stdout?: unknown; stderr?: unknown; killed?: unknown };
-      if (error.code !== expectedExitCode || error.killed || typeof error.stdout !== 'string' || typeof error.stderr !== 'string') throw cause;
+      const error = cause as { code?: unknown; stdout?: unknown; stderr?: unknown; killed?: unknown; signal?: unknown };
+      if (error.code !== expectedExitCode || error.killed || typeof error.stdout !== 'string' || typeof error.stderr !== 'string') {
+        // The raw process error includes the command, local paths and stderr, but omits the exit status.
+        let reason = 'could not complete';
+        if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') reason = 'exceeded the output limit';
+        else if (error.killed) reason = `was terminated (limit ${CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS} ms)`;
+        else if (typeof error.signal === 'string') reason = `received ${error.signal}`;
+        else if (typeof error.code === 'number') reason = `exited with code ${error.code} (expected ${expectedExitCode})`;
+        throw new Error(`Installed CLI ${label} ${reason} after ${Math.round(performance.now() - started)} ms.`);
+      }
       exitCode = Number(error.code);
       output = { stdout: error.stdout, stderr: error.stderr };
     }

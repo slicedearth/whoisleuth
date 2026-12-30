@@ -569,7 +569,7 @@ export function mergeExternalFindingsIntoCases(
     }
     findingsAdded += 1;
     if (opened.created) createdDomains.add(finding.domain);
-    else updatedDomains.add(finding.domain);
+    else if (!createdDomains.has(finding.domain)) updatedDomains.add(finding.domain);
   }
 
   return {

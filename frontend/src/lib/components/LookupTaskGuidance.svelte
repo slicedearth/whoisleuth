@@ -23,7 +23,7 @@
       </select>
     </label>
   <details>
-    <summary>{guidance.recommendation === 'review_retained' ? 'Review retained evidence first' : `Why ${guidance.recommendation === 'fast' ? 'Fast' : 'Deep'} is recommended`}</summary>
+    <summary class="utility-action">{guidance.recommendation === 'review_retained' ? 'Review retained evidence first' : `Why ${guidance.recommendation === 'fast' ? 'Fast' : 'Deep'} is recommended`}</summary>
   <div class="guidance-copy">
     <p>{guidance.reason}</p>
     <p class="limitation">{guidance.limitation}</p>
@@ -35,11 +35,11 @@
 </section>
 
 <style>
-  .task-guidance{display:grid;grid-template-columns:minmax(0,26rem) minmax(0,1fr);gap:8px 20px;align-items:end;margin-block:12px;padding-top:12px;border-top:1px solid var(--border)}
+  .task-guidance{display:grid;grid-template-columns:minmax(0,26rem) minmax(0,1fr);gap:8px 20px;align-items:end;margin-block:12px 4px;padding-top:12px;border-top:1px solid var(--border)}
   label{display:grid;min-width:0;gap:5px;color:var(--muted);font:650 var(--text-xs) var(--font-sans)}
   select{width:100%;min-width:0}
   details{min-width:0}
-  summary{padding:12px 0;cursor:pointer;font-size:var(--text-sm)}
+  summary{min-height:44px;align-content:center;cursor:pointer;font-size:var(--text-xs)}
   .guidance-copy{display:grid;gap:8px;max-width:72ch}
   .guidance-copy p{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .guidance-copy .limitation{color:var(--amber)}

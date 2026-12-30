@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { openBulkFilters, readBrowserLocalCollection, useTheme } from './helpers';
+import { openBulkOutput, readBrowserLocalCollection, useTheme } from './helpers';
 
 test.use({ allowExpectedLookup429Noise: true });
 
@@ -152,10 +152,10 @@ test('an incomplete deep scan is stored conservatively so skipped probes cannot 
 
   await page.goto('/bulk');
   await page.getByLabel('Domains').fill('example.invalid');
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await page.getByRole('button', { name: 'Scan 1 domain' }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Completed 1 of 1 lookups\.$/u })).toBeVisible();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   await page.getByLabel('Watchlist name').fill('Policy-safe baseline');
   await page.getByRole('button', { name: 'Save to Monitor' }).click();
   await page.getByRole('region', { name: 'Review Monitor membership' }).getByRole('button', { name: 'Confirm snapshot replacement', exact: true }).click();

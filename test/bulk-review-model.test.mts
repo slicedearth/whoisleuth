@@ -90,6 +90,9 @@ describe('Bulk review model', () => {
     const exported = buildBulkReviewExport(chosen);
     assert.deepEqual(mergeBulkReviewStores(null, exported).store, exported);
     assert.deepEqual(normalizeBulkResultColumns([]), []);
+    const dated = upsertBulkReviewPreset(migrated, { id: 'dated', name: 'Newest first', view: { ...view(), sortKey: 'created', columns: ['created', 'risk'] } }, LATER);
+    const reopened = mergeBulkReviewStores(null, buildBulkReviewExport(dated)).store.presets.find((item) => item.id === 'dated')!.view;
+    assert.deepEqual([reopened.sortKey, reopened.sortDirection, reopened.columns], ['created', view().sortDirection, ['risk', 'created']]);
     assert.deepEqual(normalizeBulkResultColumns(null), view().columns);
     assert.throws(() => normalizeBulkReviewStore({ ...exported, version: 3 }), /newer schema/);
     const privateInput = { ...view(), columns: ['risk'], targets: ['sensitive.example'], notes: 'private-review-note' };

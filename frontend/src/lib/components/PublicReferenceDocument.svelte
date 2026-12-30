@@ -1,10 +1,10 @@
 <script lang="ts">
+  import { sectionStrip, switchView } from '#lib/section-strip.ts';
   import { onMount, type Snippet } from 'svelte';
   import PublicReferenceSidebar from '#lib/components/PublicReferenceSidebar.svelte';
   import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { publicBreadcrumbTrail, relatedPublicReferences } from '#lib/public-reference-navigation.ts';
   import { revealDocumentationTarget } from '#lib/documentation-anchors.ts';
-  import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { WHOISLEUTH_SITE_ORIGIN } from '../../../../packages/analysis/project-metadata.mts';
 
   let {
@@ -45,17 +45,43 @@
     })),
   }).replaceAll('<', '\\u003c'));
   const related = $derived(relatedPublicReferences(currentHref));
+  import { page as route } from '$app/state';
+  const library = $derived(currentHref==='/resources' || currentHref==='/cli');
+  const chapters = $derived(currentHref==='/cli' ? [
+    ['start','first','quick-tasks'], ['tasks','task-examples','terminal','browser-handoff','commands'],
+    ['behaviour','trouble','more'], ['choose-mode','capture-companion','local-application'],
+  ] : [
+    ['start','directory'],['tasks','tools'],['practice','try-evidence'],['topics','results','mistakes'],['files','keys','reference','privacy','glossary','faq']
+  ]);
   let article: HTMLElement;
+  let selected = $state(0);
+  let meter = $state<HTMLDivElement>();
+  let progress = $state(0);
+  function chapter(hash:string) {
+    if (!library || !article) return;
+    const parts = [...article.querySelectorAll<HTMLElement>('.reference-content > :is(section,details)')];
+    const target = hash.length > 1 ? document.getElementById(hash.slice(1)) : null;
+    const groups = parts.map(part=>chapters.findIndex(ids=>ids.includes(part.id)));
+    selected = Math.max(0, groups[parts.findIndex(part=>part.contains(target))] ?? -1);
+    parts.forEach((part,i)=>part.toggleAttribute('data-other-chapter',groups[i]!==selected && groups[i]!==-1));
+  }
+  $effect(()=> {
+    const hash = route.url.hash;
+    chapter(hash);
+  });
   let printReady = $state(false);
   onMount(() => {
-    const navigation = article.parentElement?.querySelector<HTMLElement>('.reference-sidebar');
-    const focus = keepFocusBelow(article, () => {
-      if (!navigation) return null;
-      const edge = navigation.getBoundingClientRect(), content = article.getBoundingClientRect();
-      // The narrow toolbar overlaps the article's horizontal span. The desktop
-      // sidebar does not; its height must never become a page-scroll offset.
-      return edge.left < content.right && edge.right > content.left ? navigation : null;
-    });
+    chapter(location.hash);
+    const measure = () => {
+      if (!meter?.offsetHeight) return;
+      const { top, bottom } = article.getBoundingClientRect();
+      const read = Math.max(0, meter.getBoundingClientRect().bottom - top);
+      const remaining = Math.max(0, bottom - window.innerHeight);
+      progress = read ? Math.round(1000 * read / (read + remaining)) / 10 : 0;
+    };
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(article);
+    window.addEventListener('scroll',measure,{passive:true});
     const openedForPrint: HTMLDetailsElement[] = [];
     const beforePrint = () => {
       for (const detail of article.querySelectorAll('details:not([open])')) {
@@ -64,6 +90,7 @@
     };
     const afterPrint = () => { for (const detail of openedForPrint.splice(0)) detail.open = false; };
     const revealHash = () => {
+      chapter(location.hash);
       const fragment = location.hash.slice(1);
       if (!fragment) return;
       const target = document.getElementById(fragment);
@@ -76,7 +103,7 @@
     addEventListener('beforeprint', beforePrint);
     addEventListener('afterprint', afterPrint);
     printReady = true;
-    return () => { printReady = false; focus.destroy(); cancelAnimationFrame(frame); removeEventListener('hashchange', revealHash); removeEventListener('beforeprint', beforePrint); removeEventListener('afterprint', afterPrint); afterPrint(); };
+    return () => { watcher.disconnect();window.removeEventListener('scroll',measure);printReady = false; cancelAnimationFrame(frame); removeEventListener('hashchange', revealHash); removeEventListener('beforeprint', beforePrint); removeEventListener('afterprint', afterPrint); afterPrint(); };
   });
 </script>
 
@@ -100,6 +127,9 @@
 <div class={['reference-shell', { tool, 'with-outline': !tool && sections.length > 0 }]}>
   <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} trail={breadcrumbs} {tool} />
   <article class="reference-document" bind:this={article}>
+    {#if !tool && sections.length}
+      <div class="read-meter" aria-hidden="true" bind:this={meter} style:--read={progress + '%'}></div>
+    {/if}
     {#if !tool}{@render breadcrumbs()}{/if}
     {#key currentHref}
       <div class="reference-intro">
@@ -112,6 +142,16 @@
         <div class="reference-motif" aria-hidden="true"><InvestigationSketch {scene} /></div>
       </div>
     {/key}
+    {#if library}
+      <nav class="chapter-list section-strip" {@attach sectionStrip} aria-label={currentHref==='/cli'?'CLI chapters':'Resource directory'} id="reading-directory">
+        {#each chapters as group,i}
+          {const first = $derived(sections.find(link=>link.href==='#'+group[0]))}
+          {#if first}
+            <a href={first.href} onclick={switchView} aria-current={i===selected?'page':undefined}>{currentHref==='/cli'?['Install','Tasks','Help','Companions'][i]:['Start here','Workflows','Practice','Read evidence','Reference'][i]}</a>
+          {/if}
+        {/each}
+      </nav>
+    {/if}
     <div class="reference-body"><div class="reference-content">{@render children()}</div></div>
 
     {#if related.length}
@@ -124,13 +164,13 @@
 </div>
 
 <style>
-  .reference-shell{display:grid;grid-template-columns:248px minmax(0,1fr);gap:clamp(36px,4vw,64px);align-items:start;--reference-anchor-offset:24px}
+  .reference-shell{display:grid;grid-template-columns:248px minmax(0,1fr);gap:clamp(36px,4vw,64px);align-items:start;--reference-anchor-offset:16px}
   .reference-document{min-width:0;max-width:1120px;font-family:var(--font-sans);line-height:1.65}
   /* Reserve two rails only if at least 56rem remains for the reading column.
      Keep a single outline, including its current section and scroll position. */
   @container reference-area (min-width:86rem){
     .reference-shell.with-outline{--outline-width:12rem;grid-template-columns:14rem minmax(0,1fr);gap:2rem;padding-inline-end:calc(var(--outline-width) + 2rem)}
-    .with-outline :global(.reference-sidebar .current-sections){position:absolute;inset-block-start:0;inset-inline-start:calc(100cqi - var(--outline-width));width:var(--outline-width);max-height:calc(100dvh - 36px);padding-inline-start:.5rem;margin:0;border-bottom:0;border-inline-start:1px solid var(--border)}
+    .with-outline :global(.reference-sidebar .current-sections){position:absolute;inset-block-start:0;inset-inline-start:calc(100cqi - var(--outline-width));width:var(--outline-width);max-height:var(--rail-height,calc(100dvh - var(--public-header-height, 80px) - 32px));padding-inline-start:.5rem;margin:0;border-bottom:0;border-inline-start:1px solid var(--border)}
   }
   @media (prefers-reduced-motion:no-preference){
     :global(:root:not([data-effects='minimal'])) .reference-motif{animation:read-in .18s ease-out}
@@ -166,7 +206,12 @@
   .reference-content :global(h2),.reference-content :global(h3){text-wrap:balance}
   .reference-content :global(pre){line-height:1.65}
   .reference-content :global([id]){scroll-margin-top:var(--reference-anchor-offset)}
-  .reference-content :global(.section-intro h2){font:700 clamp(1.45rem,2.5vw,1.9rem)/1.25 var(--font-sans);letter-spacing:-.025em}
+  .reference-content :global(.section-intro h2),
+  .reference-content > :global(section > h2),
+  .reference-content > :global(details > summary > h2) {
+    font:700 clamp(1.3rem,1.1rem + .65vw,1.6rem)/1.28 var(--font-sans);
+    letter-spacing:-.025em;
+  }
   .reference-pagination{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:58px;padding-top:22px;border-top:1px solid var(--border)}
   .reference-pagination a{display:grid;gap:5px;min-width:0;padding:10px 0}
   .reference-pagination a:hover,.reference-pagination a:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
@@ -174,7 +219,7 @@
   .reference-pagination strong{color:var(--accent);font:700 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
   .print-document{margin-top:24px;min-height:44px}
   @media(max-width:1080px){
-    .reference-shell{grid-template-columns:minmax(0,1fr);gap:0;--reference-anchor-offset:64px}
+    .reference-shell{grid-template-columns:minmax(0,1fr);gap:0}
     .reference-document{width:100%;margin-inline:auto}
     .reference-document>.breadcrumbs{display:none}
     .breadcrumbs{min-width:0;gap:6px;margin:0;align-items:center}
@@ -191,7 +236,7 @@
     .tool .reference-heading{padding-bottom:4px}
     .reference-heading .eyebrow{display:none}
     .reference-heading{padding-bottom:18px}
-    .reference-heading h1{font-size:1.7rem;line-height:1.18;margin:0 0 .6rem}
+    .reference-heading h1{font-size:1.75rem;line-height:1.2;margin:0 0 .6rem}
     .reference-heading>p:not(.eyebrow){font-size:.9375rem;line-height:1.5}
     .reference-actions{margin-top:12px}
     .reference-pagination{grid-template-columns:1fr}
@@ -208,4 +253,31 @@
     :global(body:has(.reference-shell) .documentation-shell) { width:100%; padding:0; background:white; }
     :global(body:has(.reference-shell) .public-header),:global(body:has(.reference-shell) .public-footer),:global(body:has(.reference-shell) .reference-sidebar) { display:none!important; }
   }
+  @media screen {
+    .reference-body :global([data-other-chapter]) { display:none }
+    .chapter-list + .reference-body .reference-content > :global(:nth-child(1 of :is(section,details):not([data-other-chapter]))) {
+      border-block-start:0;
+      padding-block-start:0;
+      margin-block-start:0;
+    }
+  }
+  .chapter-list{gap:0 18px;margin:14px 0 18px;padding:4px 2px;border-block:1px solid var(--border)}
+  .chapter-list a{display:inline-flex;align-items:center;min-height:44px;font-size:var(--text-sm);font-weight:560;line-height:1.35;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
+  .chapter-list [aria-current],.chapter-list a:hover{color:var(--interface-accent);border-color:currentColor}
+  .read-meter{display:none}
+  @media screen and (max-width:900px) {
+    .read-meter {
+      position: fixed;
+      inset: calc(var(--public-header-height, 80px) - 3px) 0 auto;
+      display: block;
+      height: 3px;
+      z-index: 32;
+      pointer-events: none;
+      background: linear-gradient(to right, var(--interface-accent) var(--read), transparent var(--read));
+    }
+    .chapter-list{gap:0 12px}
+    .chapter-list a {font-size:var(--text-xs)}
+    .reference-heading{padding-bottom:0}
+  }
+  @media print{.chapter-list{display:none}}
 </style>

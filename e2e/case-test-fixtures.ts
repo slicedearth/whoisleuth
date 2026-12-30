@@ -2,8 +2,9 @@ import { openCaseSection, openConsoleView } from './console-navigation';
 import type { Page, TestInfo } from '@playwright/test';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { updateCase } from '../packages/cases/case-record-operations.mts';
+import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { expect } from './fixtures';
-import { migrateLegacyBrowserData } from './helpers';
+import { convertWorkspace, migrateLegacyBrowserData } from './helpers';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 
 export interface SnapshotOverrides {
@@ -146,6 +147,7 @@ export async function openSeededTimelineCase(
   await migrateLegacyBrowserData(page, {
     'whois-rdap-cases-v1': { version: schemaVersion, cases: records },
   }, { destination: '/monitor' });
+  if (schemaVersion < CASE_SCHEMA_VERSION) await convertWorkspace(page);
   await openConsoleView(page, 'cases');
   await page.locator('.case-head', { hasText: domain }).click();
   await openCaseSection(page, 'Evidence');
@@ -176,11 +178,21 @@ export async function openCaseResponseWorkspace(
   await expect(workspace).toBeVisible();
   const presentationControl = workspace
     .getByRole('group', { name: 'Case response presentation' })
-    .getByRole('button', { name: presentation === 'quick' ? 'Quick' : 'Advanced', exact: true });
+    .getByRole('button', { name: presentation === 'quick' ? 'Essentials' : 'All tools', exact: true });
   await expect(presentationControl).toBeVisible();
   if (await presentationControl.getAttribute('aria-pressed') !== 'true') await presentationControl.click();
   await expect(presentationControl).toHaveAttribute('aria-pressed', 'true');
   return workspace;
+}
+
+/** Response editors open on request. Open one through its own disclosure when it is still closed. */
+export async function openResponseEditor(page: Page, editor: 'action' | 'recheck') {
+  await openCaseSection(page, 'Response');
+  const details = page.locator(`details[id^="case-response-${editor === 'action' ? 'decision' : 'outcome'}-"]`);
+  await expect(details).toBeVisible();
+  if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
+  await expect(details).toHaveAttribute('open', '');
+  return details;
 }
 
 const JOURNEY_CASE_ID = 'capacity-case-317';

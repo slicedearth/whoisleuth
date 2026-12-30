@@ -11,6 +11,33 @@ import {
 } from '../frontend/src/lib/analysis/web-capture-import.ts';
 
 describe('sanitised web-capture import', () => {
+  test('declared domains are not URLs and request omissions qualify both the capture and its findings', () => {
+    const { manifest } = captureReviewFixture();
+    const first = manifest.captures[0]!;
+    const open = (domain: string, requestDomains: string[]) => readWebCaptureManifest({ ...manifest,
+      captures: [{ ...first, domain, requestDomains, completeness: 'complete', pageBehaviour: { ...first.pageBehaviour, state: 'observed' } }] });
+    const summary = (domain: string) => parseWebCaptureSummary({ schema: WEB_CAPTURE_SUMMARY_SCHEMA, schemaVersion: 1,
+      source: manifest.source, captures: [{ domain, capturedAt: first.capturedAt, completeness: 'complete', pageTitle: 'Example' }] });
+    for (const value of ['https://first.example/other.example', 'first.example/path', ' first.example', '192.0.2.1', 'mis_formed.example']) {
+      assert.throws(() => open(value, []), /domain is invalid/u);
+      assert.throws(() => summary(value), /domain is invalid/u);
+    }
+    const good = open('Bücher.example.', ['192.0.2.1', '[2001:db8::1]', 'LOCAL', 'bücher.example.']);
+    assert.equal(good.captures[0]?.domain, 'xn--bcher-kva.example');
+    assert.equal(summary('bücher.example.').findings[0]?.domain, good.captures[0]?.domain);
+    assert.equal(good.captures[0]?.completeness, 'complete');
+    const descriptions = good.document.findings.map(item => item.summary).join(' ');
+    for (const host of ['192.0.2.1', '2001:db8::1', 'local', 'xn--bcher-kva.example']) assert.ok(descriptions.includes(host), host);
+    const partial = open('first.example', ['other.example/ignored', 'bad_name.example', '192.0.2.1']);
+    assert.equal(partial.captures[0]?.completeness, 'partial');
+    assert.doesNotMatch(JSON.stringify(partial), /other\.example/u);
+    assert.ok(partial.document.findings.length);
+    for (const finding of partial.document.findings) {
+      assert.equal(finding.completeness, 'partial');
+      assert.match(finding.limitations.join(' '), /Invalid request hosts omitted: 2/u);
+    }
+  });
+
   test('accounts for supplied qualification omissions before summary and manifest projection', () => {
     const limitations = Array.from({ length: 8 }, (_, index) => `Qualification ${index + 1}`);
     const { manifest } = captureReviewFixture();

@@ -5,7 +5,7 @@ import type {
   BrowserLocalCollectionManifest,
   BrowserLocalStoredRecord,
 } from '../frontend/src/lib/browser-local-data';
-import { BROWSER_LOCAL_COLLECTIONS, decodeBrowserLocalCollectionRecord } from '../frontend/src/lib/browser-local-data-definitions';
+import { BROWSER_LOCAL_COLLECTIONS, WATCHLISTS_COLLECTION, decodeBrowserLocalCollectionRecord } from '../frontend/src/lib/browser-local-data-definitions';
 import type {
   BrowserLocalDecodedCollectionRecord,
   BrowserLocalCollectionId,
@@ -58,6 +58,38 @@ export async function openNativeLinkInNewTab(page: Page, link: Locator): Promise
   // fixture navigation before consumers inspect its DOM or execution context.
   await destination.waitForURL(url => url.href === target, { waitUntil: 'domcontentloaded' });
   return destination;
+}
+
+export async function openTabReferences(page: Page): Promise<Locator> {
+  const tray = page.getByRole('complementary', { name: 'Tab reference bench', exact: true });
+  if (!await tray.isVisible()) {
+    const settings = await openConsoleSettings(page);
+    await settings.getByRole('button', { name: 'Tab references', exact: true }).click();
+  }
+  await expect(tray).toBeVisible();
+  return tray;
+}
+
+export async function choosePresentation(page: Page, name: 'Analyst Desk' | 'Evidence Bench' | 'Field Journal') {
+  const settings = await openConsoleSettings(page);
+  const option = settings.getByRole('radio', { name, exact: true });
+  await option.check();
+  await expect(option).toBeChecked();
+  await option.press('Escape');
+  await expect(settings).toBeHidden();
+}
+
+export async function openBulkOutput(page: Page): Promise<void> {
+  const output = page.locator('#result-output-toggle');
+  await expect(output).toBeAttached();
+  if (await output.isVisible()) {
+    if (await output.getAttribute('aria-expanded') !== 'true') await output.click();
+  } else {
+    await openBulkFilters(page);
+    const actions = page.locator('button[aria-controls="bulk-output-tools"]');
+    if (await actions.isVisible() && await actions.getAttribute('aria-expanded') !== 'true') await actions.click();
+  }
+  await expect(page.getByRole('button', { name: 'Export CSV', exact: true })).toBeVisible();
 }
 
 type LegacyStorageValue = string | number | boolean | null | Record<string, unknown> | unknown[];
@@ -187,7 +219,7 @@ export async function useTheme(page: Page, preference: 'dark' | 'light' | 'syste
     // responsive controls, so wait for attachment before selecting visibility.
     await expect(page.getByRole('button', { name: /^Colour theme,/u, includeHidden: true })).not.toHaveCount(0);
     const trigger = page.getByRole('button', { name: /^Colour theme,/u });
-    const navigation = page.getByRole('button', { name: /^(?:Toggle|Close) navigation$/u });
+    const navigation = page.getByRole('button', { name: /^(?:More destinations|Open navigation|Close navigation)$/u });
     const openedNavigation = !await trigger.isVisible();
     if (openedNavigation) {
       await expect(navigation).toBeVisible();
@@ -321,14 +353,17 @@ export async function openLookupOptions(page: Page): Promise<void> {
 
 export async function openLookupOptionalSources(page: Page): Promise<void> {
   await openLookupOptions(page);
-  const summary = page.locator('.optional-sources > summary');
-  await expect(summary).toBeVisible();
-  if (await summary.locator('..').getAttribute('open') === null) await summary.click();
-  await expect(summary.locator('..')).toHaveAttribute('open', '');
+  const option = page.getByRole('button', { name: /^Optional sources\b/u });
+  if (await option.getAttribute('aria-pressed') !== 'true') await option.click();
+  await expect(option).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.optional-sources')).toBeVisible();
 }
 
 export async function openLookupOverviewReviews(page: Page): Promise<void> {
   const overview = page.getByRole('region', { name: 'Checks and disagreements', exact: true });
+  const review = page.getByRole('button', { name: 'Review checks and questions', exact: true });
+  await expect(overview).toBeVisible();
+  if (await review.isVisible()) await review.click();
   const summary = overview.getByText('Observations and next reviews', { exact: true });
   const details = summary.locator('..');
   await expect(summary).toBeVisible();
@@ -338,13 +373,12 @@ export async function openLookupOverviewReviews(page: Page): Promise<void> {
 
 export async function expandLookupFamilies(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Run lookup', exact: true })).toBeEnabled();
-  const visibility = page.getByRole('group', { name: 'Evidence family visibility' });
-  const expandAll = visibility.getByRole('button', { name: 'Expand all' });
-  const collapseAll = visibility.getByRole('button', { name: 'Collapse all' });
-  await expect(expandAll).toBeVisible();
-  if (await expandAll.getAttribute('aria-disabled') !== 'true') await expandAll.click();
-  await expect(expandAll).toHaveAttribute('aria-disabled', 'true');
-  await expect(collapseAll).toHaveAttribute('aria-disabled', 'false');
+  const layout = page.getByRole('group', { name: 'Reading layout' });
+  const full = layout.getByRole('button', { name: 'Full report' });
+  await expect(layout).toBeVisible();
+  if (await full.isVisible()) await full.click();
+  await expect(layout.getByRole('button', { name: 'One section' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Print report', exact: true })).toBeVisible();
 }
 
 export async function openDashboardSecondaryWorkspaces(page: Page): Promise<void> {
@@ -394,18 +428,29 @@ export async function openBrandWorkbench(
   const tools = page.getByRole('tab', { name: 'Tools', exact: true });
   await expect(tools).toBeVisible();
   if (await tools.getAttribute('aria-selected') !== 'true') await tools.click();
-  const selector = page.locator('#brand-workbench');
-  await expect(selector).toBeEnabled();
-  if (await selector.inputValue() !== workbench) await selector.selectOption(workbench);
-  await expect(selector).toHaveValue(workbench);
+  const panel = page.getByRole('region', { name: 'Profile tools' });
+  const back = panel.getByRole('button', { name: 'All profile tools' });
+  if (await back.isVisible()) await back.click();
+  const labels = {
+    attestations: 'Reviewed account controls',
+    baselines: 'Expected domain settings',
+    certificates: 'Certificate events',
+    control: 'Domain controls',
+    mail: 'Mail reports',
+    passport: 'Portable domain settings',
+    portfolio: 'Compare owned domains',
+    posture: 'Review current settings',
+  };
+  await panel.getByRole('button', { name: labels[workbench], exact: true }).click();
+  await expect(back).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.get('workbench')).toBe(workbench);
 }
 
 /** Opens the console's storage and presentation settings. */
 export async function openConsoleSettings(page: Page): Promise<Locator> {
-  const settings = page.getByRole('region', { name: 'Current investigation context', exact: true }).locator('details.context-settings');
-  await expect(settings).toHaveCount(1);
-  if (!await settings.evaluate((element) => (element as HTMLDetailsElement).open)) await settings.locator(':scope > summary').click();
-  await expect(settings).toHaveJSProperty('open', true);
+  const settings = page.getByRole('dialog', { name: 'Workspace', exact: true });
+  if (!await settings.isVisible()) await page.getByRole('button', { name: /^Workspace: /u }).click();
+  await expect(settings).toBeVisible();
   return settings;
 }
 
@@ -413,7 +458,7 @@ export async function openBulkWorkspaceTools(
   page: Page,
   tool: 'review' | 'sessions' | 'indicators' = 'sessions',
 ): Promise<void> {
-  const trigger = page.getByRole('button', { name: /^Workspace tools\b/u });
+  const trigger = page.getByRole('button', { name: /^Sessions\b/u });
   await expect(trigger).toBeVisible();
   if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -426,7 +471,7 @@ export async function openBulkWorkspaceTools(
 }
 
 export async function openBulkFilters(page: Page): Promise<void> {
-  const disclosure = page.getByRole('button', { name: /^Filters and result actions\b/u });
+  const disclosure = page.locator('#result-filters-toggle');
   await expect(disclosure).toBeVisible();
   if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
   await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
@@ -586,10 +631,19 @@ export async function readBrowserLocalCollection<Collection extends BrowserLocal
   return snapshot!;
 }
 
+/** Approve the review of an earlier workspace. A test that seeds one calls this itself, so a review never passes unnoticed. */
+export async function convertWorkspace(page: Page) {
+  await page.getByRole('button', { name: 'Convert and open', exact: true }).click();
+}
+
 /**
  * Recreates a browser that has legacy localStorage data but has not completed
  * the IndexedDB migration yet. This is intentionally test-only: production
  * code migrates once and then treats IndexedDB as authoritative.
+ *
+ * Documents that all state the current format stand for a workspace this version saved. Such a workspace always has a
+ * Watchlist collection, so an empty one is added when the test has none. Nothing is added beside an older, newer or
+ * damaged document, or without any saved document, and nothing is approved. Pass null for Watchlists to leave them out.
  */
 export async function migrateLegacyBrowserData(
   page: Page,
@@ -603,7 +657,9 @@ export async function migrateLegacyBrowserData(
   // closes any live IndexedDB connection without starting another application
   // session or storage load that the fixture would immediately abort.
   await page.goto('/robots.txt');
-  await page.evaluate(async ({ databaseName, values, clearStorage }) => {
+  const watchlists = { key: WATCHLISTS_COLLECTION.legacyKey, value: JSON.stringify(currentBrowserLocalDocument('watchlists', {})) };
+  const currentVersions = BROWSER_LOCAL_COLLECTIONS.map(({ id, legacyKey, empty }) => [legacyKey, currentBrowserLocalDocument(id, empty()).version] as const);
+  await page.evaluate(async ({ databaseName, values, clearStorage, watchlists, currentVersions }) => {
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.deleteDatabase(databaseName);
       request.onsuccess = () => resolve();
@@ -615,7 +671,15 @@ export async function migrateLegacyBrowserData(
       if (value === null) localStorage.removeItem(key);
       else localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
     }
-  }, { databaseName: LOCAL_DATA_DATABASE_NAME, values: entries, clearStorage: options.clearStorage === true });
+    const current = currentVersions.flatMap(([key, version]) => {
+      const saved = localStorage.getItem(key);
+      if (saved === null) return [];
+      try { return [JSON.parse(saved)?.version === version]; } catch { return [false]; }
+    });
+    if (current.length && current.every(Boolean) && !(watchlists.key in values) && localStorage.getItem(watchlists.key) === null) {
+      localStorage.setItem(watchlists.key, watchlists.value);
+    }
+  }, { databaseName: LOCAL_DATA_DATABASE_NAME, values: entries, clearStorage: options.clearStorage === true, watchlists, currentVersions });
   await page.goto(destination);
 }
 
@@ -723,6 +787,11 @@ export async function failNextBrowserLocalCollectionReadAfterWrite(
       return originalGet.call(this, query);
     };
   }, collection);
+}
+
+/** Close an open disclosure and open it again in one task, before the browser can report either change. */
+export async function reopenDisclosureAtOnce(summary: Locator): Promise<void> {
+  await summary.evaluate((element: HTMLElement) => { element.click(); element.click(); });
 }
 
 export async function holdBrowserLocalTransaction(page: Page): Promise<() => Promise<void>> {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bulkNavigationView, bulkReviewView, clearBulkViewFilters, createBulkViewState, restoreBulkView, type BulkViewState } from '../frontend/src/lib/controllers/bulk-view-state.ts';
+import { bulkNavigationView, bulkReviewView, clearBulkViewFilters, columnsForBulkSort, createBulkViewState, restoreBulkView, type BulkViewState } from '../frontend/src/lib/controllers/bulk-view-state.ts';
 
 test('Bulk view reset owns every filter while preserving table choices', () => {
   const initial = createBulkViewState();
@@ -34,7 +34,7 @@ test('saved review views round-trip all filters without sharing mutable selectio
   assert.ok(state.resultColumns.length);
 });
 
-test('navigation retains constraints and page but resets independently loaded review state and columns', () => {
+test('navigation retains constraints, page and columns but resets independently loaded review state', () => {
   const state = createBulkViewState();
   state.registrarFilter = 'Example registrar';
   state.reviewStateFilter = 'reviewed';
@@ -44,7 +44,19 @@ test('navigation retains constraints and page but resets independently loaded re
   assert.equal(restored.registrarFilter, state.registrarFilter);
   assert.equal(restored.page, 3);
   assert.equal(restored.reviewStateFilter, '');
-  assert.deepEqual(restored.resultColumns, createBulkViewState().resultColumns);
+  assert.deepEqual(restored.resultColumns, state.resultColumns);
+  assert.notEqual(restored.resultColumns, state.resultColumns);
   assert.equal(state.reviewStateFilter, 'reviewed');
   assert.deepEqual(state.resultColumns, ['registration']);
+});
+
+test('sorting by creation date shows its column and leaves every other column choice alone', () => {
+  const state = createBulkViewState();
+  assert.ok(!state.resultColumns.includes('created'), 'the usual list keeps its columns');
+  assert.deepEqual(columnsForBulkSort(['registration', 'case'], 'registrar'), ['registration', 'case']);
+  assert.deepEqual(columnsForBulkSort(['registration', 'case'], 'created'), ['registration', 'created', 'case']);
+  state.sortKey = 'created';
+  state.resultColumns = columnsForBulkSort(state.resultColumns, state.sortKey);
+  assert.deepEqual(restoreBulkView(bulkReviewView(state)), state, 'a saved view keeps the sort and the column');
+  assert.deepEqual(restoreBulkView(bulkNavigationView(state)), state);
 });

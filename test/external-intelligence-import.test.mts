@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import { prepareCaseReportPreview } from '../packages/cases/case-report-preview.mts';
 import { createCase, normalizeCaseStore } from '../frontend/src/lib/analysis/case-model.ts';
 import {
+  MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS,
   MAX_EXTERNAL_INTELLIGENCE_TREE_DEPTH,
   assertExternalIntelligenceTreeBounds,
   mergeExternalIntelligenceIntoCase,
@@ -247,6 +248,22 @@ test('current interchange fixtures retain unknown observation times through the 
     assert.ok(unknown.length > 0);
     assert.ok(known.some((item) => item.observedAt === '2026-08-31T12:00:00.000Z'));
     assert.ok(unknown.every((item) => item.observedAt === null));
+  }
+});
+
+test('reports only actual omissions from each bounded conflict and exclusion list', () => {
+  const limit = MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS;
+  for (const count of [limit - 1, limit, limit + 1]) {
+    for (const kind of ['conflicts', 'exclusions'] as const) {
+      const objects = Array.from({ length: count }, (_, index) => ({
+        type: 'domain-name', id: 'domain-name--00000000-0000-4000-8000-000000000004',
+        value: kind === 'conflicts' ? `item-${index}.invalid` : 'not a domain',
+      }));
+      const preview = parseExternalIntelligenceDocument(stixBundle(objects), DIGEST);
+      assert.equal(preview[kind].length, Math.min(count, limit));
+      assert.equal(preview.truncated, count > limit);
+      assert.equal(preview.items.length, 0);
+    }
   }
 });
 
@@ -554,6 +571,61 @@ describe('bounded STIX and MISP import preview', () => {
 });
 
 describe('external intelligence case merge', () => {
+  test('source domains must be literal hostnames from import through Case storage', () => {
+    const current = createCase({ domain: 'case.invalid' }, NOW);
+    const uuid = '00000000-0000-4000-8000-000000000003';
+    for (const value of ['https://candidate.invalid/path', 'candidate.invalid:8080', ['candidate.invalid'], ' BÜCHER.example', 'BÜCHER.example.']) {
+      const documents: unknown[] = [
+        stixBundle([{ type: 'domain-name', id: 'domain-name--' + uuid, value }]),
+        { Event: { Attribute: [{ type: 'hostname', uuid, value }] } },
+      ];
+      if (typeof value === 'string') documents.push(stixBundle([{ type: 'indicator', id: 'indicator--' + uuid,
+        pattern_type: 'stix', pattern: "[domain-name:value = '" + value + "']" }]));
+      for (const input of documents) {
+        const preview = parseExternalIntelligenceDocument(input, DIGEST, { now: NOW });
+        const saved = mergeExternalIntelligenceIntoCase([current], current.id, preview, NOW);
+        const expected = value === 'BÜCHER.example.' ? ['xn--bcher-kva.example'] : [];
+        assert.deepEqual(preview.items.map(item => item.entityValue), expected);
+        assert.deepEqual(normalizeCaseStore(saved.cases).cases[0]!.assertions.map(item => item.provenance?.entityValue), expected);
+      }
+    }
+  });
+
+  test('later STIX observation context reaches the saved claim on either side of the preview limit', () => {
+    const target = createCase({ domain: 'case.invalid' }, NOW);
+    const id = 'domain-name--00000000-0000-4000-8000-000000000004';
+    const others = Array.from({ length: 100 }, (_, i) => 'file--00000000-0000-4000-8000-' + String(i).padStart(12, '0'));
+    const earlier = { type: 'observed-data', id: 'observed-data--00000000-0000-4000-8000-000000000005', last_observed: OBSERVED, object_refs: [id] };
+    for (const marked of [false, true]) for (const refs of [[id, ...others], [...others, id]]) {
+      const later = { type: 'observed-data', id: 'observed-data--00000000-0000-4000-8000-000000000006',
+        last_observed: NOW, object_refs: refs, ...(marked ? { granular_markings: [{ selectors: ['last_observed'] }] } : {}) };
+      const preview = parseExternalIntelligenceDocument(stixBundle([{ type: 'domain-name', id, value: 'sample.example' }, earlier, later]), DIGEST, { now: NOW });
+      const saved = mergeExternalIntelligenceIntoCase([target], target.id, preview, NOW);
+      assert.equal(normalizeCaseStore(saved.cases).cases[0]?.assertions[0]?.provenance?.observedAt, marked ? null : NOW);
+    }
+  });
+
+  test('MISP copies cannot select conflicting provenance or offer a simultaneous withdrawal', () => {
+    const current = createCase({ domain: 'case.invalid' }, NOW);
+    const first = { ...mispEvent().Event.Attribute[0]!, last_seen: OBSERVED, confidence: 55 };
+    const read = (...Attribute: unknown[]) => parseExternalIntelligenceDocument({ Event: { Attribute } }, DIGEST, { now: NOW });
+    const exact = read(first, first);
+    assert.equal(exact.duplicatesSkipped, 1);
+    const original = mergeExternalIntelligenceIntoCase([current], current.id, exact, NOW);
+    assert.equal(original.assertionsAdded, 1);
+    for (const change of [{ last_seen: NOW }, { confidence: 60 }, { deleted: true }, { timestamp: '1785200400' }, { value: 'other.invalid' }]) {
+      const other = { ...first, ...change };
+      for (const preview of [read(first, other), read(other, first)]) {
+        assert.deepEqual(preview.items, []);
+        assert.ok(preview.conflicts.length);
+        assert.deepEqual(preview.withdrawnExternalIds, []);
+        const merged = mergeExternalIntelligenceIntoCase(original.cases, current.id, preview, NOW);
+        assert.deepEqual(merged.record.assertions, original.record.assertions);
+      }
+    }
+    assert.deepEqual(read({ ...first, deleted: true }).withdrawnExternalIds, [first.uuid]);
+  });
+
   test('adds separately attributed assertions only to an existing selected case', () => {
     const current = createCase({
       domain: 'case.invalid',

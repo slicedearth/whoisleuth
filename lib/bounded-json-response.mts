@@ -2,6 +2,8 @@
 // declared and streamed byte ceiling before parsing and can apply one deadline
 // across both the fetch and body-read phases.
 
+import { partialHttpRepresentation } from '../packages/analysis/http-evidence-bounds.mts';
+
 export const SMALL_JSON_RESPONSE_BYTES = 64 * 1024;
 export const STANDARD_JSON_RESPONSE_BYTES = 2 * 1024 * 1024;
 export const LARGE_JSON_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -137,6 +139,10 @@ export async function readJsonResponseCapped(
   signal?: AbortSignal,
   validateRawJson?: (raw: string) => void,
 ): Promise<unknown> {
+  if (partialHttpRepresentation(response)) {
+    await response.body?.cancel().catch(() => {});
+    throw new BoundedJsonResponseError('invalid_json', 'The response did not supply a complete JSON document.');
+  }
   const maxBytes = boundedPositiveInteger(maximumBytes, STANDARD_JSON_RESPONSE_BYTES, LARGE_JSON_RESPONSE_BYTES);
   const bytes = await readResponseBytesCapped(response, maxBytes, signal);
   if (bytes === null) return null;

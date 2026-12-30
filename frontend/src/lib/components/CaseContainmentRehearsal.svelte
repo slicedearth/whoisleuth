@@ -3,6 +3,7 @@
   import { onDestroy, tick } from 'svelte';
   import type { CaseRecord } from '#lib/cases.ts';
   import type { PersistCaseOperation } from '#lib/analysis/case-response-stage.ts';
+  import { caseResponseObjectNotes } from '../../../../packages/cases/case-response-object.mts';
   import { caseIncidentObjects } from '../../../../packages/cases/case-object-coverage.mts';
   import {
     CONTAINMENT_CANNOT_TEST_REASONS,
@@ -45,6 +46,7 @@
   onDestroy(() => { active = false; });
   trackTransientCaseDraft(() => objectKeys.length > 0 || protectedReferences.length > 0 || Boolean(value));
   const objects = $derived(caseIncidentObjects(record).map(item => item.object));
+  const note = $derived(caseResponseObjectNotes(record));
   const selectedObjects = $derived(objects.filter(object => objectKeys.includes(containmentObjectKey(object))));
   const scopes = $derived(CONTAINMENT_CONTROL_LAYERS[layer].scopes);
   const selection = $derived({
@@ -138,7 +140,7 @@
     {#each objects as object (containmentObjectKey(object))}
       <label class="choice"><input type="checkbox" checked={objectKeys.includes(containmentObjectKey(object))}
         disabled={!objectKeys.includes(containmentObjectKey(object)) && objectKeys.length >= MAX_REHEARSAL_REPORTED_OBJECTS}
-        onchange={event => { const key = containmentObjectKey(object); objectKeys = event.currentTarget.checked ? [...objectKeys, key] : objectKeys.filter(item => item !== key); }} /><span>{object.kind.replaceAll('_', ' ')}<small>{object.identifier}</small></span></label>
+        onchange={event => { const key = containmentObjectKey(object); objectKeys = event.currentTarget.checked ? [...objectKeys, key] : objectKeys.filter(item => item !== key); }} /><span>{object.kind.replaceAll('_', ' ')}<small>{object.identifier}{note(object)}</small></span></label>
     {:else}<p>No exact incident object is retained. Add an incident link to this Case first.</p>{/each}
   </fieldset>
   <fieldset disabled={mutationBusy || saving}><legend>Protected references ({protectedReferences.length} of up to {MAX_REHEARSAL_PROTECTED_REFERENCES})</legend>

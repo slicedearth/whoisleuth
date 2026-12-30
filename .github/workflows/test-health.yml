@@ -1,6 +1,7 @@
 name: Test health
 
 on:
+  pull_request:
   schedule:
     - cron: '43 3 * * 3'
   workflow_dispatch:
@@ -9,11 +10,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: test-health
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  profile:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -45,12 +46,65 @@ jobs:
         run: npm run verification:timing:check
       - name: Report offline retained source health
         run: npm run sources:health -- --github-annotations
-      - name: Profile the unit and integration inventory three times
+
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install tested shells
         run: |
-          set -o pipefail
-          for run in 1 2 3; do
-            WHOISLEUTH_CI_PROFILE_SAMPLE="$run" npm run test:profile > "$RUNNER_TEMP/test-duration-report-$run.txt"
-          done
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes zsh fish
+      - name: Install locked dependencies
+        run: npm ci --include=optional --ignore-scripts --audit=false
+      - name: Profile the complete unit and integration inventory
+        env:
+          WHOISLEUTH_CI_PROFILE_SAMPLE: ${{ matrix.sample }}
+        run: npm run test:profile > "$RUNNER_TEMP/test-duration-report-$WHOISLEUTH_CI_PROFILE_SAMPLE.txt"
+      - name: Retain this timing sample
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-duration-sample-${{ matrix.sample }}
+          path: ${{ runner.temp }}/test-duration-report-${{ matrix.sample }}.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  profile:
+    needs: [sample]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --include=optional --ignore-scripts --audit=false
+      - name: Collect the three complete samples
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-duration-sample-*
+          path: ${{ runner.temp }}
+          merge-multiple: true
       - name: Compare median duration health
         run: |
           set -o pipefail
@@ -98,7 +152,7 @@ jobs:
         shell: cmd
     env:
       WHOISLEUTH_E2E_USE_BUILD: '1'
-      WHOISLEUTH_PLAYWRIGHT_RUN_LABEL: weekly-native-edge
+      WHOISLEUTH_PLAYWRIGHT_RUN_LABEL: health-native-edge
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,7 +183,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: weekly-native-edge-evidence
+          name: health-native-edge-evidence
           path: |
             playwright-results.json
             playwright-report/
@@ -141,7 +195,7 @@ jobs:
         run: npm run verification:artifacts -- --cleanup=browser
 
   cross-browser:
-    name: cross-browser (${{ matrix.browser }})
+    name: cross-browser (${{ matrix.browser }}, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout_minutes }}
     strategy:
@@ -149,13 +203,25 @@ jobs:
       matrix:
         include:
           - browser: firefox
+            shard: 1
+            timeout_minutes: 30
+          - browser: firefox
+            shard: 2
             timeout_minutes: 30
           - browser: webkit
+            shard: 1
+            timeout_minutes: 40
+          - browser: webkit
+            shard: 2
+            timeout_minutes: 40
+          - browser: webkit
+            shard: 3
             timeout_minutes: 40
     env:
       WHOISLEUTH_E2E_USE_BUILD: '1'
+      CROSS_BROWSER_SHARD: ${{ matrix.shard }}
       WHOISLEUTH_CROSS_BROWSER_PROJECT: ${{ matrix.browser }}
-      WHOISLEUTH_PLAYWRIGHT_RUN_LABEL: weekly-cross-browser-${{ matrix.browser }}
+      WHOISLEUTH_PLAYWRIGHT_RUN_LABEL: health-cross-browser-${{ matrix.browser }}-${{ matrix.shard }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -170,10 +236,10 @@ jobs:
         run: npm ci --include=optional --ignore-scripts --audit=false
       - name: Build and verify the frontend
         run: npm run verification:ci -- --group=browser-build
-      - name: Install pinned browser engines
-        run: npm run test:e2e:critical:install
-      - name: Run complete cross-browser specifications without retries
-        run: npm run test:e2e:cross-browser -- --project="$WHOISLEUTH_CROSS_BROWSER_PROJECT"
+      - name: Install the setup browser and the assigned engine
+        run: npm run test:e2e:install -- "$WHOISLEUTH_CROSS_BROWSER_PROJECT"
+      - name: Run assigned cross-browser specifications without retries
+        run: node tools/scheduled-browser-shard.mts "$WHOISLEUTH_CROSS_BROWSER_PROJECT" "$CROSS_BROWSER_SHARD"
       - name: Summarise browser results
         if: always()
         run: npm run test:e2e:summary
@@ -181,7 +247,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: weekly-cross-browser-${{ matrix.browser }}-evidence
+          name: health-cross-browser-${{ matrix.browser }}-${{ matrix.shard }}-evidence
           path: |
             playwright-results.json
             playwright-report/

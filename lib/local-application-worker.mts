@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { parentPort, workerData } from 'node:worker_threads';
 import { LocalApplicationStore, LocalWorkspaceError } from './local-application-store.mts';
-import { decodeLocalApplicationCommit, encodeLocalApplicationFiles, localApplicationCaptureValue, LOCAL_APPLICATION_MAX_TRANSFER_BYTES, type LocalApplicationStorageRequest } from '../packages/workspace/local-application-protocol.mts';
+import { decodeLocalApplicationCommit, encodeLocalApplicationFiles, localApplicationCaptureValue, LocalApplicationVersionError, LOCAL_APPLICATION_MAX_TRANSFER_BYTES, type LocalApplicationStorageRequest } from '../packages/workspace/local-application-protocol.mts';
 
 if (!parentPort || !workerData || typeof workerData.directory !== 'string' || typeof workerData.create !== 'boolean') throw new Error('Workspace worker requires an explicit directory.');
 const port = parentPort;
@@ -38,7 +38,8 @@ if (store) {
         }
         port.postMessage({ kind: 'result', id: message.id, value }, value instanceof Uint8Array ? [value.buffer as ArrayBuffer] : []);
         if (request.operation === 'close') port.close();
-      } catch (cause) {
+      } catch (failure) {
+        const cause = failure instanceof LocalApplicationVersionError ? new LocalWorkspaceError('LOCAL_DATA_VERSION_CHANGED', failure.message) : failure;
         // Neither database paths, record contents nor native error stacks cross
         // the local HTTP boundary. Detailed evidence remains in the selected data.
         try {

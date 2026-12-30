@@ -2,6 +2,7 @@ import { normalizeDomain } from '../evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { sha256IdentityHex } from '../evidence/record-identity.mts';
 import { ordinaryWorkspaceRecord } from './hostile-input.mts';
+import { normalizeWatchConditions, type WatchCondition } from './watch-conditions.mts';
 import {
   MAX_CANDIDATE_OBSERVATIONS,
   MAX_CANDIDATE_MATCHES,
@@ -76,6 +77,8 @@ export type WatchDomainContext = Readonly<{
   reason: string;
   changedAt: string | null;
   reviewDueAt: string | null;
+  /** What the reason depends on. Absent when none was chosen. */
+  conditions?: readonly WatchCondition[];
 }>;
 export type WatchDomainMetadata = Readonly<{
   domain: string;
@@ -287,12 +290,14 @@ export function normalizeWatchDomainMetadata(
       const priority = WATCH_PRIORITIES.some((option) => option.value === input.priority)
         ? (input.priority as WatchPriority)
         : 'unassigned';
+      const conditions = normalizeWatchConditions(input.conditions);
       const context = {
         brandProfileId,
         priority,
         reason: text(input.reason),
         changedAt: time(input.changedAt),
         reviewDueAt: time(input.reviewDueAt),
+        ...(conditions.length ? { conditions } : {}),
       };
       const key = brandProfileId ?? '',
         old = contexts.get(key);

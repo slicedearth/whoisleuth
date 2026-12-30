@@ -5,9 +5,15 @@ import { buildLocalAnalystReviewProjection } from '../frontend/src/lib/analysis/
 import { normalizeBrandProfile } from '../frontend/src/lib/analysis/brand-profile-model.ts';
 import { requiredValue } from './value-assertions.mts';
 import { populatedReviewProfiles } from './populated-review-inbox-fixture.mts';
-import { buildAnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
+import { buildAnalystReviewInbox, type AnalystReviewItem } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
+import { candidateReviewItem } from '../packages/monitoring/brand-candidate-review.mts';
+import { watchDomainSubjectKey } from '../packages/monitoring/watchlist-context-review.mts';
+import { mayDecideForBrand } from '../packages/monitoring/analyst-review-state-store.mts';
 import { analystReviewSubjectKey, emptyAnalystReviewStateStore, setAnalystReviewDecision } from '../frontend/src/lib/analysis/analyst-review-state.ts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
+import { buildComparisonLedgerReview, MAX_COMPARISON_LEDGER_INDEX_ITEMS } from '../frontend/src/lib/analysis/comparison-ledger.ts';
+import { normalizeWatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { MAX_WATCHLIST_HISTORY_EVENTS, MAX_WATCHLISTS } from '../packages/contracts/workspace-portability.mts';
 
 const NOW = '2026-08-23T04:00:00.000Z';
 const WINDOWS = Object.freeze({
@@ -52,6 +58,26 @@ function itemByTitlePart(items: ReturnType<typeof windowItems>, summary: string)
 }
 
 describe('local analyst Review Item projections', () => {
+  test('a saved decision whose subject includes a Brand is recognised as one, and a Case review is not', () => {
+    const decided = (item: AnalystReviewItem) => mayDecideForBrand(setAnalystReviewDecision(emptyAnalystReviewStateStore(), item,
+      { disposition: 'expected', rationale: 'Reviewed.', reviewedAt: NOW, expiresAt: '2026-09-01T00:00:00.000Z' }));
+    const brand = profile(), other = { ...brand, id: 'another-profile' }, domain = 'projection.example';
+    const reviews = (value: typeof brand): AnalystReviewItem[] => {
+      const items = buildLocalAnalystReviewProjection({ profiles: [value] }, NOW).items;
+      return [...items, candidateReviewItem({ domain, matches: [], sources: [] }, value, NOW),
+        { ...requiredValue(items[0]), evidenceFamily: 'comparison', subjectKey: watchDomainSubjectKey('Weekly', domain, value.id) }];
+    };
+    const elsewhere = new Set(reviews(other).map(item => item.subjectKey));
+    for (const item of reviews(brand)) assert.deepEqual([elsewhere.has(item.subjectKey), decided(item)], [false, true], item.title);
+
+    // The reviews of a Case are the same whichever Brands it refers to.
+    const record = createCase({ domain, evidence: { scanDepth: 'deep', registrar: 'Example registrar' } }, NOW);
+    const [linked, unlinked] = [[brand.id], []].map(brandProfileIds => buildAnalystReviewInbox({ cases: [{ ...record, brandProfileIds }] }, NOW).items);
+    assert.ok(linked?.length);
+    assert.deepEqual(linked.map(item => item.subjectKey), unlinked?.map(item => item.subjectKey));
+    for (const item of linked) assert.equal(decided(item), false, item.title);
+  });
+
   test('keeps adjacent Case snapshot reviews distinct and never applies an old ambiguous decision', () => {
     let record = createCase({ domain: 'comparison.example', evidence: { scanDepth: 'deep', registrar: 'Initial registrar' } }, '2026-08-19T00:00:00.000Z');
     for (const day of [20, 21, 22]) record = updateCase([record], record.id, {
@@ -76,6 +102,30 @@ describe('local analyst Review Item projections', () => {
     const reopened = buildAnalystReviewInbox({ projectedItems: projection.items, projectedAdmissions: [projection.admission], reviewState: historical }, NOW);
     assert.equal(reopened.items.filter(item => item.kind === 'orphaned_state').length, 1);
     assert.ok(reopened.items.filter(item => item.kind === 'comparison').every(item => item.lifecycle.state === 'open'));
+  });
+
+  test('checks of saved lists never change which other comparisons are shown, below and above the shared limit', () => {
+    const history = Array.from({ length: MAX_WATCHLIST_HISTORY_EVENTS }, (_, index) => ({
+      checkedAt: new Date(Date.UTC(2026, 7, 20) - index * 86_400_000).toISOString(), mode: 'deep', resultCount: 1, conclusiveCount: 1, changeCount: 1, omittedChanges: 0,
+      changes: [{ domain: 'listed.example', field: 'hasMx', before: index % 2 === 0, after: index % 2 === 1 }],
+    }));
+    const lists = (count: number) => normalizeWatchlistCollection(Object.fromEntries(Array.from({ length: count }, (_, index) =>
+      [`List ${index}`, { updatedAt: '2026-08-20T00:00:00.000Z', results: [{ domain: 'listed.example', scanDepth: 'deep' }], baseline: [], history }])));
+    let record = createCase({ domain: 'compared.example', evidence: { scanDepth: 'deep', registrar: 'First registrar' } }, '2026-06-01T00:00:00.000Z');
+    for (let day = 1; day <= 11; day += 1) record = updateCase([record], record.id, { evidence: { scanDepth: 'deep', registrar: `Registrar ${day}` } }, new Date(Date.UTC(2026, 5, 1 + day)).toISOString()).record;
+    const cases = Array.from({ length: 80 }, (_, index) => ({ ...record, id: `case-${index}`, domain: `compared-${index}.example` }));
+    // A decision about any comparison makes every saved check be read, as a check with a decision stays in the inbox.
+    const elsewhere = requiredValue(buildLocalAnalystReviewProjection({ cases: [{ ...record, id: 'elsewhere' }] }, NOW).items.find(item => item.kind === 'comparison'));
+    const reviewState = setAnalystReviewDecision(emptyAnalystReviewStateStore(), elsewhere, { disposition: 'expected', rationale: 'Reviewed elsewhere.', reviewedAt: NOW, expiresAt: '2026-09-01T00:00:00.000Z' });
+    const totals = new Set<number>();
+    for (const count of [0, 1, 20, MAX_WATCHLISTS]) {
+      const watchlists = lists(count), short = buildLocalAnalystReviewProjection({ cases, watchlists }, NOW), whole = buildLocalAnalystReviewProjection({ cases, watchlists, reviewState }, NOW);
+      assert.deepEqual(short.items, whole.items, `${count} lists`);
+      const { currentSubjectKeys: _short, ...shortAdmission } = short.admission, { currentSubjectKeys: _whole, ...wholeAdmission } = whole.admission;
+      assert.deepEqual(shortAdmission, wholeAdmission, `${count} lists`);
+      totals.add(Object.values(buildComparisonLedgerReview({ cases, watchlists }).entries).length);
+    }
+    assert.ok([...totals].some(total => total < MAX_COMPARISON_LEDGER_INDEX_ITEMS) && totals.has(MAX_COMPARISON_LEDGER_INDEX_ITEMS), [...totals].join(', '));
   });
 
   test('display admission does not orphan a retained decision whose subject still exists', () => {

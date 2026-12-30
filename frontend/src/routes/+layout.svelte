@@ -3,6 +3,8 @@
   import { COMMAND_SHELL, type ShellPreference } from '#lib/command-shell.ts';
   import { observeThemePreference } from '#lib/theme.ts';
   import '../app.css';
+  import '../workbench.css';
+  import '../desk.css';
 
   let { children } = $props();
   // Shared within this page session only. A new document gets fresh state.

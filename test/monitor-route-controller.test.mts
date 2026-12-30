@@ -41,7 +41,7 @@ describe('Monitor route controller', () => {
       ['analyst-review-state', 'cases', 'watchlists', 'bulk-sessions', 'relationships', 'website-snapshots'],
     );
     assert.deepEqual(monitorViewCollections('cases'), []);
-    assert.deepEqual(monitorViewCollections('watchlists'), ['watchlists', 'profiles']);
+    assert.deepEqual(monitorViewCollections('watchlists'), ['watchlists', 'profiles', 'analyst-review-state']);
     for (const path of ['/monitor?domain=case.example', '/monitor?investigation=1&domain=case.example']) {
       assert.equal(monitorViewFromUrl(new URL(path, 'https://example.test')), 'cases');
     }
@@ -79,6 +79,27 @@ describe('Monitor route controller', () => {
     assert.deepEqual(
       monitorRouteTarget(new URL('https://example.test/monitor?watchlist=Daily')),
       { kind: 'watchlist', name: 'Daily' },
+    );
+    assert.deepEqual(
+      monitorRouteTarget(new URL('https://example.test/monitor?view=watchlists&watchlist=Daily&domain=changed.example')),
+      { kind: 'watchlist', name: 'Daily', domain: 'changed.example' },
+    );
+    const shared = 'a1b2c3d4e5f6a1b2c3d4e5f6';
+    assert.deepEqual(
+      monitorRouteTarget(new URL(`https://example.test/monitor?view=watchlists&watchlist=Daily&shared=${shared}`)),
+      { kind: 'watchlist', name: 'Daily', shared },
+    );
+    for (const value of ['', 'short', shared.toUpperCase(), `${shared}0`, `${shared.slice(1)}/`]) assert.deepEqual(
+      monitorRouteTarget(new URL(`https://example.test/monitor?view=watchlists&watchlist=Daily&shared=${encodeURIComponent(value)}`)),
+      { kind: 'watchlist', name: 'Daily' }, value,
+    );
+    assert.equal(
+      buildMonitorNavigationUrl(new URL(`https://example.test/monitor?view=watchlists&watchlist=Daily&shared=${shared}`), 'inbox'),
+      '/monitor?view=inbox',
+    );
+    assert.equal(
+      buildMonitorNavigationUrl(new URL('https://example.test/monitor?view=cases&domain=old.example'), 'watchlists', { parameter: 'watchlist', value: 'Daily' }),
+      '/monitor?view=watchlists&watchlist=Daily',
     );
     assert.deepEqual(
       monitorRouteTarget(new URL(
@@ -122,18 +143,18 @@ describe('Monitor route controller', () => {
     const controller = createMonitorCollectionLoader();
     const calls: string[] = [];
     let watchlistReady = false, profilesUnavailable = false;
-    const ensure = (key: 'watchlists' | 'profiles') => controller.load(key, async () => {
+    const ensure = (key: Parameters<typeof controller.load>[0]) => controller.load(key, async () => {
       calls.push(key);
       if (key === 'watchlists') watchlistReady = true;
-      else {
+      else if (key === 'profiles') {
         try { throw new Error('Fixture profile read unavailable'); }
         catch { profilesUnavailable = true; }
       }
     });
     const keys = monitorViewCollections('watchlists');
-    await Promise.all(keys.map(key => ensure(key as 'watchlists' | 'profiles')));
-    await Promise.all(keys.map(key => ensure(key as 'watchlists' | 'profiles')));
-    assert.deepEqual(calls, ['watchlists', 'profiles']);
+    await Promise.all(keys.map(ensure));
+    await Promise.all(keys.map(ensure));
+    assert.deepEqual(calls, ['watchlists', 'profiles', 'analyst-review-state']);
     assert.equal(watchlistReady, true);
     assert.equal(profilesUnavailable, true);
   });

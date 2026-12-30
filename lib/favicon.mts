@@ -6,6 +6,7 @@
 import * as crypto from 'node:crypto';
 
 import { safeFetch, readBytesCapped } from './safe-fetch.mts';
+import { partialHttpRepresentation } from '../packages/analysis/http-evidence-bounds.mts';
 import { whoisleuthRequestHeaders } from './outbound-identity.mts';
 import { faviconPerceptualHash } from './perceptual-hash.mts';
 import { analyzeStaticHtml, type StaticHtmlAnalysis } from './static-html-analysis.mts';
@@ -169,7 +170,7 @@ async function fetchFaviconBytes(
       await res.body?.cancel().catch(() => {});
       signal.throwIfAborted();
     }
-    if (!res.ok) {
+    if (!res.ok || partialHttpRepresentation(res)) {
       // Not reading this body - release it explicitly instead of leaving an
       // unconsumed stream (and the connection it's tied to) open until
       // undici's own idle-timeout eventually notices.

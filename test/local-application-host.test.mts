@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
+import { chmod, lstat, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer, request as httpRequest } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import express from 'express';
+import { unzipSync, zipSync } from 'fflate';
 import { startLocalApplication, type LocalApplicationInstance } from '../lib/local-application-host.mts';
 import { LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
 import { PRERENDERED_ROUTES } from '../lib/prerendered-routes.mts';
 import { BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
-import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
+import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_VIEWS_COLLECTION, INVESTIGATION_TEMPLATES_COLLECTION, WATCHLISTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { createLocalApplicationStorage, readLocalApplicationInfo } from '../frontend/src/lib/local-application-storage.ts';
+import { isClosedSection } from '../frontend/src/lib/local-context-load.ts';
 import { currentCaseFixture } from './support/current-case.mts';
+import { frozenRows, PLAIN, writeFrozenDatabase } from './support/frozen-workspace.mts';
 import { COOKIE_NAME, isValidSessionToken, parseCookies } from '../lib/auth.mts';
 import { API_RATE_LIMIT, LOGIN_RATE_LIMIT } from '../lib/rate-limit.mts';
 
@@ -230,6 +233,47 @@ test('the HTTP storage adapter survives a process restart without reading browse
   } finally { await data.close(); await instance.close(); }
 }));
 
+test('the HTTP storage adapter opens a workspace with newer sections read-only each time, and asks for no closed records', async () => fixture(async options => {
+  const instance = await startLocalApplication({ ...options, create: true, offline: true });
+  await instance.close();
+  const file = path.join(options.workspace, LOCAL_WORKSPACE_FILE), rows = frozenRows(PLAIN, { newer: true });
+  const closed = [WATCHLISTS_COLLECTION, CASE_VIEWS_COLLECTION, INVESTIGATION_TEMPLATES_COLLECTION], closedIds: readonly string[] = closed.map(({ id }) => id).sort();
+  for (const id of closedIds) rows.set(id, { ...rows.get(id)!, manifest: { ...rows.get(id)!.manifest, schemaVersion: 99 } });
+  await rm(file); writeFrozenDatabase(file, rows); await chmod(file, 0o600);
+  const before = await readFile(file);
+  // The second start finds what the first one left.
+  for (let start = 0; start < 2; start++) {
+    const reopened = await startLocalApplication({ ...options, offline: true }), requests: [string, string[]][] = [], send = authenticatedFetch(reopened, await session(reopened));
+    let connected = true;
+    const data = provider(reopened, async (input, init) => {
+      const { pathname } = new URL(String(input));
+      requests.push([pathname.split('/').at(-1)!, typeof init?.body === 'string' ? JSON.parse(init.body).collections ?? [] : []]);
+      if (!connected) throw new TypeError('Fixture connection lost.');
+      return send(input, init);
+    });
+    try {
+      const { readOnly } = await data.initialize(FILESYSTEM_COLLECTIONS);
+      assert.deepEqual(readOnly?.newer.map(({ id }) => id).sort(), closedIds);
+      // A lost connection is not a closed section, and reading works again once it is back.
+      connected = false;
+      await assert.rejects(data.read(CASES_COLLECTION), (cause: unknown) => !isClosedSection(cause));
+      connected = true;
+      assert.equal((await data.read(CASES_COLLECTION))[0]?.domain, 'response-history.example');
+      assert.ok(requests.some(([action]) => action === 'capture'));
+      assert.ok(requests.every(([action, collections]) => action !== 'capture' || !collections.some(id => closedIds.includes(id))));
+      const sent = requests.length;
+      // The host answers a request for a closed section with an error, so none of these is sent at all.
+      for (const read of [() => data.read(WATCHLISTS_COLLECTION), () => data.read(CASE_VIEWS_COLLECTION), () => data.read(INVESTIGATION_TEMPLATES_COLLECTION),
+        () => data.readMany([CASES_COLLECTION, WATCHLISTS_COLLECTION]), () => data.readManySnapshotIdentity([CASES_COLLECTION, WATCHLISTS_COLLECTION])]) {
+        await assert.rejects(read(), { code: 'LOCAL_DATA_FUTURE_SCHEMA' });
+      }
+      await assert.rejects(data.update(CASES_COLLECTION, () => ({ document: [], result: null })), { code: 'LOCAL_DATA_READ_ONLY' });
+      assert.equal(requests.length, sent, 'neither a closed read nor a refused change is sent');
+    } finally { await data.close(); await reopened.close(); }
+  }
+  assert.deepEqual(await readFile(file), before);
+}));
+
 test('a lost acknowledgement uses its exact durable receipt without repeating the write', async () => fixture(async options => {
   const instance = await startLocalApplication({ ...options, create: true, offline: true });
   const send = authenticatedFetch(instance, await session(instance));
@@ -294,6 +338,47 @@ test('a confirmed rejection permits a deliberate retry and malformed acknowledge
   } finally { await data.close(); await instance.close(); }
 }));
 
+test('a page left open from another version is refused before anything is saved, and a current page carries on', async () => fixture(async options => {
+  type Transaction = { version: number; collections: { manifest: { schemaVersion: number } }[] };
+  const instance = await startLocalApplication({ ...options, create: true, offline: true });
+  const send = authenticatedFetch(instance, await session(instance));
+  let page: ((transaction: Transaction) => void) | null = null, writes = 0, receipts = 0;
+  const data = provider(instance, async (input, init) => {
+    const endpoint = new URL(String(input)).pathname;
+    if (endpoint.includes('/receipt/')) receipts++;
+    if (!endpoint.endsWith('/commit') || !page) return send(input, init);
+    writes++;
+    const files = unzipSync(new Uint8Array(await new Response(init!.body).arrayBuffer()));
+    const transaction = JSON.parse(new TextDecoder().decode(files['transaction.json'])) as Transaction;
+    page(transaction);
+    return send(input, { ...init, body: new Blob([new Uint8Array(zipSync({ ...files, 'transaction.json': new TextEncoder().encode(JSON.stringify(transaction)) }, { level: 0 }))]) });
+  });
+  const save = () => data.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null }));
+  const pages: readonly ((transaction: Transaction) => void)[] = [
+    transaction => { transaction.version -= 1; },
+    transaction => { transaction.version += 1; },
+    transaction => { transaction.collections[0]!.manifest.schemaVersion -= 1; },
+    transaction => { transaction.collections[0]!.manifest.schemaVersion += 1; },
+  ];
+  try {
+    await data.initialize(FILESYSTEM_COLLECTIONS);
+    for (const other of pages) {
+      page = other;
+      await assert.rejects(save(), (cause: Error & { code?: string }) => {
+        assert.equal(cause.code, 'LOCAL_DATA_VERSION_CHANGED');
+        assert.match(cause.message, /different versions.*nothing was changed.*reload/iu);
+        return true;
+      });
+      assert.deepEqual(await data.read(CASES_COLLECTION), []);
+    }
+    // A refusal is certain, so the page neither asks for a receipt nor sends the change again.
+    assert.deepEqual([writes, receipts], [pages.length, 0]);
+    page = null;
+    await save();
+    assert.equal((await data.read(CASES_COLLECTION)).length, 1);
+  } finally { await data.close(); await instance.close(); }
+}));
+
 test('worker startup failures preserve future database bytes and do not strand the host lifecycle', async () => fixture(async options => {
   const first = await startLocalApplication({ ...options, create: true, offline: true }); await first.close();
   const filename = path.join(options.workspace, LOCAL_WORKSPACE_FILE), database = new DatabaseSync(filename);
@@ -303,4 +388,49 @@ test('worker startup failures preserve future database bytes and do not strand t
   assert.deepEqual(await readFile(filename), before);
   const next = await startLocalApplication({ ...options, workspace: `${options.workspace}-fresh`, create: true, offline: true });
   await next.close();
+}));
+
+test('a port the console could not use is refused before a workspace is created', async () => fixture(async options => {
+  // A browser reports this origin without its port, so the console would refuse the workspace it had just created.
+  assert.throws(() => createLocalApplicationStorage(new URL('http://127.0.0.1:80').origin, '00000000-0000-4000-8000-000000000001',
+    async () => assert.fail('A refused origin must not be requested.')), { code: 'LOCAL_DATA_UNSUPPORTED' });
+  for (const port of [80, 65_536]) {
+    await assert.rejects(startLocalApplication({ ...options, create: true, offline: true, port }), TypeError, String(port));
+    await assert.rejects(lstat(options.workspace), { code: 'ENOENT' }, String(port));
+  }
+  const free = createServer(); await new Promise<void>(resolve => { free.listen(0, '127.0.0.1', resolve); });
+  const address = free.address(); assert.ok(address && typeof address === 'object');
+  await new Promise(resolve => { free.close(resolve); });
+  const saved = currentCaseFixture();
+  for (const [port, create] of [[0, true], [address.port, false]] as const) {
+    const instance = await startLocalApplication({ ...options, create, offline: true, port });
+    try {
+      const listening = new URL(instance.origin);
+      assert.equal(listening.hostname, '127.0.0.1');
+      assert.ok(port === 0 ? Number(listening.port) > 0 : listening.port === String(port));
+      const data = provider(instance, authenticatedFetch(instance, await session(instance)));
+      try {
+        await data.initialize(FILESYSTEM_COLLECTIONS);
+        if (create) await data.update(CASES_COLLECTION, () => ({ document: [saved], result: null }));
+        assert.deepEqual(await data.read(CASES_COLLECTION), [saved], `port ${port}`);
+      } finally { await data.close(); }
+    } finally { await instance.close(); }
+  }
+}));
+
+test('a port in use is named and a missing build is reported before a workspace is created', async () => fixture(async options => {
+  const occupied = createServer(); await new Promise<void>(resolve => { occupied.listen(0, '127.0.0.1', resolve); });
+  const address = occupied.address(); assert.ok(address && typeof address === 'object');
+  try {
+    await assert.rejects(startLocalApplication({ ...options, create: true, offline: true, port: address.port }),
+      { code: 'LOCAL_DATA_PORT_UNAVAILABLE', message: new RegExp(`Port ${address.port} is already in use\\..*omit --init`, 'u') });
+    await assert.rejects(startLocalApplication({ ...options, offline: true, port: address.port }),
+      (cause: Error) => /already in use/u.test(cause.message) && !/--init/u.test(cause.message));
+  } finally { await new Promise(resolve => { occupied.close(resolve); }); }
+  const instance = await startLocalApplication({ ...options, offline: true }); await instance.close();
+
+  const workspace = `${options.workspace}-unbuilt`;
+  await assert.rejects(startLocalApplication({ ...options, workspace, buildDirectory: `${options.buildDirectory}-absent`, create: true, offline: true }),
+    { code: 'LOCAL_DATA_BUILD_MISSING', message: /The workspace was not opened/u });
+  await assert.rejects(lstat(workspace), { code: 'ENOENT' });
 }));

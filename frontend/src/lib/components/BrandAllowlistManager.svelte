@@ -191,7 +191,7 @@
   <details class="impact-preview">
     <summary>Preview domain exclusions</summary>
     <p>Compare saved and draft domain lists before saving. This changes no candidate, Case or monitoring decision.</p>
-    <label class="field">Domains to preview <small>synthetic examples or domains from this workspace; one per line or comma separated, up to {MAX_BRAND_PREVIEW_DOMAINS}</small>
+    <label class="field">Domains to preview <small>fictional examples or domains from this workspace; one per line or comma separated, up to {MAX_BRAND_PREVIEW_DOMAINS}</small>
       <textarea bind:value={previewInput} oninput={() => { submittedPreviewInput = null; }} maxlength={MAX_ALLOWLIST_DRAFT_CHARACTERS} rows="3" placeholder="reviewed.example"></textarea>
     </label>
     {#if caseSourceState === 'ready'}

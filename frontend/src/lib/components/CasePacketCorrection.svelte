@@ -4,7 +4,7 @@
   import type { PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
   import { readCasePacketCorrection, correctionDelivery, CASE_DELIVERY_RECEIPT_LIMITATION } from '../../../../packages/cases/case-packet-correction.mts';
-  import { readCaseResponseObjects } from '../../../../packages/cases/case-response-object.mts';
+  import { caseResponseObjectNotes, readCaseResponseObjects } from '../../../../packages/cases/case-response-object.mts';
   import { submittedPacketReceipts } from '../../../../packages/cases/case-requested-evidence.mts';
   import { MAX_RESPONSE_RATIONALE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
   import { isoFromUtcInput, utcDateTimeInputAttributes } from '#lib/analysis/case-response-form-values.ts';
@@ -15,19 +15,35 @@
     delivery: '', purpose: 'correction', reason: '', previousStatement: '', correctedStatement: '', pinIds: [] as string[],
     objects: [] as string[], routeSource: '', routeObservedAt: '', routeReviewAfter: '',
   });
+  const note = $derived(caseResponseObjectNotes(record));
   const deliveries = $derived(record.actions.flatMap(action => action.history.filter(event => event.applied && event.packetReceipt)
     .map(event => ({ action, event, receipt: event.packetReceipt!, key: `${action.id}|${event.id}` }))));
   const selected = $derived(deliveries.find(delivery => delivery.key === draft.value.delivery));
   const legacyCount = $derived(record.actions.reduce((count, action) => count + submittedPacketReceipts(action).filter(receipt => !action.history.find(event => event.id === receipt.eventId)?.packetReceipt).length, 0));
   let preview = $state.raw<{ sourceSignature: string; draftSignature: string; action: Record<string, unknown> } | null>(null);
   let error = $state('');
-  let heading = $state<HTMLHeadingElement>();
+  let heading = $state<HTMLHeadingElement>(), root = $state<HTMLDetailsElement>();
   const current = $derived(Boolean(preview && preview.sourceSignature === JSON.stringify(record) && preview.draftSignature === JSON.stringify(draft.value)));
 
-  async function selectDelivery(key: string) {
-    if (!await draft.leaveForm()) return;
+  async function selectDelivery(key: string): Promise<boolean> {
+    if (!await draft.leaveForm()) return false;
     draft.value.delivery = deliveries.some(delivery => delivery.key === key) ? key : '';
     draft.value.objects = []; preview = null; error = ''; draft.changed();
+    return true;
+  }
+
+  /** Starts a fresh form for one delivery. Unfinished entries stay available for recovery, and the analyst still chooses the wording, objects and evidence. */
+  export async function prepareFor(actionId: string, eventId: string): Promise<boolean> {
+    const key = `${actionId}|${eventId}`;
+    if (mutationBusy || !deliveries.some(delivery => delivery.key === key)) return false;
+    return selectDelivery(key);
+  }
+
+  export function show() {
+    if (!root) return;
+    root.open = true;
+    root.scrollIntoView({ block: 'start' });
+    root.querySelector<HTMLElement>('textarea')?.focus({ preventScroll: true });
   }
   async function prepare() {
     if (mutationBusy || draft.state.busy) return;
@@ -63,7 +79,7 @@
   function cancel() { preview = null; error = ''; }
 </script>
 
-<details class="correction">
+<details class="correction" bind:this={root}>
   <summary>Correct or request retraction of a recorded delivery</summary>
   <p>Prepare a new linked draft for a self-discovered mistake, without inventing a provider request. Original evidence, packets, delivery and outcomes remain unchanged. Nothing is sent or reversed.</p>
   <p>{CASE_DELIVERY_RECEIPT_LIMITATION}</p>
@@ -77,7 +93,7 @@
         <label>Analyst reason<textarea bind:value={draft.value.reason} maxlength={MAX_RESPONSE_RATIONALE_LENGTH} required rows="2"></textarea></label>
         <label>Precise previous statement<textarea bind:value={draft.value.previousStatement} maxlength={MAX_RESPONSE_RATIONALE_LENGTH} required rows="2"></textarea></label>
         <label>Corrected statement<textarea bind:value={draft.value.correctedStatement} maxlength={MAX_RESPONSE_RATIONALE_LENGTH} required={draft.value.purpose === 'correction'} rows="2"></textarea></label>
-        <fieldset><legend>Affected subset of the delivered objects</legend>{#each selected.receipt.responseObjects as object}<label class="choice"><input type="checkbox" bind:group={draft.value.objects} value={JSON.stringify(object)}>{object.kind} · {object.identifier}</label>{/each}</fieldset>
+        <fieldset><legend>Affected subset of the delivered objects</legend>{#each selected.receipt.responseObjects as object}<label class="choice"><input type="checkbox" bind:group={draft.value.objects} value={JSON.stringify(object)}>{object.kind} · {object.identifier}{note(object)}</label>{/each}</fieldset>
         <fieldset><legend>Corrected retained evidence references</legend>{#each record.evidencePins as pin}<label class="choice"><input type="checkbox" bind:group={draft.value.pinIds} value={pin.id}>{pin.label} · {pin.source}</label>{/each}</fieldset>
         <details><summary>Current recipient route review</summary><p>The recipient stays bound to this delivery. Route freshness, authority, privacy, contradictions and packet readiness must be reviewed anew in the existing packet workflow; old permission is not inherited.</p><label>Current route source<input bind:value={draft.value.routeSource} maxlength="120"></label><label>Current route observed at (UTC)<input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={draft.value.routeObservedAt}></label><label>Current route review after (UTC)<input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={draft.value.routeReviewAfter}></label></details>
         <button class="btn" type="submit" disabled={mutationBusy || draft.state.busy}>Preview linked correction</button>
@@ -93,5 +109,5 @@
 </details>
 
 <style>
-  .correction{margin-top:16px;min-width:0;overflow-wrap:anywhere}summary{cursor:pointer;padding:12px 0}p,label,legend{font-size:var(--text-xs);line-height:1.55}form,label{display:grid;gap:8px;min-width:0}form{gap:14px}input,select,textarea{min-width:0;width:100%;max-width:100%}fieldset{min-width:0}.choice{display:flex;align-items:flex-start;gap:8px}.choice input{width:auto;flex-shrink:0}code{overflow-wrap:anywhere}.draft-json{max-height:420px;overflow:auto}.draft-json:focus-visible{outline:2px solid var(--focus);outline-offset:3px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--text-xs)}.actions{display:flex;flex-wrap:wrap;gap:8px}[role=alert]{color:var(--danger)}button{white-space:normal}
+  .correction{margin-top:16px;scroll-margin-top:76px;min-width:0;overflow-wrap:anywhere}summary{cursor:pointer;padding:12px 0}p,label,legend{font-size:var(--text-xs);line-height:1.55}form,label{display:grid;gap:8px;min-width:0}form{gap:14px}input,select,textarea{min-width:0;width:100%;max-width:100%}fieldset{min-width:0}.choice{display:flex;align-items:flex-start;gap:8px}.choice input{width:auto;flex-shrink:0}code{overflow-wrap:anywhere}.draft-json{max-height:420px;overflow:auto}.draft-json:focus-visible{outline:2px solid var(--focus);outline-offset:3px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--text-xs)}.actions{display:flex;flex-wrap:wrap;gap:8px}[role=alert]{color:var(--danger)}button{white-space:normal}
 </style>

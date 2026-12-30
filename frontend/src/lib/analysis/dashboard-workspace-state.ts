@@ -1,8 +1,9 @@
 import type { CaseRecord } from './case-model.ts';
 import { caseSavedNotesHref } from './case-response-stage.ts';
 import { caseStatusIsClosed } from './case-record-decisions.ts';
-import { analystReviewAttentionHref, analystReviewNeedsAttention } from './analyst-review-attention.ts';
+import { analystReviewAttentionHref } from './analyst-review-attention.ts';
 import type { AnalystReviewInbox } from './analyst-review-inbox.ts';
+import { analystReviewItemNeedsAttention, analystReviewQueues } from './analyst-review-queues.ts';
 import type {
   AnalystReviewLifecycle,
 } from './analyst-review-state.ts';
@@ -48,6 +49,8 @@ export type DashboardAttentionSummary = Readonly<{
   attentionNeeded: number;
   overdue: number;
   changedSinceReview: number;
+  /** The same count as the inbox queue. An item that waits on evidence can also need attention. */
+  waiting: number;
   expired: number;
   dueFollowUps: number;
   openCases: number;
@@ -84,11 +87,6 @@ export function dashboardWorkspaceState(
   return results.length === DASHBOARD_REQUIRED_COLLECTION_IDS.length ? 'first_use' : 'loading';
 }
 
-function safeTime(value: string | null): number {
-  const parsed = value ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(parsed) ? parsed : Number.POSITIVE_INFINITY;
-}
-
 /** Only the visible preview offers direct Case links. Other subjects and off-screen
  * queue items must not displace a recent Case, even at the same hostname. */
 export function dashboardRecentCases(records: readonly CaseRecord[], summary: DashboardAttentionSummary | null) {
@@ -110,7 +108,7 @@ export function buildDashboardAttentionSummary(input: Readonly<{
   const cases = new Map(input.cases.map(record => [record.id, record]));
   const bySubject = new Map<string, DashboardAttentionItem>();
   for (const item of input.inbox.items) {
-    if (!analystReviewNeedsAttention(item.lifecycle)) continue;
+    if (!analystReviewItemNeedsAttention(item, now)) continue;
     const record = item.kind === 'case' && item.caseId ? cases.get(item.caseId) : undefined;
     bySubject.set(item.subjectKey, {
       subjectKey: item.subjectKey,
@@ -124,17 +122,15 @@ export function buildDashboardAttentionSummary(input: Readonly<{
       source: item.source,
     });
   }
-  const all = [...bySubject.values()].sort((left, right) => (
-    safeTime(left.dueAt) - safeTime(right.dueAt)
-    || left.title.localeCompare(right.title, 'en')
-    || left.subjectKey.localeCompare(right.subjectKey, 'en')
-  ));
-  const nowMs = Date.parse(now);
+  // The inbox has already ranked its items. A second order here would put different work first in each view.
+  const all = [...bySubject.values()];
+  const nowMs = Date.parse(now), queues = analystReviewQueues(input.inbox.items, now);
   return {
     items: all.slice(0, 20),
     attentionNeeded: all.length,
     overdue: all.filter((item) => item.dueAt !== null && Date.parse(item.dueAt) <= nowMs).length,
-    changedSinceReview: all.filter((item) => item.lifecycle.invalidated || item.lifecycle.recurred).length,
+    changedSinceReview: queues.changed.length,
+    waiting: queues.waiting.length,
     expired: all.filter((item) => item.lifecycle.expired).length,
     dueFollowUps: all.filter((item) => item.lifecycle.reviewDue || (item.dueAt !== null && Date.parse(item.dueAt) <= nowMs)).length,
     openCases: input.cases.filter((record) => !caseStatusIsClosed(record.status)).length,

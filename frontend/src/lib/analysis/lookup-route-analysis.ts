@@ -61,9 +61,10 @@ import {
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
-import { dnsMailFlags } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { datedDnsMailFlags, dnsMailFlags, mailScoreWithheld, settledMailFlags } from '../../../../packages/evidence/dns-query-outcome.mts';
 import {
   completePublishedNameservers, labelledRegistrationSource, publishedRegistration, registrationProvenance, registrationPublications, registrationSourceState,
+  supportsRegistrationAction,
 } from '../../../../packages/evidence/registration-nameservers.mts';
 import { eligibleLookupDate } from '../../../../lib/lookup-key-facts.mts';
 import { decisionWithLifecycleDates } from './lookup-lifecycle-display.ts';
@@ -320,12 +321,14 @@ export function projectLookupSources(input: ObservationInput) {
   const checkpointFacts = result?.type === 'domain'
     ? buildLookupCheckpointFacts(result, { collectionDepth: lookupEvidenceDepth })
     : [];
-  // The route catalogue identifies the registrar by number. Only a matching
-  // publication can date that match, not a later DNS, TLS or website reply.
+  // The route catalogue identifies the registrar by number. Only a complete matching
+  // publication can support and date that match, not a later DNS, TLS or website reply.
   const registrarId = registrarStanding.ianaId;
   const registrarIdObservedAt = registrarId ? latestLookupTimestamp(
-    scopedRegistrarIanaId(caseDomain, publications.rdap.parsed, null) === registrarId ? evidenceObservedAtById.rdap : null,
-    scopedRegistrarIanaId(caseDomain, null, publications.whois.parsed) === registrarId ? evidenceObservedAtById.whois : null,
+    supportsRegistrationAction(publications.rdap) && scopedRegistrarIanaId(caseDomain, publications.rdap.parsed, null) === registrarId
+      ? evidenceObservedAtById.rdap : null,
+    supportsRegistrationAction(publications.whois) && scopedRegistrarIanaId(caseDomain, null, publications.whois.parsed) === registrarId
+      ? evidenceObservedAtById.whois : null,
   ) : null;
   const sources = {
     libraryObservedAt, serviceObservedAt, websiteObservedAt, registrarIdObservedAt,
@@ -480,11 +483,13 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
       allowlisted: profile?.allowlistedDomains ?? [],
     },
   });
-  const pageBaselineMatch = profileContextReady ? hasStrongPageIdentityReviewMatch(pageComparison) : null;
-  const idnReferenceMatch = profileContextReady ? Boolean(idnAnalysis?.referenceMatches.length) : null;
+  const pageBaselineMatch = pageComparison && !pageComparison.partial ? hasStrongPageIdentityReviewMatch(pageComparison) : null;
+  const idnReferenceMatch = idnAnalysis?.referenceMatch ?? null;
+  const mail = datedDnsMailFlags(dnsEvidence, availability);
   const scoredAvailability = {
     ...availability,
     ...profileSignals,
+    ...mail,
     domain: caseDomain,
     threatIntelligence,
     mutationTypes: [],
@@ -501,7 +506,7 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     ? explainRiskWithSensitivity(scoredAvailability)
     : { risk: null, riskSensitivity: null };
   const lookupSummary = buildLookupSummaryModel({
-    availability,
+    availability: { ...availability, ...mail },
     domain: result?.registrableDomain,
     rdap: lookupView.rdap,
     rdapParsed,
@@ -518,6 +523,8 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     lifecycle: observation.lifecycleFacts,
   });
   const caseRegistration = caseRegistrationValues(result, lookupView, caseDomain);
+  // The page shows the score beside its limits. A Case or Monitor cannot tell that a refused or contradictory answer left mail out of it.
+  const savedRisk = mailScoreWithheld(dnsEvidence, availability) ? null : risk;
   const caseEvidence = {
     ...(collectionReceipt ? { collectionReceipt } : {}),
     capturedAt: caseCaptureTime(observation.capturedAt, [
@@ -534,17 +541,17 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     ...(availability.webObservationMode === 'selected_url' ? { webObservationMode: 'selected_url' as const } : {}),
     availability: boundedTechnologyText(availability.state, 40),
     confidence: boundedTechnologyText(availability.confidence, 40) || null,
-    riskModelVersion: risk?.modelVersion ?? null,
-    riskScore: risk?.score ?? null,
+    riskModelVersion: savedRisk?.modelVersion ?? null,
+    riskScore: savedRisk?.score ?? null,
     opportunityModelVersion: opportunity?.modelVersion ?? null,
     opportunityScore: opportunity?.score ?? null,
-    riskFactors: risk?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
+    riskFactors: savedRisk?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
     opportunityFactors: opportunity?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
     registrar: caseRegistration.registrar,
     createdDate: caseRegistration.createdDate,
     expiryDate: caseRegistration.expiryDate,
     nameservers: caseNameserverSet(caseNameservers),
-    ...dnsMailFlags(dnsEvidence, availability),
+    ...mail,
     activityStatus: boundedTechnologyText(availability.activityStatus, 40) || null,
     websiteProbeDetail: boundedTechnologyText(availability.websiteProbeDetail, 500) || null,
     webCollectionQuality: webCollectionQualityForCapture(availability.webCollectionQuality, lookupEvidenceDepth),
@@ -575,6 +582,7 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
         ...caseRegistration.sources, ...(caseNameservers ? { nameservers: caseNameserverSource } : {}),
       }),
       qualifiedRegistrationFields: [...caseRegistration.qualified, ...(caseNameservers ? ['nameservers' as const] : [])],
+      qualifiedMailFlags: settledMailFlags({ ...availability, dns: dnsEvidence }, caseDomain),
       sourceCoverage: scoreCoverage,
     },
   } };
@@ -584,25 +592,29 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
   const { task } = input;
   const { observation, analysis, hasActiveBrandProfile } = context;
   const { result, lookupView, lookupTaskEvidence } = observation;
-  const { availability, registrarStanding, registryInsights, dnsEvidence, dnsRecords, tlsEvidence,
+  const { availability, registrarStanding, registryInsights, contactRoutes, registryContacts, dnsEvidence, dnsRecords, tlsEvidence,
     httpEvidence, pageCanonical, pageOpenGraphUrl, tlsAuthorization, securityTxt, observedNetworkContext,
     technologyProfile, timing: lookupTiming } = lookupView;
   const { caseDomain, outreach, lookupObservedAt, evidenceCoverage, evidenceObservedAtById, comparison,
     registrarPublicationComparison, certificatePolicyReview, activationContext, profileSourceState, lookupAssetGraph } = analysis;
   const reviewTime = lookupReviewTime(result?.generatedAt, input.receivedAtMs, input.now);
+  const publications = registrationPublications({ ...lookupView, registrableDomain: result?.registrableDomain });
+  const { rdap, whois, decision: origin } = publications;
+  const scopedId = scopedRegistrarIanaId(caseDomain, rdap.parsed, whois.parsed);
+  // Fast Lookup carries no insights, and offers only the contacts listed for reporting abuse.
+  const interpreted = Array.isArray(registryInsights.abuseRouting);
+  const contactInsights = interpreted ? registryInsights : { abuseRouting: contactRoutes.filter(route => route.role === 'abuse') };
   const abuseRecipientResolution = resolveAbuseRecipients({
-    registryInsights,
-    registrarIanaId: rec(registrarStanding).ianaId,
+    registryInsights: contactInsights,
+    registryContacts,
+    registrarIanaId: scopedId === registrarStanding.ianaId ? scopedId : null,
     registrationObservedAt: analysis.registrarIdObservedAt,
-    availabilityAbuse: availability.abuse,
     securityTxt,
     networkContext: observedNetworkContext,
     technologyProfile,
     ...(Number.isFinite(Date.parse(reviewTime)) ? { now: new Date(reviewTime) } : {}),
   });
   const hasCaseSection = Boolean(caseDomain) || Boolean(outreach) || abuseRecipientResolution.recipients.length > 0;
-  const publications = registrationPublications({ ...lookupView, registrableDomain: result?.registrableDomain });
-  const { rdap, whois, decision: origin } = publications;
   // An expiry date that a source or the decision states, but that is not used, leaves the timing unknown.
   // One from another domain's publication, or left beside a not-found result, says nothing about this domain.
   const expiryWithheld = analysis.lifecycleDates.expires === null
@@ -616,7 +628,9 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
       // A publication that does not identify the domain, or whose source failed or is incomplete, is not a complete one here.
       const limited = publication && publication.source.state !== undefined && !sourceEligibility(publication.source).eligible;
       return publication?.unbound || limited && item.state === 'complete' ? { ...item, state: 'partial' } : item;
-    }) },
+    }),
+    // Count only the destinations that are offered, not one that was withheld or cannot be used.
+    ...(interpreted ? { abuseRouting: abuseRecipientResolution.publishedRoutes } : {}) },
     activationContext,
     dnsEvidence,
     dnsRecords,

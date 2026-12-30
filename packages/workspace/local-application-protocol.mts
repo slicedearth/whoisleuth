@@ -5,6 +5,7 @@ import { LOCAL_WORKSPACE_MAX_FILES } from '../contracts/local-application.mts';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_BYTES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../contracts/selected-file-limits.mts';
 import { array, digest, enumeration, exact, integer, iso, text } from '../evidence/artifact-structure.mts';
 import { extractBoundedZipEntries } from '../interchange/bounded-zip-extraction.mts';
+import { isNewerSection } from './workspace-upgrade.mts';
 import { localDataRecordContent, type LocalDataCapture, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from './local-data-storage.mts';
 
 export const LOCAL_APPLICATION_PROTOCOL_VERSION = 1;
@@ -20,6 +21,11 @@ export const LOCAL_APPLICATION_READ_REQUEST_BYTES = 16_384;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const COLLECTION_IDS = FILESYSTEM_COLLECTION_MANIFEST.map(definition => definition.id);
+
+/** The page and the running application are from different versions. It is found before anything is saved. */
+export class LocalApplicationVersionError extends TypeError {
+  constructor() { super('This page and the local application are from different versions. Nothing was changed. Reload the page before continuing.'); }
+}
 
 export type LocalApplicationStorageRequest =
   | Readonly<{ operation: 'manifests' | 'capture'; collections: readonly string[] }>
@@ -45,14 +51,20 @@ export function localApplicationOperationId(value: unknown): string {
   return id;
 }
 
-export function readLocalApplicationManifest(value: unknown): LocalDataManifest {
+/**
+ * `newerSection` also admits the metadata of a section that a newer application saved, so its page can leave that section closed.
+ * Its count and byte limits are not known here. Records and writes never use this.
+ */
+export function readLocalApplicationManifest(value: unknown, newerSection = false): LocalDataManifest {
   const item = exact(value, ['collection', 'schemaVersion', 'codec', 'revision', 'recordCount', 'serializedBytes', 'digest', 'source', 'updatedAt', 'legacyKey', 'legacyDigest'], 'Workspace manifest');
   const definition = localApplicationCollection(item.collection);
-  integer(item.schemaVersion, 'Workspace schema', definition.minimumReadableVersion, definition.schemaVersion);
+  const newer = newerSection && isNewerSection(definition, item.schemaVersion);
+  if (!newer && Number.isSafeInteger(item.schemaVersion) && Number(item.schemaVersion) > definition.schemaVersion) throw new LocalApplicationVersionError();
+  if (!newer) integer(item.schemaVersion, 'Workspace schema', definition.minimumReadableVersion, definition.schemaVersion);
   if (item.codec !== 'json-v1') throw new TypeError('The local application requires its plaintext workspace codec.');
   integer(item.revision, 'Workspace revision', 1);
-  integer(item.recordCount, 'Workspace record count', 0, definition.maximumRecords);
-  integer(item.serializedBytes, 'Workspace bytes', 0, definition.maximumBytes);
+  integer(item.recordCount, 'Workspace record count', 0, newer ? undefined : definition.maximumRecords);
+  integer(item.serializedBytes, 'Workspace bytes', 0, newer ? undefined : definition.maximumBytes);
   for (const value of [item.digest, item.legacyDigest]) if (value !== null && (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(value))) throw new TypeError('Invalid workspace integrity value.');
   if (item.digest === null) throw new TypeError('Workspace integrity is required.');
   enumeration(item.source, ['empty', 'legacy-localstorage', 'application'], 'Workspace source');
@@ -169,7 +181,7 @@ export async function decodeLocalApplicationCommit(input: Uint8Array): Promise<L
   const metadata = files.get('transaction.json');
   if (!metadata) throw new TypeError('Workspace transaction metadata is missing.');
   const item = exact(parseLocalApplicationJson(metadata), ['version', 'operationId', 'expected', 'collections', 'binaries', 'createEmpty'], 'Workspace transaction');
-  if (item.version !== LOCAL_APPLICATION_PROTOCOL_VERSION) throw new TypeError('Unsupported local application protocol version. Update the application; nothing was changed.');
+  if (item.version !== LOCAL_APPLICATION_PROTOCOL_VERSION) throw new LocalApplicationVersionError();
   const operationId = localApplicationOperationId(item.operationId);
   const expected = new Map<string, LocalDataManifest | null>();
   for (const value of array(item.expected, 'Expected workspace revisions', COLLECTION_IDS.length, 1)) {
@@ -183,8 +195,8 @@ export async function decodeLocalApplicationCommit(input: Uint8Array): Promise<L
   for (const { manifest } of collections) {
     const before = expected.get(manifest.collection);
     if (before === undefined || manifest.revision !== (before?.revision ?? 0) + 1
-      || manifest.schemaVersion !== localApplicationCollection(manifest.collection).schemaVersion
       || before && manifest.legacyKey !== before.legacyKey) throw new TypeError('Invalid proposed workspace revision.');
+    if (manifest.schemaVersion !== localApplicationCollection(manifest.collection).schemaVersion) throw new LocalApplicationVersionError();
   }
   const createEmpty = item.createEmpty;
   const createIds = array(createEmpty, 'New workspace collections', expected.size).map(id => localApplicationCollection(id).id);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
   import AnalystEvidencePivots from '#lib/components/AnalystEvidencePivots.svelte';
   import EvidenceTopology from '#lib/components/EvidenceTopology.svelte';
   import LookupActivationContext from '#lib/components/LookupActivationContext.svelte';
@@ -92,7 +93,7 @@
       <h4 id="lookup-visual-workspace-title">Relationships and history</h4>
       <p>Review source coverage, observed relationships and dated events.</p>
     </div>
-    <div class="visual-tabs" role="tablist" aria-label="Relationship and history view">
+    <div class="visual-tabs section-strip" {@attach sectionStrip} role="tablist" aria-label="Relationship and history view">
       {#each options as option}
         <button
           id={`lookup-visual-tab-${option.id}`}
@@ -104,7 +105,7 @@
           class={{ active: view === option.id }}
           onclick={() => setview(option.id)}
           onkeydown={tabKeydown}
-        >{option.label}<span>{option.count}</span></button>
+        >{option.label} <span>{option.count}</span></button>
       {/each}
     </div>
   </div>
@@ -212,16 +213,14 @@
   .visual-tabs{display:flex;flex:0 0 auto;gap:6px;border-bottom:1px solid var(--border)}
   .visual-tabs button{display:flex;align-items:center;gap:7px;min-height:44px;padding:7px 9px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font:650 var(--text-xs) var(--font-sans);cursor:pointer}
   .visual-tabs button span{display:grid;min-width:21px;height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel);color:var(--text)}
-  .visual-tabs button:hover,.visual-tabs button.active{border-color:var(--interface-accent);color:var(--text)}
+  .visual-tabs button:hover{border-color:var(--border-strong);color:var(--text)}
+  .visual-tabs button.active{border-color:var(--interface-accent);color:var(--interface-accent)}
   .visual-tabs button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .visual-panel{min-width:0;margin-top:10px}
   .visual-panel>:global(*+*){margin-top:10px}
   @media(max-width:820px){
     .visual-switcher{align-items:stretch;flex-direction:column}
-    .visual-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+    .visual-tabs{width:100%}
     .visual-tabs button{justify-content:space-between;min-width:0}
-  }
-  @media(max-width:460px){
-    .visual-tabs{grid-template-columns:minmax(0,1fr)}
   }
 </style>

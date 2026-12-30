@@ -91,8 +91,16 @@ test('an exported Lookup evidence file is read through the validated replay proj
   assert.equal((await parseLookupEvidenceReplay(exported)).pageComparisonMaterial, undefined);
   const partial = JSON.stringify(buildLookupEvidence(await lookup('partial.example', capturedWebCollectionQuality('partial', 'unknown')), { generatedAt: ISO }));
   assert.equal((await parseLookupEvidenceReplay(partial, { includePageComparison: true })).pageComparisonMaterial?.hasExternalFormAction, null);
-  const contradictory = JSON.parse(exported);
-  contradictory.analysis.availability.domain = 'unrelated.example';
-  const conflictingReplay = await parseLookupEvidenceReplay(JSON.stringify(contradictory), { includePageComparison: true });
-  assert.equal(conflictingReplay.pageComparisonMaterial?.baseline, null);
+  const withDomain = (domain: string | null) => {
+    const document = JSON.parse(exported);
+    document.analysis.availability.domain = domain;
+    return parseLookupEvidenceReplay(JSON.stringify(document), { includePageComparison: true });
+  };
+  assert.deepEqual((await withDomain('reference.example')).pageComparisonMaterial, replay.pageComparisonMaterial);
+  // A current export that contradicts its registration is refused before any page is compared.
+  await assert.rejects(withDomain('unrelated.example'), /collection contract/u);
+  // An unrecorded domain is admitted with the same page, but does not establish whose page it is.
+  const unscoped = await withDomain(null);
+  assert.equal(unscoped.sources.find(source => source.id === 'page-identity')?.state, 'success');
+  assert.deepEqual(unscoped.pageComparisonMaterial, { hostname: null, baseline: null, hasExternalFormAction: null });
 });

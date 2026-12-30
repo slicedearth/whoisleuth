@@ -9,6 +9,7 @@
   type Attempt = { url: string; detail: string };
 
   let {
+    inReport = false, initiallyExpanded = false,
     status,
     complete,
     rows,
@@ -19,7 +20,6 @@
     metadata,
     deliveryMetadata = null,
     limitations,
-    initiallyExpanded = false,
   }: {
     status: string;
     complete: boolean;
@@ -31,17 +31,18 @@
     metadata: Row[];
     deliveryMetadata?: HomepageMetadataDisplay | null;
     limitations: string[];
+    inReport?: boolean;
     initiallyExpanded?: boolean;
   } = $props();
 </script>
 
-<details class="http-card evidence-card card" aria-labelledby="http-title" open={initiallyExpanded}>
-  <summary class="evidence-summary">
-    <span class="evidence-summary-row">
-      <span class="evidence-summary-copy"><span class="eyebrow">Deep-scan evidence</span><span class="evidence-summary-title" id="http-title" role="heading" aria-level="4">HTTP evidence</span><span class="evidence-summary-detail">Response, redirects and provenance</span></span>
+{#snippet titleRow()}
+<span class="evidence-summary-row">
+      <span class="evidence-summary-copy">{#if !inReport}<span class="eyebrow">Deep-scan evidence</span>{/if}<span class="evidence-summary-title" id="http-title" role="heading" aria-level="4">HTTP response</span><span class="evidence-summary-detail">Response, redirects and provenance</span></span>
       <span class="evidence-status {evidenceStatusTone(status, { complete })}">{status}</span>
     </span>
-  </summary>
+{/snippet}
+{#snippet body()}
   <div class="evidence-body">
     <div class="http-grid stat-grid">
       {#each rows as row}<article><small>{row.label}</small><strong>{row.value}</strong></article>{/each}
@@ -72,9 +73,21 @@
         <ul>{#each limitations as limitation}<li>{limitation}</li>{/each}</ul>
       </details>
     {/if}
-    <p class="card-note">Requested and final URLs describe this HTTP collection; URL queries are omitted.</p>
+    <p class="card-note">Saved URLs omit the query string.</p>
   </div>
-</details>
+{/snippet}
+{#if inReport}
+  <section class="http-card evidence-card card" aria-labelledby="http-title">
+    <header class="record-heading">{@render titleRow()}</header>
+    {@render body()}
+  </section>
+{:else}
+  <details class="http-card evidence-card card" aria-labelledby="http-title" open={initiallyExpanded}>
+    <summary class="evidence-summary">{@render titleRow()}</summary>
+    {@render body()}
+  </details>
+{/if}
+
 
 <style>
   .card-note{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}

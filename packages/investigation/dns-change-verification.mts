@@ -9,7 +9,7 @@ import { lookupObservationHostname } from '../evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../evidence/observation.mts';
 import { publishedValueLimited, registrationSource } from '../evidence/registration-nameservers.mts';
 import { rdapPublicationTime } from '../evidence/registry-dates.mts';
-import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from '../interchange/dns-change-rehearsal.mts';
+import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from '../interchange/dns-change-rehearsal-bounds.mts';
 
 export const MAX_DNS_CHANGE_PLAN_BYTES = 128 * 1024;
 type Fields = Record<string, unknown>;

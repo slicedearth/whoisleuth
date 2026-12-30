@@ -21,7 +21,12 @@ test('the review checkpoint uses its existing provider codec but never enters po
   assert.deepEqual(normalizeReviewSessionStore(JSON.parse(serializeReviewSessionStore(fixture))), currentStore);
   assert.deepEqual(REVIEW_SESSION_COLLECTION.normalize(REVIEW_SESSION_COLLECTION.join(REVIEW_SESSION_COLLECTION.split(fixture), 1)), currentStore);
   assert.deepEqual(fixture, original);
+  const migrated = JSON.parse(readFileSync(new URL('./fixtures/extracted-domain-lifecycle/review-session-v2-migrated-from-v1.json', import.meta.url), 'utf8'));
+  assert.deepEqual(normalizeReviewSessionStore(fixture), migrated);
+  assert.deepEqual(normalizeReviewSessionStore(migrated), migrated);
+  // The populated sample holds a question and a baseline that no earlier record could supply.
   const current = JSON.parse(readFileSync(new URL('./fixtures/extracted-domain-lifecycle/review-session-v2.json', import.meta.url), 'utf8'));
+  assert.notDeepEqual(normalizeReviewSessionStore(fixture), current);
   assert.deepEqual(normalizeReviewSessionStore(current), current);
   assert.deepEqual(JSON.parse(serializeReviewSessionStore(current)), current);
 });

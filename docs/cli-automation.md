@@ -46,6 +46,9 @@ and machine output contains no ANSI or transient progress text.
   the check fails. This does not guarantee the final save. A new report never
   replaces a file that appeared during collection; a replacement refuses a
   detected change to the selected file.
+- `view --json` and `monitor-once --json` write JSON on one line when the
+  indented form would be too large to open again. If that is too large as well,
+  the command fails and an existing file is unchanged.
 - Bulk and Discover scan use exclusive local file leases for their checkpoint
   and snapshot writes. A competing run cannot replace a checkpoint it did not
   open, and a detected external edit is kept. After an interrupted process,
@@ -144,6 +147,8 @@ guidance only when the suggested reader supports that format.
 The text output of `brief` groups selected facts in an indented source tree.
 Each source keeps its collection state and observation time, including sources
 with no fact selected for the brief; that does not mean the source was empty.
+If its time was refused, or is later than the brief, the source is shown as
+partial and undated, and its answer does not establish an absence.
 Conflicting values remain separate and include both the value state and source
 state. Registration facts, including published DNSSEC status, belong to the
 registrable domain. A publication that does not name the domain, or is incomplete for

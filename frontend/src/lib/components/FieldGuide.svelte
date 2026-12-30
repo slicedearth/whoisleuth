@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { glossaryTerms, type InvestigationTerm } from '#lib/glossary.ts';
 
-  let { terms }: { terms: readonly InvestigationTerm[] } = $props();
+  let { terms, expanded=false }: { expanded?:boolean; terms: readonly InvestigationTerm[] } = $props();
   const entries = $derived(glossaryTerms.filter(({ term }) => terms.includes(term)));
   let ready = $state(false);
   let opened = $state(false);
@@ -13,7 +13,7 @@
     `${term} ${definition}`.toLowerCase().includes(search.trim().toLowerCase())));
 </script>
 
-<details class="field-guide">
+<details class="field-guide" open={expanded}>
   <summary>Terms used here <span>{terms.join(' · ')}</span></summary>
   <dl>
     {#each entries as item (item.term)}

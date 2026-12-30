@@ -35,7 +35,7 @@
         {#each rows as row (row.id)}
           <div>
             <dt>{row.label}</dt>
-            <dd>{row.recorded ? `${row.recorded.count} ${row.recorded.count === 1 ? 'record' : 'records'} · ${formatted(row.recorded.bytes)} of ${formatted(row.limitBytes)}` : 'Recorded size unavailable'}
+            <dd>{row.recorded ? `${row.recorded.count} ${row.recorded.count === 1 ? 'record' : 'records'} · ${formatted(row.recorded.bytes)}${row.newerVersion === undefined ? ` of ${formatted(row.limitBytes)}` : `, saved by a newer version in format ${row.newerVersion}. Its records are closed here`}` : 'Recorded size unavailable'}
               {#if row.referencedOriginals !== undefined}<span>{row.referencedOriginals ? `${row.referencedOriginals.count} distinct ${row.referencedOriginals.count === 1 ? 'original' : 'originals'} referenced · ${formatted(row.referencedOriginals.bytes)}` : 'Original references unavailable'}</span>{/if}</dd>
           </div>
         {/each}

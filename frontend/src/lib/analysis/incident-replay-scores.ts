@@ -2,8 +2,8 @@ import type { ReplaySteps } from './incident-replay.ts';
 
 export const MAX_REPLAY_FILES = 8;
 
-export function validReplaySelection(files: readonly Blob[]) {
-  if (files.length < 2 || files.length > MAX_REPLAY_FILES) return false;
+export function validReplaySelection(files: readonly Blob[], fixed = false) {
+  if (fixed ? files.length !== 1 : files.length < 2 || files.length > MAX_REPLAY_FILES) return false;
   return files.reduce((bytes, file) => bytes + file.size, 0) <= 16 * 1024 * 1024;
 }
 

@@ -44,6 +44,7 @@
   import {
     MAX_WACZ_IMPORT_BYTES,
   } from '#lib/analysis/wacz-evidence-import.ts';
+  import { onDisclosureClose } from '#lib/disclosure-close.ts';
 
   let {
     cases,
@@ -255,9 +256,10 @@
     }
   }
 
-  async function applyImport(selected: ExternalImportPreview, targetCaseId: string) {
+  async function applyImport(selected: ExternalImportPreview, targetCaseId: string, submitter: HTMLElement) {
     if (!preview || selected.kind !== preview.kind || parsing || applying) return;
-    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // A pointer click does not focus the button in every browser, so remember both.
+    const origin = document.activeElement;
     applying = true;
     try {
       if (selected.kind === 'findings' && targetCaseId) {
@@ -279,7 +281,7 @@
       await tick();
       const active = document.activeElement;
       if (!disposed && open && (active === origin || active === null || active === document.body || active === document.documentElement)) {
-        const target = origin?.isConnected ? origin : fileInput;
+        const target = submitter.isConnected ? submitter : fileInput;
         target?.focus({ preventScroll: true });
       }
     }
@@ -290,11 +292,12 @@
     const origin = document.activeElement;
     clearPreview();
     await tick();
-    if (!disposed && open && origin && !origin.isConnected && document.activeElement === document.body) fileInput?.focus();
+    const active = document.activeElement;
+    if (!disposed && open && (active === document.body || active === origin)) fileInput?.focus();
   }
 </script>
 
-<details class="external-import" aria-busy={parsing} bind:open ontoggle={(event) => { if (!event.currentTarget.open) clearPreview(); }}>
+<details class="external-import" aria-busy={parsing} bind:open {@attach onDisclosureClose(clearPreview)}>
   <summary>Import external observations and claims</summary>
   <div class="import-body">
     <p>Review local evidence before adding it to Cases. Imports do not collect data, change analyst dispositions or submit reports.</p>

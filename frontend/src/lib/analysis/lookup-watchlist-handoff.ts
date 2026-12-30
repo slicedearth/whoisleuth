@@ -75,6 +75,7 @@ export function buildLookupWatchlistRecord(
     ...readRegistrationProvenance(evidence),
     ...(Array.isArray(evidence.sourceCoverage) ? { sourceCoverage: evidence.sourceCoverage } : {}),
     ...(Array.isArray(evidence.qualifiedRegistrationFields) ? { qualifiedRegistrationFields: evidence.qualifiedRegistrationFields } : {}),
+    ...(Array.isArray(evidence.qualifiedMailFlags) ? { qualifiedMailFlags: evidence.qualifiedMailFlags } : {}),
   };
   // Watchlist checks compare the site at the host, not a selected path.
   const selectedPage = evidence.webObservationMode === 'selected_url';

@@ -92,7 +92,8 @@
       {/each}
     </li>{/each}</ul>
   </section>
-  <CaseClaimReproduction record={review.record} {readOriginal} absentLabel={attachment => packaged(attachment) ? null : 'not in this package'} />
+  <CaseClaimReproduction record={review.record} {readOriginal} absentLabel={attachment => packaged(attachment) ? null : 'not in this package'}
+    handoffSha256={review.handoffSha256} />
   <details><summary>Exact Case document</summary><pre>{review.document}</pre></details>
 </dialog>
 

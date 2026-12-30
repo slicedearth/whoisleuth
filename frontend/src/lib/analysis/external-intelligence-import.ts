@@ -1,4 +1,4 @@
-import { normalizeDomain } from '../../../../packages/evidence/domain-name.mts';
+import { normalizeEvidenceDomain } from '../../../../packages/evidence/domain-name.mts';
 import type { CaseRecord } from './case-model.ts';
 import {
   MAX_ASSERTION_PROVENANCE_MARKINGS,
@@ -213,7 +213,7 @@ function normalizedEntity(
   type: CaseAssertionExternalEntityType,
   value: unknown,
 ): string | null {
-  if (type === 'domain' || type === 'hostname') return normalizeDomain(value) || null;
+  if (type === 'domain' || type === 'hostname') return normalizeEvidenceDomain(value) || null;
   if (type === 'url') return normalizeUrl(value);
   if (type === 'ipv4') return normalizeIpv4(value);
   if (type === 'ipv6') return normalizeIpv6(value);
@@ -449,7 +449,8 @@ function parseStix(
       markingDefinitions.set(id, markingDefinitions.has(id) && markingDefinitions.get(id) !== label ? null : label);
     }
     if (item.type === 'observed-data' && item.revoked !== true && Array.isArray(item.object_refs)) {
-      const references = stringList(item.object_refs, 100);
+      // Attribution and markings apply to the entire admitted array, not just the preview rows.
+      const references = stringList(item.object_refs, item.object_refs.length);
       if (markedContext) {
         // Don't present an earlier unmarked time as the latest observation.
         for (const reference of references) observations.set(reference, null);
@@ -576,7 +577,7 @@ function parseStix(
     // or erase a restriction on a matching value. Superseded revisions stay out.
     candidates: candidates.filter(item => !heldMarkingIds.has(item.externalId!))
       .map(item => ({ ...item, markings: [...markingsById.get(item.externalId!)!].sort() })),
-    exclusions: exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    exclusions,
     withdrawnExternalIds: [...withdrawnExternalIds].sort(),
     limitations: [
       'Only bounded domain, URL, IP, ASN, certificate, and simple exact-match Indicator objects are supported.',
@@ -656,6 +657,7 @@ function parseMisp(
   nowMs: number,
 ): Omit<ExternalIntelligencePreview, 'sourceDigestSha256' | 'items' | 'duplicatesSkipped' | 'conflicts' | 'truncated'> & {
   candidates: Candidate[];
+  ambiguousIds: Set<string>;
 } {
   const event = record(root.Event);
   if (!event || !Array.isArray(event.Attribute)) throw new Error('MISP import requires one event with an Attribute array.');
@@ -675,6 +677,8 @@ function parseMisp(
   const exclusions: ExternalIntelligenceExclusion[] = [];
   const withdrawnExternalIds = new Set<string>();
   const expiries = mispExpiryByAttribute(event);
+  const ambiguousIds = new Set<string>();
+  const observations = new Map<string, string>();
   for (const raw of event.Attribute) {
     const item = record(raw);
     if (!item) {
@@ -687,18 +691,21 @@ function parseMisp(
       exclusions.push(exclusion(item.uuid, item.type, 'Missing or invalid MISP attribute type or UUID.'));
       continue;
     }
+    const id = externalId.toLowerCase();
     if (item.deleted === true) {
-      withdrawnExternalIds.add(externalId.toLowerCase());
+      withdrawnExternalIds.add(id);
       exclusions.push(exclusion(externalId, type, 'Deleted MISP attributes are not imported.'));
       continue;
     }
     const entity = mispEntity(type, item.value);
     if (!entity) {
+      ambiguousIds.add(id);
       exclusions.push(exclusion(externalId, type, 'Unsupported MISP attribute type.'));
       continue;
     }
     const entityValue = normalizedEntity(entity.entityType, entity.value);
     if (!entityValue) {
+      ambiguousIds.add(id);
       exclusions.push(exclusion(externalId, type, 'The supported MISP attribute value is malformed or unsafe.'));
       continue;
     }
@@ -712,28 +719,36 @@ function parseMisp(
       exclusions.push(exclusion(externalId, type, `A MISP expiration sighting marks this attribute expired at ${expiry.until}.`));
       continue;
     }
+    const first = optionalIso(item.first_seen, 'MISP first_seen');
+    const last = optionalIso(item.last_seen, 'MISP last_seen');
+    const modifiedAt = epochIso(item.timestamp);
+    const certainty = confidence(item.confidence);
+    const provenance = JSON.stringify([type, first, last, modifiedAt, certainty]);
+    if (observations.has(id) && observations.get(id) !== provenance) ambiguousIds.add(id);
+    observations.set(id, provenance);
     candidates.push({
-      externalId: externalId.toLowerCase(),
+      externalId: id,
       entityType: entity.entityType,
       entityValue,
       claimType: 'attribute',
-      observedAt: optionalIso(item.last_seen, 'MISP last_seen')
-        ?? optionalIso(item.first_seen, 'MISP first_seen'),
+      observedAt: last ?? first,
       createdAt: null,
-      modifiedAt: epochIso(item.timestamp),
+      modifiedAt,
       publisher,
-      confidence: confidence(item.confidence),
+      confidence: certainty,
       labels: [...new Set([...eventLabels, ...tagNames(item.Tag)])].sort().slice(0, 20),
       markings: [...new Set([...eventMarkings, ...mispTagMarkings(item.Tag).map(tlpLabel), ...mispDistribution(item.distribution, 'attribute-')])],
       publisherValidity: expiry?.until ? { validFrom: null, validUntil: expiry.until } : null,
     });
   }
+  for (const id of withdrawnExternalIds) if (observations.has(id)) ambiguousIds.add(id);
   return {
     format: 'misp',
+    ambiguousIds,
     sourceName,
     publisher,
     candidates,
-    exclusions: exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    exclusions,
     withdrawnExternalIds: [...withdrawnExternalIds].sort(),
     limitations: [
       'Only bounded domain, hostname, URL, IP, ASN, and SHA-256 certificate-fingerprint attributes are supported.',
@@ -747,7 +762,7 @@ function finalizePreview(
   parsed: ReturnType<typeof parseStix> | ReturnType<typeof parseMisp>,
   sourceDigestSha256: string,
 ): ExternalIntelligencePreview {
-  const conflictKeys = new Set<string>();
+  const conflictKeys = new Set<string>('ambiguousIds' in parsed ? parsed.ambiguousIds : []);
   const externalValues = new Map<string, string>();
   for (const candidate of parsed.candidates) {
     if (!candidate.externalId) continue;
@@ -758,8 +773,7 @@ function finalizePreview(
   }
   const conflicts = parsed.candidates
     .filter((candidate) => candidate.externalId && conflictKeys.has(candidate.externalId))
-    .map((candidate) => exclusion(candidate.externalId, candidate.entityType, 'One external identifier resolves to conflicting normalised values.'))
-    .slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS);
+    .map((candidate) => exclusion(candidate.externalId, candidate.entityType, 'Copies of this identifier disagree on the value, provenance or withdrawal.'));
   const unique = new Map<string, ExternalIntelligenceItem>();
   let duplicatesSkipped = 0;
   for (const candidate of parsed.candidates) {
@@ -770,7 +784,8 @@ function finalizePreview(
       if (parsed.format === 'misp') {
         const markings = [...new Set([...previous.markings, ...candidate.markings])];
         if (markings.length > MAX_ASSERTION_PROVENANCE_MARKINGS) throw new TypeError('Repeated MISP attributes have too many sharing restrictions.');
-        unique.set(key, { ...previous, markings });
+        const labels = [...new Set([...previous.labels, ...candidate.labels])].sort().slice(0, 20);
+        unique.set(key, { ...previous, labels, markings: markings.sort() });
       }
       duplicatesSkipped += 1;
       continue;
@@ -790,11 +805,13 @@ function finalizePreview(
     sourceDigestSha256,
     items,
     duplicatesSkipped,
-    conflicts,
-    exclusions: parsed.exclusions,
+    conflicts: conflicts.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    exclusions: parsed.exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
     // Case matching is bounded by the source object limit, not by the displayed-diagnostics cap.
-    withdrawnExternalIds: parsed.withdrawnExternalIds.slice(0, MAX_EXTERNAL_INTELLIGENCE_OBJECTS),
-    truncated: all.length > items.length || parsed.exclusions.length >= MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS,
+    withdrawnExternalIds: parsed.withdrawnExternalIds.filter(id => !conflictKeys.has(id)).slice(0, MAX_EXTERNAL_INTELLIGENCE_OBJECTS),
+    truncated: all.length > items.length
+      || conflicts.length > MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS
+      || parsed.exclusions.length > MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS,
     limitations: parsed.limitations,
   };
 }

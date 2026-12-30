@@ -9,7 +9,8 @@
 
   let { file, onclose, oncommitted, onmerging }: {
     file: File;
-    onclose: (restoreFocus: boolean, message: string) => void;
+    /** `focusOrigin` is what held focus when the review closed, or null when focus should stay where it is. */
+    onclose: (focusOrigin: Element | null, message: string) => void;
     oncommitted: (result: Awaited<ReturnType<typeof confirmCaseImport>>, message: string) => void;
     onmerging?: (file: File, pending: boolean) => void;
   } = $props();
@@ -23,11 +24,10 @@
   const fileName = $derived(boundedTechnologyText(file.name, 180));
   const visibleChanges = $derived(preview?.changes.slice(0, 3) ?? []);
 
-  function close(previewOnly: boolean) {
+  function close(focusOrigin: Element | null, previewOnly: boolean) {
     controller?.abort();
     preview = null;
-    onclose(panel?.contains(document.activeElement) === true || document.activeElement === document.body,
-      previewOnly ? 'Preview closed. No Cases were changed by this preview.' : '');
+    onclose(focusOrigin, previewOnly ? 'Preview closed. No Cases were changed by this preview.' : '');
   }
 
   async function review() {
@@ -68,14 +68,15 @@
       if (!request.signal.aborted) busy = null;
     }
     if (request.signal.aborted) return;
-    close(false);
+    const focused = document.activeElement;
+    close(panel?.contains(focused) || focused === document.body ? focused : null, false);
     oncommitted(committed, `Imported ${reviewed.added} new and ${reviewed.updated} merged cases.`);
   }
 
   function clearScope() {
     controller?.abort();
     preview = null;
-    onclose(false, '');
+    onclose(null, '');
   }
 
   onMount(() => {
@@ -137,7 +138,7 @@
     {/if}
   {/if}
   <div class="toolbar preview-actions">
-    <button type="button" class="btn" disabled={busy === 'saving'} onclick={() => close(!mergeAttempted)}>Close Case preview</button>
+    <button type="button" class="btn" disabled={busy === 'saving'} onclick={() => close(document.activeElement, !mergeAttempted)}>Close Case preview</button>
     {#if preview?.changes.length}
       <div class="merge-action">
         <p>Merging writes to this workspace. Newer local values take precedence for matching Cases.</p>

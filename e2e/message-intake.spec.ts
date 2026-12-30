@@ -15,10 +15,10 @@ test('one Lookup section opens inert SVG, message intake and replay without coll
   await page.route(url => isLookupEndpointUrl(url.href) || url.hostname.endsWith('.example.test'), route => {
     requests.push(route.request().url()); return route.abort();
   });
-  await expect(material.getByText('Replay exported evidence', { exact: true })).toBeVisible();
-  await expect(material.getByText('Review a message, link or selected file', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true })).toBeVisible();
   const svg = material.locator('details').filter({ has: page.getByText('Review an SVG without rendering it', { exact: true }) });
-  await svg.locator('summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'SVG', exact: true }).press('Enter');
   await svg.getByLabel('Select SVG', { exact: true }).setInputFiles({ name: 'fixture.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://resource.example.test/pixel"/><a href="https://destination.example.test/secret?token=private"><text>displayed.example.test</text></a></svg>',
   ) });
@@ -34,7 +34,7 @@ test('one Lookup section opens inert SVG, message intake and replay without coll
   await svg.getByRole('button', { name: 'Use destination.example.test in Lookup', exact: true }).click();
   await expect(page.locator('#query')).toHaveValue('destination.example.test');
   await expect(page.locator('#query')).toBeFocused();
-  await svg.getByText('Review an SVG without rendering it', { exact: true }).click();
+  await expect(svg).toBeHidden();
   await expect(svg.getByRole('status')).toHaveCount(0);
   expect(requests).toEqual([]);
 });
@@ -49,7 +49,7 @@ test('message intake checks one exact destination or selected file without colle
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 });
   let collections = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { collections++; return route.abort(); });
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Input type').selectOption('email');
   await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'message.eml', mimeType: 'message/rfc822', buffer: bytes });
@@ -90,7 +90,7 @@ test('compare forwarded email files and review a representative without any look
   let requests = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { requests++; return route.abort(); });
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Input type').selectOption('email');
   await intake.getByText('Compare forwarded email files', { exact: true }).click();
@@ -135,7 +135,7 @@ test('DKIM verification is separate from reported authentication and the intake 
   await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
   const fixture = selectedDkimExample();
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Input type').selectOption('email');
   await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'message.eml', mimeType: 'message/rfc822', buffer: fixture.message });
@@ -171,7 +171,7 @@ test('the ARC structure preview groups instances by part and keeps reported clai
   ];
   const message = Buffer.from([...headers, 'From: sender@sender.example', 'Content-Type: text/plain', '', 'Hello', ''].join('\r\n'));
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Input type').selectOption('email');
   await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'message.eml', mimeType: 'message/rfc822', buffer: message });
@@ -217,7 +217,7 @@ test('the ARC preview keeps a malformed duplicate counted and marks omitted or c
   ];
   const message = Buffer.from([...headers, 'From: sender@sender.example', 'Content-Type: text/plain', '', 'Hello', ''].join('\r\n'));
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Input type').selectOption('email');
   await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'message.eml', mimeType: 'message/rfc822', buffer: message });
@@ -264,7 +264,7 @@ test('authorisation requests expose response and prompt intent without opening a
   await expect(facts).not.toContainText('private-value');
   const displayedFacts = await facts.textContent();
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Text to review').fill(link);
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
@@ -277,7 +277,7 @@ test('authentication headers retain separate receiver choices, nested provenance
   let collections = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { collections++; return route.abort(); });
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Input type').selectOption('email');
   await intake.getByLabel('Select a file').setInputFiles({ name: 'receiver-review.eml', mimeType: 'message/rfc822', buffer: Buffer.from(
@@ -315,7 +315,7 @@ test('local message review exposes destination mismatch and fills Lookup without
   let lookups = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Input type').selectOption('email');
   await intake.getByLabel('Select a file').setInputFiles({ name: 'selected.eml', mimeType: 'message/rfc822', buffer: Buffer.from('From: private@brand.example\r\nContent-Type: text/html\r\n\r\n<a href="https://destination.test/private?token=private-value">https://brand.example</a><a href="https://wrapper.example/?next=https%3A%2F%2Fembedded.example%2Fprivate">https://displayed.example</a><a href="https://user:secret@excluded.example/">Excluded credentialed link</a>') });
@@ -332,6 +332,7 @@ test('local message review exposes destination mismatch and fills Lookup without
   await expect(page.locator('#query')).toHaveValue('destination.test');
   await expect(page.locator('#query')).toBeFocused();
   expect(lookups).toBe(0);
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file' }).click();
   const [download] = await Promise.all([page.waitForEvent('download'), intake.getByRole('button', { name: 'Download review', exact: true }).click()]);
   const stream = await download.createReadStream();
   const chunks: Buffer[] = [];

@@ -58,6 +58,11 @@ export function localApplicationPackageManifest(sourceValue: unknown, lockfileVa
     dependencies: pinned, bundleDependencies: bundled, repository: { type: 'git', url: WHOISLEUTH_SOURCE_REPOSITORY_GIT_URL }, homepage: WHOISLEUTH_PROJECT_URL };
 }
 
+/** One line that `shasum -a 256 -c` and `sha256sum -c` read, so an archive can be checked without this checkout. */
+export function localArchiveChecksum(archiveFile: string, archive: Uint8Array): string {
+  return `${createHash('sha256').update(archive).digest('hex')}  ${archiveFile}\n`;
+}
+
 type LocalInstalledInput = Readonly<{
   root: string; manifest: ReturnType<typeof localApplicationPackageManifest>; lockfile: Record<string, unknown>;
   dependencies: readonly string[]; fileIdentity: readonly (readonly [string, { bytes: number; sha256: string }])[];
@@ -192,6 +197,9 @@ export async function checkLocalApplicationPackage(repositoryRoot = ROOT, candid
       if (pathIsWithin(root, parent)) throw new Error('Local application candidates must be outside the checkout.');
       await mkdir(destination, { mode: 0o700 });
       await copyFile(path.join(packed, pack.filename), path.join(destination, archiveFile), constants.COPYFILE_EXCL);
+      // A checksum file and the instructions sit beside the archive, so checking it needs no source checkout.
+      await writeFile(path.join(destination, `${archiveFile}.sha256`), localArchiveChecksum(archiveFile, archive), { flag: 'wx', mode: 0o600 });
+      await writeFile(path.join(destination, 'README.md'), metadata.get('packages/local-application/README.md')!.bytes, { flag: 'wx', mode: 0o600 });
       await writeFile(path.join(destination, 'local-application-package-report.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     }
     return report;

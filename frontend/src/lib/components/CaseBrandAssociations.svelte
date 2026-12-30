@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
+  import { closedSectionStatus } from '#lib/local-context-load.ts';
   import { MAX_CASE_BRAND_PROFILE_IDS } from '../../../../packages/contracts/case-portability.mts';
   import type { CaseRecord } from '../cases.ts';
 
@@ -104,7 +106,7 @@
       <button class="btn" type="submit" disabled={!selected || profilesUnavailable || atLimit || saving}>Add association</button>
     </div>
   </form>
-  {#if profilesUnavailable}<p class="notice">Brand Profile details could not be loaded, so association changes are unavailable. Retained references are preserved; reload to try again.</p>
+  {#if profilesUnavailable}{const closed = $derived(closedBrowserLocalCollection('brand_profiles'))}<p class="notice">Brand Profile details could not be loaded, so association changes are unavailable. Retained references are preserved{closed ? `. ${closedSectionStatus([closed])}` : '; reload to try again.'}</p>
   {:else if atLimit}<p class="notice">This case has reached the eight-association limit.</p>
   {:else if !profiles.length}<p class="notice">Create a Brand Profile before adding an association.</p>{/if}
 </section>

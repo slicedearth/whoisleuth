@@ -73,3 +73,22 @@ test('sorts text evidence case-insensitively and does not mutate source rows', (
   ]);
   assert.deepEqual(rows, original);
 });
+
+test('sorts creation dates by time in both directions with unknown dates last', () => {
+  const dated = (domain: string, createdDate: string | null | undefined, observedAt: string | null = '2026-03-01T00:00:00.000Z') => ({
+    domain, availability: 'registered', confidence: 'high', risk: 1, opportunity: null, activity: '—', registrar: '—', mutationTypes: [],
+    saved: { createdDate, observedAt },
+  });
+  const list = [
+    dated('unread.example', 'not a date'), dated('october.example', '2009-10-02T00:00:00.000Z'), dated('missing.example', null),
+    dated('b-tied.example', '2025-02-01T00:00:00.000Z'), dated('later.example', '2026-04-01T00:00:00.000Z'), dated('a-tied.example', '2025-02-01T00:00:00Z'),
+    dated('february.example', '2009-02-10'), dated('undated-check.example', '2024-01-01T00:00:00.000Z', null), dated('absent.example', undefined),
+  ];
+  const unknown = ['absent.example', 'later.example', 'missing.example', 'unread.example'];
+  const order = (direction: 1 | -1, input = list) => sortBulkResults(input, 'created', direction).map((row) => row.domain);
+  assert.deepEqual(order(1), ['february.example', 'october.example', 'undated-check.example', 'a-tied.example', 'b-tied.example', ...unknown]);
+  assert.deepEqual(order(-1), ['a-tied.example', 'b-tied.example', 'undated-check.example', 'october.example', 'february.example', ...unknown]);
+  assert.deepEqual(order(1, [...list].reverse()), order(1), 'the input order does not decide the result');
+  assert.equal(defaultBulkSortDirection('created'), -1);
+  assert.deepEqual(sortBulkResults(rows, 'created', 1).map((row) => row.domain), ['alpha.example', 'missing.example', 'zulu.example'], 'rows without saved evidence have no date');
+});

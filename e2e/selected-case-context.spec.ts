@@ -39,17 +39,19 @@ test('selected Case context follows tool navigation without changing saved evide
   page.on('request', (request) => { if (/\/api\/(?:lookup|discover|bulk|mail)/u.test(request.url())) collections.push(request.url()); });
   await expect(page.getByRole('region', { name: 'Selected Case', exact: true })).toHaveCount(0);
   await navigate(page, 'Bulk');
-  const shellContext = page.getByRole('region', { name: 'Current investigation context', exact: true });
+  const shellContext = page.locator('.shell');
   await expect(consoleWorkspaceIdentity(page)).toHaveText('Default');
   await expect(shellContext.getByRole('note', { name: 'Current task', exact: true })).toContainText('Bulk');
-  const backend = shellContext.getByRole('note', { name: 'Backend', exact: true });
+  const storage = page.locator('#workspace-panel');
+  await expect(storage).not.toHaveAttribute('open');
+  const toggle = page.getByRole('button', { name: /^Workspace: /u });
+  await toggle.press('Enter');
+  const backend = storage.getByRole('note', { name: 'Backend', exact: true });
   await expect(backend).toBeVisible();
   await expect(backend).toHaveAccessibleDescription(/not a live source-health check/u);
-  const storage = shellContext.locator('details.context-settings');
-  await expect(storage).not.toHaveAttribute('open');
-  await storage.locator(':scope > summary').focus(); await page.keyboard.press('Enter');
   await expect(storage).toHaveAttribute('open', '');
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
   await expect(storage).not.toHaveAttribute('open');
   const context = page.getByRole('region', { name: 'Selected Case', exact: true });
   await expect(context.getByRole('link', { name: DOMAIN, exact: true })).toBeVisible();
@@ -183,11 +185,7 @@ test('selected Case context has compact native controls and readable expanded co
       const collapsed = await context.boundingBox();
       expect(collapsed).not.toBeNull();
       expect(collapsed!.height).toBeLessThan(viewport.height / 3);
-      if (viewport.width <= 390) {
-        const references = await page.getByText('Tab references', { exact: true }).boundingBox();
-        expect(references).not.toBeNull();
-        expect(references!.y).toBeGreaterThanOrEqual(collapsed!.y + collapsed!.height);
-      }
+      await expect(page.getByRole('button', { name: /^Workspace: /u })).toBeVisible();
       const summary = context.locator(':scope > details > summary');
       await summary.focus(); await page.keyboard.press('Enter');
       await expect(context.locator(':scope > details')).toHaveAttribute('open', '');

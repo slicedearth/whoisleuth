@@ -2,6 +2,15 @@ import { MAX_CASES } from './case-portability.mts';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_BYTES } from './selected-file-limits.mts';
 import { defineSchemaCompatibility } from './schema-compatibility.mts';
 
+/**
+ * Why the local application cannot listen on a port, or null when it can; 0 asks for any free port.
+ * Browsers leave port 80 out of an HTTP origin, so no page there could match the exact loopback origin.
+ */
+export function localApplicationPortProblem(port: number): string | null {
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) return 'The local port must be between 0 and 65535.';
+  return port === 80 ? 'Port 80 cannot open a local workspace. Choose another --port, or use --port 0 for any free port.' : null;
+}
+
 export const LOCAL_WORKSPACE_FILE = 'workspace.sqlite';
 export const LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS = 4_096;
 export const LOCAL_WORKSPACE_FORMAT_VERSION = 1;

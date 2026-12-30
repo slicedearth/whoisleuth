@@ -51,7 +51,7 @@ test('Console pages expose the same skip target in the light mobile theme', { ta
   await expect(page).toHaveURL(/#main-content$/u);
   await expect(main).toBeFocused();
   await expect(main).not.toHaveAttribute('inert', '');
-  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u })).toHaveAttribute('aria-expanded', 'false');
   await expectNoHorizontalOverflow(page);
 });
 

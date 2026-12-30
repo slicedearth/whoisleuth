@@ -38,6 +38,8 @@ export const MAX_BRAND_KEYWORD_CAMPAIGN_HISTORY = 8;
 export const MAX_BRAND_KEYWORD_TERMS = 20;
 export const MAX_BRAND_KEYWORD_TERM_LENGTH = 80;
 export const MAX_WATCH_CONTEXTS = 20;
+/** Fixed conditions that one watch reason can depend on. */
+export const MAX_WATCH_CONDITIONS = 6;
 export const MAX_PROFILE_TEXT_LENGTH = 200;
 export const MAX_PROFILE_DOMAIN_LENGTH = 253;
 export const MAX_PROFILE_URL_LENGTH = 2_048;
@@ -67,14 +69,25 @@ export const MAX_CAMPAIGN_INPUT_RECORDS = 500;
 export const MAX_CAMPAIGN_STORE_BYTES = 512 * 1024;
 
 export const WATCHLIST_SCHEMA = 'whoisleuth.watchlists';
-export const WATCHLIST_SCHEMA_VERSION = 7;
-export const WATCHLIST_BROWSER_SUPPORTED_VERSIONS = Object.freeze([2, 3, 4, 5, 6, WATCHLIST_SCHEMA_VERSION]);
-export const WATCHLIST_EXPORT_SUPPORTED_VERSIONS = WATCHLIST_BROWSER_SUPPORTED_VERSIONS;
+/** The version of the stored collection. It may change in a 3.x release. */
+export const WATCHLIST_SCHEMA_VERSION = 9;
+/** The version that exports, backups, monitoring plans and the CLI write. It stays the same for all of 3.x. */
+export const WATCHLIST_EXCHANGE_VERSION = 9;
+export const WATCHLIST_EXPORT_SUPPORTED_VERSIONS = Object.freeze([2, 3, 4, 5, 6, 7, 8, WATCHLIST_EXCHANGE_VERSION]);
+/** The store also reads everything that a file can hold. */
+export const WATCHLIST_BROWSER_SUPPORTED_VERSIONS = Object.freeze([...new Set([...WATCHLIST_EXPORT_SUPPORTED_VERSIONS, WATCHLIST_SCHEMA_VERSION])]);
 export const MAX_WATCHLISTS = 100;
 export const MAX_WATCHLIST_INPUTS = MAX_WATCHLISTS * 4;
 export const MAX_WATCHLIST_NAME_LENGTH = 100;
 export const MAX_WATCHLIST_STORE_BYTES = 2 * 1024 * 1024;
 export const MAX_WATCHLIST_IMPORT_BYTES = 2 * 1024 * 1024;
+/**
+ * The most that packed lists may open to. It bounds the exact text and keys of the opened records, and also the rough size
+ * that a reader counts before it builds them.
+ */
+export const MAX_WATCHLIST_OPEN_BYTES = 32 * 1024 * 1024;
+/** The places for values, also for absent ones, that packed lists may take while they are opened. */
+export const MAX_WATCHLIST_OPEN_VALUES = 2_500_000;
 // Recovery metadata is not new analyst data. Reserve only its exact JSON cost;
 // the store writer still enforces the ordinary budget after subtracting it.
 export const WATCHLIST_RECOVERY_METADATA = Object.freeze({ membershipRecovery: 'legacy_overflow' as const });
@@ -84,6 +97,13 @@ export const MAX_WATCHLIST_READ_BYTES = MAX_WATCHLIST_STORE_BYTES + MAX_WATCHLIS
 export const MAX_WATCHLIST_PORTABLE_BYTES = MAX_WATCHLIST_READ_BYTES + JSON.stringify({ exportedAt: '+999999-12-31T23:59:59.999Z' }).length - 1;
 export const MAX_WATCHLIST_HISTORY_EVENTS = 12;
 export const MAX_WATCHLIST_CHANGES_PER_EVENT = 500;
+// Changes awaiting review are kept apart from history. One changed field keeps its first and latest values.
+export const MAX_WATCHLIST_OUTSTANDING_STEPS = 4;
+// A change that lost its detail is still recognised in another copy by its name. This many names are kept in one place.
+export const MAX_WATCHLIST_OUTSTANDING_REFERENCES = 48;
+// Beyond the listed names, a copy is recognised only when it holds one of these complete sets, kept as a number and a sum.
+export const MAX_WATCHLIST_OUTSTANDING_SETS = 16;
+export const MAX_WATCHLIST_OUTSTANDING_BYTES = 512 * 1024;
 export const MAX_WATCHLIST_DOMAINS = 2_000;
 export const MAX_WATCHLIST_INPUT_RECORDS = MAX_WATCHLIST_DOMAINS * 2;
 export const MAX_WATCHLIST_NAMESERVERS = 12;
@@ -202,7 +222,7 @@ export const BULK_REVIEW_BROWSER_STORE_LIFECYCLE_SCHEMA = 'whoisleuth.browser.bu
 export const WORKSPACE_PORTABILITY_IDENTITY_CONSTANTS = Object.freeze([
   'BRAND_PROFILE_SCHEMA', 'PUBLIC_BRAND_PROFILE_SCHEMA_VERSION', 'PUBLISHED_V2_2_BRAND_PROFILE_SCHEMA_VERSION', 'BRAND_PROFILE_SCHEMA_VERSION', 'BRAND_PROFILE_BROWSER_SUPPORTED_VERSIONS', 'SUPPORTED_BRAND_PROFILE_SCHEMA_VERSIONS',
   'CAMPAIGN_SCHEMA', 'CAMPAIGN_SCHEMA_VERSION', 'CAMPAIGN_BROWSER_SUPPORTED_VERSIONS', 'CAMPAIGN_EXPORT_SUPPORTED_VERSIONS',
-  'WATCHLIST_SCHEMA', 'WATCHLIST_SCHEMA_VERSION', 'WATCHLIST_BROWSER_SUPPORTED_VERSIONS', 'WATCHLIST_EXPORT_SUPPORTED_VERSIONS',
+  'WATCHLIST_SCHEMA', 'WATCHLIST_SCHEMA_VERSION', 'WATCHLIST_EXCHANGE_VERSION', 'WATCHLIST_BROWSER_SUPPORTED_VERSIONS', 'WATCHLIST_EXPORT_SUPPORTED_VERSIONS',
   'SHORTLIST_SCHEMA', 'SHORTLIST_SCHEMA_VERSION', 'SHORTLIST_BROWSER_SUPPORTED_VERSIONS', 'SUPPORTED_SHORTLIST_SCHEMA_VERSIONS',
   'CT_HISTORY_SCHEMA_VERSION', 'CT_HISTORY_BROWSER_SUPPORTED_VERSIONS',
   'DETECTION_RULE_SCHEMA', 'DETECTION_RULE_SCHEMA_VERSION', 'DETECTION_RULE_BROWSER_SUPPORTED_VERSIONS', 'DETECTION_RULE_EXPORT_SUPPORTED_VERSIONS',
@@ -227,8 +247,9 @@ export const WORKSPACE_PORTABILITY_BOUND_CONSTANTS = Object.freeze([
   'MAX_CAMPAIGNS', 'MAX_CAMPAIGN_DOMAINS', 'MAX_CAMPAIGN_NAME_LENGTH', 'MAX_CAMPAIGN_DESCRIPTION_LENGTH',
   'MAX_CAMPAIGN_IMPORT_BYTES', 'MAX_CAMPAIGN_INPUT_RECORDS', 'MAX_CAMPAIGN_STORE_BYTES',
   'MAX_WATCHLISTS', 'MAX_WATCHLIST_INPUTS', 'MAX_WATCHLIST_NAME_LENGTH', 'MAX_WATCHLIST_STORE_BYTES', 'MAX_WATCHLIST_IMPORT_BYTES',
-  'MAX_WATCHLIST_READ_BYTES', 'MAX_WATCHLIST_PORTABLE_BYTES',
+  'MAX_WATCHLIST_READ_BYTES', 'MAX_WATCHLIST_PORTABLE_BYTES', 'MAX_WATCHLIST_OPEN_BYTES', 'MAX_WATCHLIST_OPEN_VALUES',
   'MAX_WATCHLIST_HISTORY_EVENTS', 'MAX_WATCHLIST_CHANGES_PER_EVENT', 'MAX_WATCHLIST_DOMAINS', 'MAX_WATCHLIST_INPUT_RECORDS',
+  'MAX_WATCHLIST_OUTSTANDING_STEPS', 'MAX_WATCHLIST_OUTSTANDING_REFERENCES', 'MAX_WATCHLIST_OUTSTANDING_SETS', 'MAX_WATCHLIST_OUTSTANDING_BYTES',
   'MAX_WATCHLIST_NAMESERVERS', 'MAX_WATCHLIST_MUTATION_TYPES', 'MAX_WATCHLIST_HISTORY_DOMAIN_OPTIONS',
   'MAX_SHORTLIST_ENTRIES', 'MAX_SHORTLIST_INPUTS', 'MAX_SHORTLIST_STORE_BYTES', 'MAX_SHORTLIST_IMPORT_BYTES', 'MAX_SHORTLIST_FACTORS',
   'MAX_CT_HISTORY_SEARCHES', 'MAX_CT_HISTORY_EVENTS', 'MAX_CT_HISTORY_DISCARDED_CHECKS', 'MAX_CT_HISTORY_DOMAINS',
@@ -291,7 +312,7 @@ export const WATCHLIST_BROWSER_COMPATIBILITY = defineSchemaCompatibility({
   supportedVersions: WATCHLIST_BROWSER_SUPPORTED_VERSIONS, acceptsUnversionedLegacy: false,
   futureVersionBehavior: 'preserve_without_write', migration: 'normalize_to_current', writeSemantics: 'normalized_rewrite',
   byteBudget: MAX_WATCHLIST_READ_BYTES, owner: WORKSPACE_LIFECYCLE_OWNER,
-  note: 'Version 2 infers no collection outcomes. Version 3 retains page and favicon quality. Version 7 adds member check times and up to two source-labelled values per registration field, unknown in older rows. Unversioned maps are outside this boundary.',
+  note: 'Version 3 adds page and favicon quality, version 7 member check times and two source-labelled values per registration field, and version 8 changes awaiting review. Older rows gain none of these. Unversioned maps are outside this boundary.',
 });
 export const SHORTLIST_BROWSER_COMPATIBILITY = defineSchemaCompatibility({
   id: 'browser.shortlist', kind: 'browser_store', schema: null, currentVersion: SHORTLIST_SCHEMA_VERSION,
@@ -365,11 +386,11 @@ export const CAMPAIGN_EXPORT_COMPATIBILITY = defineSchemaCompatibility({
   note: 'The unchanged public version 1 campaign export merges non-destructively by bounded campaign identity.',
 });
 export const WATCHLIST_EXPORT_COMPATIBILITY = defineSchemaCompatibility({
-  id: 'export.watchlists', kind: 'export', schema: WATCHLIST_SCHEMA, currentVersion: WATCHLIST_SCHEMA_VERSION,
+  id: 'export.watchlists', kind: 'export', schema: WATCHLIST_SCHEMA, currentVersion: WATCHLIST_EXCHANGE_VERSION,
   supportedVersions: WATCHLIST_EXPORT_SUPPORTED_VERSIONS, acceptsUnversionedLegacy: false,
   futureVersionBehavior: 'reject', migration: 'normalize_to_current', writeSemantics: 'non_destructive_merge',
   byteBudget: MAX_WATCHLIST_PORTABLE_BYTES, owner: WORKSPACE_LIFECYCLE_OWNER,
-  note: 'Versions 2–6 stay readable. Version 6 pauses older membership overflow without pruning domains. Version 7 adds member check times and up to two source-labelled values per registration field. Older rows gain no source. Brand contexts are retained.',
+  note: 'Versions 2–7 stay readable. Version 6 pauses membership overflow without pruning domains, version 7 adds member check times and source-labelled registration values, and version 8 adds changes awaiting review. Older rows gain none of these. Brand contexts are retained.',
 });
 export const SHORTLIST_EXPORT_COMPATIBILITY = defineSchemaCompatibility({
   id: 'export.shortlist', kind: 'export', schema: SHORTLIST_SCHEMA, currentVersion: SHORTLIST_SCHEMA_VERSION,

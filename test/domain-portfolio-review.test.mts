@@ -9,6 +9,24 @@ import {
 const NOW = '2026-08-05T00:00:00.000Z';
 
 describe('domain portfolio review', () => {
+  test('counts started days in either direction and includes exactly ninety days', () => {
+    const day = 86_400_000;
+    for (const [offset, expected] of [[-day - 1, -2], [-day, -1], [-1, -1], [0, 0], [1, 1],
+      [day, 1], [day + 1, 2], [90 * day, 90], [90 * day + 1, undefined]] as const) {
+      const { renewalQueue } = reviewDomainPortfolio({
+        schema: DOMAIN_PORTFOLIO_INPUT_SCHEMA, version: 1, portfolioLabel: 'Renewal schedule',
+        assets: [{ domain: 'one.example', criticality: 'standard', registrar: 'Registrar', registrarAccount: 'Primary',
+          expiresAt: new Date(Date.parse(NOW) + offset).toISOString(), autoRenew: true, dnsProviders: [], mailProviders: [],
+          certificateProviders: [], recoveryDomains: [], reviewedAt: NOW }],
+      }, NOW);
+      const first = renewalQueue[0];
+      assert.equal(first?.daysUntilExpiry, expected);
+      if (first) {
+        assert.match(first.reasons[0]!, offset < 0 ? /overdue/u : offset > 0 ? /due in/u : /due now/u);
+        assert.doesNotMatch(first.reasons[0]!, /\b1 days/u);
+      }
+    }
+  });
   test('separates analyst assertions while exposing concentration, renewal, and recovery cycles', () => {
     const result = reviewDomainPortfolio({
       schema: DOMAIN_PORTFOLIO_INPUT_SCHEMA,

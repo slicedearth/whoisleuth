@@ -23,7 +23,7 @@ const selectedDocuments = [
 
 test('payment change review compares selected invoice text without exposing payment values', async ({ page }) => {
   const { collectionCount } = await openOfflineIntake(page);
-  await page.getByText('Review a payment change', { exact: true }).press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Payment change', exact: true }).press('Enter');
   const earlier = 'BSB: 000-000\nAccount number: 123456789';
   const later = 'BSB: 000-000\nAccount number: 987654321';
   await page.getByLabel('Earlier trusted file', { exact: true }).setInputFiles({
@@ -42,8 +42,9 @@ test('payment change review compares selected invoice text without exposing paym
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
   }
-  await payment.locator('summary').click();
-  await payment.locator('summary').click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Lookup', exact: true }).click();
+  await expect(payment).toBeHidden();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Payment change', exact: true }).click();
   await expect(payment.getByRole('button', { name: 'Compare payment details', exact: true })).toBeDisabled();
   expect(collectionCount()).toBe(0);
 });
@@ -53,7 +54,7 @@ async function openOfflineIntake(page: Page) {
   await page.route(url => isLookupEndpointUrl(url.href), route => { collections++; return route.abort(); });
   await page.goto('/lookup');
   const intake = page.locator('details.intake');
-  const summary = intake.locator(':scope > summary');
+  const summary = page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true });
   await expect(summary).toBeVisible();
   await expect(intake.getByLabel('Input type')).toHaveCount(0);
   await summary.press('Enter');
@@ -137,6 +138,7 @@ test('document and HTTP-archive intake share offline navigation, provenance and 
     await intake.getByRole('button', { name: `Use ${hostname} in Lookup`, exact: true }).click();
     await expect(page.locator('#query')).toHaveValue(hostname); await expect(page.locator('#query')).toBeFocused();
     expect(collectionCount()).toBe(0);
+    await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
   }
   await intake.getByLabel('Input type').selectOption('har');
   for (const entries of [

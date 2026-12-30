@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import { openCaseSection } from './console-navigation';
+import { expectCloseToRespectFocus } from './dialog-focus';
 import { boundingBox, expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
@@ -27,7 +28,7 @@ test.describe('evidence timeline', () => {
       id: 'period-case', domain: 'period.invalid', evidenceHistory, updatedAt: evidenceHistory[7]!.capturedAt,
     })], CASE_SCHEMA_VERSION);
     const controls = page.getByRole('group', { name: 'Timeline periods', exact: true });
-    const periods = controls.getByRole('button', { name: /UTC · 2 records$/u });
+    const periods = controls.getByRole('button', { name: / 2 records · UTC$/u });
     await expect(periods).toHaveCount(4);
     const entries = page.locator('.timeline-entry');
     await expect(entries).toHaveCount(8);
@@ -576,6 +577,9 @@ test.describe('case report export', () => {
     expect(Buffer.concat(await (await download.createReadStream()).toArray()).toString('utf8')).toBe(currentBytes);
     await preview.getByRole('button', { name: 'Close report preview', exact: true }).click();
     await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expectCloseToRespectFocus(preview, preview.getByRole('button', { name: 'Close report preview', exact: true }), trigger,
+      page.locator('.export-controls').getByRole('checkbox').first());
     const savedAfter = await readBrowserLocalCollection(page, 'cases');
     expect(savedAfter.records).toEqual(savedBefore.records); expect(savedAfter.manifest.revision).toBe(savedBefore.manifest.revision);
     expect(requests).toEqual([]);
@@ -809,6 +813,7 @@ test.describe('case report export', () => {
 
     await page.getByRole('link', { name: 'All Cases', exact: true }).click();
     const downloadPromise = page.waitForEvent('download');
+    await page.locator('.file-tools > summary').click();
     await page.locator('.case-toolbar .top-actions button', { hasText: 'Export Cases JSON' }).click();
     const download = await downloadPromise;
     const body = await (await download.createReadStream()).toArray();

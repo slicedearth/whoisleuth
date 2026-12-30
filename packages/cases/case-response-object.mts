@@ -87,16 +87,34 @@ export function assertCaseObjectOutcome(outcome: CaseResponseObjectOutcome | und
   if (outcome === 'restricted' && object.kind !== 'social_account' && object.kind !== 'app' && object.kind !== 'other') throw new TypeError('Account restriction requires account, app or explicitly other scope.');
 }
 
+/** What tells apart links to one URL that was resolved and added again: state, date added and part of the link's identity. */
+export function caseResponseObjectNotes(record: CaseResponseScopeRecord): (object: CaseResponseObject) => string {
+  const targets = record.workflowMetadata?.incidentTargets ?? [];
+  const links = new Map<string, Set<string>>();
+  for (const [url, id] of [...targets.map(target => [target.url, target.id] as const),
+    ...retainedCaseResponseObjects(record).map(object => [object.identifier, object.incidentTargetId] as const)]) {
+    if (id) links.set(url, (links.get(url) ?? new Set()).add(id));
+  }
+  return ({ identifier, incidentTargetId: id }) => {
+    if (!id) return '';
+    const target = targets.find(item => item.id === id && item.url === identifier);
+    const historical = target ? '' : ' · historical / no current incident link';
+    const others = [...links.get(identifier) ?? []].filter(other => other !== id);
+    if (!others.length) return historical;
+    const reference = others.some(other => other.slice(-8) === id.slice(-8)) ? id : id.slice(-8);
+    return `${target ? ` · ${target.state} link added ${target.createdAt.slice(0, 10)}` : historical} · reference ${reference}`;
+  };
+}
+
 export function caseResponseObjectChoices(record: CaseResponseScopeRecord) {
   const objects: CaseResponseObject[] = [{ kind: 'domain', identifier: record.domain, incidentTargetId: null }];
   const hosts = new Set([...(record.evidencePins ?? []).map(pin => pin.observationHostname), ...(record.evidenceHistory ?? []).map(snapshot => snapshot.inputHostname)].filter((value): value is string => Boolean(value)));
   for (const identifier of hosts) if (identifier === record.domain || identifier.endsWith(`.${record.domain}`)) objects.push({ kind: 'hostname', identifier, incidentTargetId: null });
   for (const target of record.workflowMetadata?.incidentTargets ?? []) for (const kind of CASE_RESPONSE_OBJECT_KINDS.filter(kind => kind !== 'domain' && kind !== 'hostname')) objects.push({ kind, identifier: target.url, incidentTargetId: target.id });
   objects.push(...retainedCaseResponseObjects(record));
-  return [...new Map(objects.map(object => [JSON.stringify(object), object])).values()].map(object => {
-    const historical = Boolean(object.incidentTargetId && !record.workflowMetadata?.incidentTargets.some(target => target.id === object.incidentTargetId && target.url === object.identifier));
-    return { value: JSON.stringify(object), label: `${object.kind.replaceAll('_', ' ')} · ${object.identifier}${historical ? ' · historical / no current incident link' : ''}`, object };
-  });
+  const note = caseResponseObjectNotes(record);
+  return [...new Map(objects.map(object => [JSON.stringify(object), object])).values()].map(object =>
+    ({ value: JSON.stringify(object), label: `${object.kind.replaceAll('_', ' ')} · ${object.identifier}${note(object)}`, note: note(object), object }));
 }
 
 export function selectedCaseResponseObject(record: Parameters<typeof caseResponseObjectChoices>[0], value: string): CaseResponseObject | undefined {

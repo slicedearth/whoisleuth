@@ -1,9 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { recoverDialogFocus } from '#lib/dialog-focus.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import { prepareCaseReportPreview, caseReportPreviewIsCurrent, type CaseReportPreview as ReportPreview } from '../../../../packages/cases/case-report-preview.mts';
   import CaseReportPreview from './CaseReportPreview.svelte';
+  import CaseQualityReview from './CaseQualityReview.svelte';
   import { buildCaseSightingStixExport } from '#lib/analysis/case-sighting-stix-export.ts';
 
   let {
@@ -28,7 +30,7 @@
   async function closePreview() {
     preview = null;
     await tick();
-    if (previewTrigger?.isConnected) previewTrigger.focus({ preventScroll: true });
+    recoverDialogFocus(previewTrigger);
   }
 
   function exportReport(format: 'json' | 'md') {
@@ -56,6 +58,7 @@
 
 <fieldset class="export-controls">
   <legend>Case report exports</legend>
+  <CaseQualityReview {record} context="report export" />
   <label class="export-choice choice">
     <input type="checkbox" bind:checked={includeNotes}>
     <span>

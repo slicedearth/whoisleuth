@@ -36,7 +36,7 @@ import {
   scopedCandidateExclusion,
   discoveryCandidateObservation,
 } from '../packages/monitoring/brand-candidate-review.mts';
-import { projectWatchlistContextReviews } from '../packages/monitoring/watchlist-context-review.mts';
+import { projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
 import {
   emptyAnalystReviewStateStore,
   setAnalystReviewDecision,
@@ -45,7 +45,7 @@ import { createScheduledWatchlist } from '../packages/monitoring/scheduled-monit
 import { reviewCandidateWatchInput, parseCandidateWatchInput } from '../cli/watchlist-review.mts';
 import { runCli } from '../cli/runner.mts';
 import { mergeHostedWatchlist } from '../frontend/src/lib/watchlists.ts';
-import { BRAND_PROFILE_SCHEMA_VERSION, MAX_CANDIDATE_OBSERVATIONS, MAX_CANDIDATE_EXCEPTIONS } from '../packages/contracts/workspace-portability.mts';
+import { BRAND_PROFILE_SCHEMA_VERSION, MAX_CANDIDATE_OBSERVATIONS, MAX_CANDIDATE_EXCEPTIONS, WATCHLIST_EXCHANGE_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { buildWorkspaceArchive, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 
 const fixtureText = readFileSync(
@@ -664,7 +664,7 @@ test('nullable external password-form attribution remains local and hosted proje
   assert.equal(Object.hasOwn(hosted.entry.baseline[0]!, 'hasExternalPasswordForm'), false);
 });
 test('score-only and candidate-only updates do not create contextual activation reviews', () => {
-  assert.deepEqual(projectWatchlistContextReviews(watched(), NOW).items, []);
+  assert.deepEqual(projectWatchlistReviews(watched(), NOW).rows, []);
   const first = appendWatchlistScan(
     watched()['Example review']!,
     [{ domain: candidate.domain, availability: 'registered', riskScore: 10 }],
@@ -675,25 +675,30 @@ test('score-only and candidate-only updates do not create contextual activation 
     [{ domain: candidate.domain, availability: 'registered', riskScore: 80 }],
     { checkedAt: LATER },
   ).entry;
-  assert.deepEqual(projectWatchlistContextReviews({ 'Example review': next }, LATER).items, []);
+  assert.deepEqual(projectWatchlistReviews({ 'Example review': next }, LATER).rows, []);
 });
 test('comparable delegation changes produce per-context activation without automatic priority writes', () => {
   const first = appendWatchlistScan(
     watched()['Example review']!,
-    [{ domain: candidate.domain, availability: 'registered', nameservers: 'ns1.example' }],
+    [{ domain: candidate.domain, availability: 'registered', nameservers: 'ns1.example', registrationSource: 'rdap' }],
     { checkedAt: NOW },
   ).entry;
-  const next = appendWatchlistScan(
+  const changed = (source?: string) => appendWatchlistScan(
     first,
-    [{ domain: candidate.domain, availability: 'registered', nameservers: 'ns2.example' }],
+    [{ domain: candidate.domain, availability: 'registered', nameservers: 'ns2.example',
+      ...(source ? { registrationSource: source } : {}) }],
     { checkedAt: LATER },
   ).entry;
-  const items = projectWatchlistContextReviews({ 'Example review': next }, LATER).items;
+  for (const other of [changed(), changed('whois')]) {
+    assert.equal(projectWatchlistReviews({ 'Example review': other }, LATER).rows.length, 0);
+  }
+  const next = changed('rdap');
+  const items = projectWatchlistReviews({ 'Example review': next }, LATER).rows.map(row => row.item);
   assert.equal(items.length, 1);
-  assert.match(items[0]!.detail, /nameservers/);
+  assert.match(items[0]!.detail, /Nameservers: ns1\.example → ns2\.example/);
   assert.equal(next.domainMetadata[0]!.contexts[0]!.priority, 'p2');
   assert.equal(
-    projectWatchlistContextReviews({ 'Example review': next }, EXPIRY).items[0]!
+    projectWatchlistReviews({ 'Example review': next }, EXPIRY).rows[0]!.item
       .materialFingerprint,
     items[0]!.materialFingerprint,
   );
@@ -707,8 +712,8 @@ test('offline fixture plan and portable export never require a Lookup result', (
   const exported = reviewCandidateWatchInput(fixtureText, 'export', NOW) as ReturnType<
     typeof buildWatchlistExport
   >;
-  assert.equal(exported.version, 7);
-  assert.deepEqual(exported.watchlists['Example review']!.baseline, []);
+  assert.equal(exported.version, WATCHLIST_EXCHANGE_VERSION);
+  assert.deepEqual(mergeWatchlistStores({}, exported).watchlists['Example review']!.baseline, []);
   assert.throws(() => parseCandidateWatchInput({ ...fixture, version: 2 }), /schema 1/);
   assert.throws(
     () =>

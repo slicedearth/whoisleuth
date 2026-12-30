@@ -13,9 +13,9 @@ import {
   requiredValue,
   useTheme,
 } from './helpers';
-import { caseRecord, createCase, openCaseResponseWorkspace, openCasesView, openSeededTimelineCase } from './case-test-fixtures';
+import { caseRecord, createCase, openCaseResponseWorkspace, openCasesView, openResponseEditor, openSeededTimelineCase } from './case-test-fixtures';
 import { addFixtureCasePin, caseWorkspaceActionStatus, currentActionFixture, openPacketWizardStep } from './case-response-fixtures';
-import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
+import { CASE_SCHEMA_VERSION, MAX_RESPONSE_SELECTED_EVIDENCE } from '../packages/contracts/case-portability.mts';
 import { readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
 
 test.use({ timezoneId: 'UTC' });
@@ -61,6 +61,29 @@ test('packet suggestions apply once and do not replace deliberately cleared sele
   await expect(selectedPin).toBeChecked();
   await expect(selectedAction).toHaveValue(action.id);
   await expect(packet.getByLabel('Observed harm', { exact: true })).toHaveValue('');
+});
+
+test('packet evidence can be selected past the limit and is explained, not dropped', async ({ page }) => {
+  const at = '2026-09-10T10:00:00.000Z';
+  const pins = Array.from({ length: MAX_RESPONSE_SELECTED_EVIDENCE + 1 }, (_, index) => ({ id: `limit-pin-${index}`, checkpointId: null, field: 'http.status', category: 'http',
+    label: `Observation ${index + 1}`, value: 'A page was observed', source: 'Fixture review', sourceState: 'complete', sourceSchema: null,
+    observedAt: at, collectionDepth: 'deep', completeness: 'complete', truncated: false, transitionExpectation: null, limitations: [], createdAt: at }));
+  const record = caseRecord({ domain: 'packet-limit.example', evidencePins: pins });
+  await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
+  await openCaseResponseWorkspace(page, '', 'quick', 'Response');
+  const packet = page.locator('details[id^="case-response-preflight-"]');
+  await packet.locator('summary').click();
+  const selection = packet.getByRole('group', { name: 'Evidence selected for this exact packet', exact: true });
+  const count = packet.locator('.pin-references + p');
+  const choice = (index: number) => selection.getByRole('checkbox', { name: new RegExp(`^Pin ${index + 1}: `, 'u') });
+  for (let index = pins.length - 1; index > 0; index -= 1) await choice(index).check();
+  await expect(count).toHaveText(/^20 of at most 20/u);
+  await choice(0).check();
+  await expect(count).toContainText('21 evidence pins are selected');
+  await expect(selection.getByRole('checkbox', { checked: true })).toHaveCount(pins.length);
+  await choice(pins.length - 1).uncheck();
+  await expect(count).toHaveText(/^20 of at most 20/u);
+  await expect(choice(0)).toBeChecked();
 });
 
 test('an open Case updates due reviews as time advances without changing retained evidence', async ({ page }) => {
@@ -209,7 +232,7 @@ test('a recheck uses selected evidence without advancing its clock or discarding
   const record = caseRecord({ domain: 'retained-recheck.invalid', evidencePins: [pin, { ...pin, id: 'pin-undated', observedAt: null }] });
   await openSeededTimelineCase(page, record.domain, [record]);
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'recheck');
   const form = workspace.getByRole('form', { name: 'Record a recheck', exact: true });
   await form.getByLabel('Source', { exact: true }).fill('Separate manual review');
   await form.getByLabel('Observed at', { exact: true }).fill('2026-09-02T11:30');
@@ -409,7 +432,7 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   await openCasesView(page);
   await createCase(page, 'quick-stages.invalid');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
-  await expect(page.getByRole('navigation', { name: 'Case sections' }).getByRole('combobox', { name: 'Case section' }).locator('option')).toHaveCount(5);
+  await expect(page.getByRole('navigation', { name: 'Case sections' }).getByRole('link')).toHaveText(['Summary', 'Evidence', 'Assessment', 'Response', 'History']);
 
   await openCaseSection(page, 'Evidence');
   const observation = workspace.getByRole('region', { name: 'Case observations', exact: true });
@@ -419,6 +442,16 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   await observation.getByLabel('Observed at', { exact: true }).fill('2026-09-10T10:00');
   await observation.getByRole('button', { name: 'Pin evidence', exact: true }).click();
   await expect(observation.locator('ol.records').first().locator('li')).toHaveCount(1);
+
+  // Closure guidance stays folded until a decision or response gives the Case something to close.
+  await openCaseSection(page, 'Summary');
+  const closing = page.getByRole('region', { name: 'Next reviews before pausing or closing this Case', exact: true });
+  const completionReview = page.locator('.completion-review > summary');
+  await expect(completionReview).toBeVisible();
+  await expect(closing).toHaveCount(0);
+  await completionReview.click();
+  await expect(closing).toBeVisible();
+  await completionReview.click();
 
   await openCaseSection(page, 'Assessment');
   const assessment = workspace.getByRole('region', { name: 'Case assessment', exact: true });
@@ -553,7 +586,7 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   await expect(actions.locator('.draft-recovery[data-recovery-form="action-receipt"]')).toHaveAttribute('data-recovery-status', 'idle');
   await expect(actions.getByLabel('Outcome detail', { exact: true })).toHaveValue('');
 
-  const recheck = workspace.getByRole('link', { name: 'Prepare a recheck for quick-stages.invalid', exact: true });
+  const recheck = workspace.getByRole('link', { name: 'Prepare recheck for quick-stages.invalid', exact: true });
   const caseId = new URL(page.url()).searchParams.get('case');
   expect(caseId).toBeTruthy();
   await recheck.focus();
@@ -564,7 +597,7 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   expect(collectionRequests).toBe(0);
   await selectedContext.getByRole('link', { name: 'quick-stages.invalid', exact: true }).click();
   await openCaseResponseWorkspace(page, '', 'quick');
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'recheck');
   const outcome = workspace.getByRole('region', { name: 'Case independent review and closure', exact: true });
   await expect(outcome.getByRole('list', { name: 'Independent observed-effect reviews' })).toHaveCount(0);
   await expect(outcome).toContainText('accepted for review');
@@ -591,11 +624,13 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   expect(stored.actions[0]!.history.map((event) => event.nextState)).toEqual(['drafting', 'ready_for_review', 'reviewed', 'authorised', 'submitted', 'acknowledged']);
   expect(stored.observedEffects.reviews).toEqual([expect.objectContaining({ state: 'not_reproduced', completeness: 'partial', limitations: ['One source failed; this does not establish takedown.'] })]);
   expect(stored.closures.records).toEqual([expect.objectContaining({ reason: 'unable_to_proceed' })]);
-  await expect(workspace.getByRole('button', { name: 'Quick', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(workspace.getByRole('button', { name: 'Essentials', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(stored.actions[0]!.history.at(-2)).toMatchObject({ occurredAt: '2026-09-10T10:05:12.345Z', sourceClass: 'analyst' });
   expect(stored.actions[0]!.history.at(-1)).toMatchObject({ occurredAt: '2026-09-10T10:30:20.678Z', sourceClass: 'provider', evidencePinId: stored.evidencePins[0]!.id, limitations: ['Receipt confirms review only, not removal.'] });
   expect(collectionRequests).toBe(0);
   await expectNoHorizontalOverflow(page);
+  await openCaseSection(page, 'Summary');
+  await expect(closing).toBeVisible();
 });
 
 test('Quick recipient refresh invalidates approval and stale manual previews cannot be copied', async ({ page }) => {
@@ -611,7 +646,7 @@ test('Quick recipient refresh invalidates approval and stale manual previews can
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await addFixtureCasePin(page, 'Route review evidence');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'action');
   const actions = workspace.getByRole('region', { name: 'Case response actions', exact: true });
   await actions.locator('details.stage-history > summary').click();
   await actions.locator('details.route-guidance > summary').press('Enter');
@@ -669,7 +704,7 @@ test('a Quick closure without a response action preserves validation, failed-wri
   await openCasesView(page);
   await createCase(page, 'no-action-closure.invalid');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'recheck');
   const outcome = workspace.getByRole('region', { name: 'Case independent review and closure', exact: true });
   const summary = outcome.getByLabel('Closure summary', { exact: true });
   const submit = outcome.getByRole('button', { name: 'Close case with reason', exact: true });
@@ -710,7 +745,7 @@ test('stage changes and pending saves preserve later assessment, outcome and bra
   await assessment.getByLabel('Conclusion summary', { exact: true }).fill('Submitted conclusion');
   await assessment.getByLabel('Evidence-based rationale', { exact: true }).fill('Submitted rationale');
   await assessment.getByRole('checkbox', { name: /^Pin 1: Draft fixture evidence ·/u }).check();
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'recheck');
   const outcome = workspace.getByRole('region', { name: 'Case independent review and closure', exact: true });
   await outcome.getByLabel('Source', { exact: true }).fill('Unsubmitted independent review');
   await outcome.getByLabel('Closure summary', { exact: true }).fill('Unsubmitted closure');
@@ -719,11 +754,11 @@ test('stage changes and pending saves preserve later assessment, outcome and bra
   try {
     await assessment.getByRole('button', { name: 'Record conclusion', exact: true }).click();
     await expect(assessment.getByRole('button', { name: 'Record conclusion', exact: true })).toBeDisabled();
-    await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+    await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
     await assessment.getByText('Record an analyst decision', { exact: true }).click();
     await assessment.getByLabel('Decision summary', { exact: true }).fill('Later conclusion');
     await assessment.getByLabel('Rationale', { exact: true }).fill('Later rationale');
-    await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+    await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   } finally { await release(); }
   await expect(assessment.locator('ol.records > li')).toHaveCount(1);
   await expect(assessment.getByLabel('Conclusion summary', { exact: true })).toHaveValue('Later conclusion');
@@ -734,7 +769,7 @@ test('stage changes and pending saves preserve later assessment, outcome and bra
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value.decisions.map((item) => item.summary)).toEqual(['Submitted conclusion']);
 
   await openCaseSection(page, 'Assessment');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
   const branch = assessment.locator('details', { hasText: 'Group evidence and decisions into investigation branches' });
   await branch.locator(':scope > summary').click();
   await branch.getByLabel('Branch name', { exact: true }).fill('Submitted branch');
@@ -746,10 +781,10 @@ test('stage changes and pending saves preserve later assessment, outcome and bra
     await submit.click();
     await expect(submit).toBeDisabled();
     await branch.getByLabel('Branch name', { exact: true }).fill('Later branch');
-    await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+    await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   } finally { await releaseBranch(); }
   await expect(caseWorkspaceActionStatus(page)).toContainText('Created an investigation branch');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
   await branch.locator(':scope > summary').click();
   await expect(branch.getByLabel('Branch name', { exact: true })).toHaveValue('Later branch');
   await expect(branch.getByRole('checkbox', { name: /^Pin 1: Draft fixture evidence ·/u })).toBeChecked();

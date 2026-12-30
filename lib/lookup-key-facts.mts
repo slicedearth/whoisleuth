@@ -8,7 +8,7 @@ import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packag
 import { DATE_ONLY_ORDER_UNKNOWN, rdapPublicationTime, registrationClockRejected, registrationDate, registrationTime, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import {
   AMBIGUOUS_REGISTRAR, contradictsOwnValues, registrationPublicationMatchesDomain, registrationPublications, registrationSource, registrationValueLimited,
-  type RegistrationPublication,
+  resolverNameservers, type RegistrationPublication,
 } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { dnsQueryLimited } from '../packages/evidence/dns-query-outcome.mts';
@@ -23,6 +23,8 @@ export type LookupKeyFact = Readonly<{
   id: string;
   label: string;
   value: string | null;
+  /** Compact display only. Reusing the value must never copy a count as evidence. */
+  preview?: string;
   source: string;
   sourceState: string;
   complete: boolean | null;
@@ -38,7 +40,8 @@ export type LookupKeyFact = Readonly<{
 type JsonRecord = Record<string, unknown>;
 type Observation = Readonly<{ source: string; state: string; complete: boolean | null; observedAt: string | null }>;
 
-const MAX_LIST_ITEMS = 8;
+const PREVIEW_ITEMS = 8;
+const MAX_LIST_ITEMS = 200;
 const MAX_VALUE_LENGTH = 240;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]|\p{Default_Ignorable_Code_Point}/gu;
 const POSITIVE_STATES = new Set(['success', 'complete', 'not_found']);
@@ -53,12 +56,24 @@ function text(value: unknown, maximum = MAX_VALUE_LENGTH): string {
   return normalized.length > maximum ? `${normalized.slice(0, maximum - 1)}…` : normalized;
 }
 
-function listValue(value: unknown): string | null {
+type FactValue = string | null | { value: string | null; preview?: string; limited?: boolean };
+
+function listValue(value: unknown): FactValue {
   if (!Array.isArray(value)) return text(value) || null;
-  const items = [...new Set(value.map((item) => text(item)).filter(Boolean))];
+  if (value.length > MAX_LIST_ITEMS) return { value: null, limited: true };
+  const items = [...new Set(value.map((item) => text(item, 255)).filter(Boolean))];
   if (!items.length) return null;
-  const shown = items.slice(0, MAX_LIST_ITEMS).join(', ');
-  return items.length > MAX_LIST_ITEMS ? `${shown} +${items.length - MAX_LIST_ITEMS} more` : shown;
+  if (items.some(item => item.length > 254)) return { value: null, limited: true };
+  const full = items.join(', ');
+  if (items.length <= PREVIEW_ITEMS && full.length <= MAX_VALUE_LENGTH) return full;
+  // Count whole omitted entries before the terminal applies its scalar bound.
+  for (let count = Math.min(PREVIEW_ITEMS, items.length); count > 0; count--) {
+    const prefix = items.slice(0, count).join(', ');
+    const suffix = count < items.length ? ` +${items.length - count} more` : '';
+    const budget = MAX_VALUE_LENGTH - suffix.length;
+    if (prefix.length <= budget || count === 1) return { value: full, preview: text(prefix, budget) + suffix };
+  }
+  return full;
 }
 
 function entityName(value: unknown): string | null {
@@ -92,9 +107,10 @@ function observation(source: string, value: unknown, boundary?: unknown, withhel
   };
 }
 
-function fact(id: string, label: string, value: string | null, observed: Observation, section: LookupKeyFactSection): LookupKeyFact {
-  return Object.freeze({ id, label, value, source: observed.source, sourceState: observed.state,
-    complete: observed.complete, observedAt: observed.observedAt, section });
+function fact(id: string, label: string, input: FactValue, observed: Observation, section: LookupKeyFactSection): LookupKeyFact {
+  const { value, preview, limited } = typeof input === 'object' && input !== null ? input : { value: input };
+  return Object.freeze({ id, label, value, ...(preview ? { preview } : {}), source: observed.source, sourceState: observed.state,
+    complete: limited ? false : observed.complete, observedAt: observed.observedAt, section });
 }
 
 /** Preserve invalid clocks: normalising them to null would remove a limit. */
@@ -282,8 +298,9 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   const excluded = new Set(registration.filter(item => item.excluded).map(item => item.observed.source));
   if (whoisLeads) registration.reverse();
   const repeated = registration.find(item => item.fallback);
-  if (repeated) registration.push({ ...repeated, parsed: availability });
-  const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => string | null,
+  // Older summaries mixed resolver NS with published NS. Only the publication can attribute that field.
+  if (repeated) registration.push({ ...repeated, parsed: { ...availability, nameservers: undefined } });
+  const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => FactValue,
     field?: 'registrar' | 'statuses' | 'nameservers'): LookupKeyFact => {
     const candidates = registration.map(item => ({
       ...item, value: field === 'registrar' && item.publication.registrarAmbiguous ? null : read(item.parsed),
@@ -305,6 +322,8 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   const issues = record(record(lookup.diagnostics).clockIssues);
   const dns = observation('DNS', availability.dns, lookup.generatedAt, !!issues.dns);
   const dnsRecords = record(record(availability.dns).records);
+  const published = registrationFact('registration.nameservers', 'Nameservers', (parsed) => listValue(parsed.nameservers), 'nameservers');
+  const resolver = listValue(resolverNameservers(availability, lookup.registrableDomain));
   const limitedAddresses = ['a', 'aaaa'].some(family => dnsQueryLimited(availability.dns, family));
   const http = observation('HTTP', availability.http, lookup.generatedAt, !!issues.http);
   const httpEvidence = record(availability.http);
@@ -319,7 +338,8 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
     dateFact('createdDate', 'registration.created', 'Created'),
     dateFact('expiryDate', 'registration.expires', 'Expires'),
     registrationFact('registration.statuses', 'Statuses', (parsed) => listValue(parsed.statuses), 'statuses'),
-    registrationFact('registration.nameservers', 'Nameservers', (parsed) => listValue(parsed.nameservers), 'nameservers'),
+    published.value !== null || !resolver ? published : fact('registration.nameservers', 'Nameservers', resolver,
+      dnsQueryLimited(availability.dns, 'ns') ? { ...dns, complete: false } : dns, 'web-evidence'),
     fact('dns.addresses', 'IP addresses', listValue(addresses), limitedAddresses ? { ...dns, complete: false } : dns, 'web-evidence'),
     fact('http.final_origin', 'Final origin', websiteOrigin(httpEvidence.finalUrl), http, 'web-evidence'),
     fact('http.response_status', 'HTTP status', Number.isSafeInteger(status) ? String(status) : null, http, 'web-evidence'),
@@ -338,9 +358,12 @@ export function lookupKeyFactValueText(item: LookupKeyFact): string {
   return 'Unavailable';
 }
 
-/** Source and state, for example "Registry RDAP · success"; an uncollected source is named alone. */
-export function lookupKeyFactProvenance(item: LookupKeyFact): string {
-  const qualification = item.dateOnlyOrderUnknown ? ` · ${DATE_ONLY_ORDER_UNKNOWN}`
+/**
+ * Source and state, for example "Registry RDAP · success"; an uncollected source is named alone.
+ * A list that explains date-only values once can ask for the short form beside each of them.
+ */
+export function lookupKeyFactProvenance(item: LookupKeyFact, explained = false): string {
+  const qualification = item.dateOnlyOrderUnknown ? ` · ${explained ? 'date only' : DATE_ONLY_ORDER_UNKNOWN}`
     : item.dateUnusable ? ' · unusable date'
     : item.complete === false && !item.registrarAmbiguous && POSITIVE_STATES.has(item.sourceState) ? ' · incomplete field' : '';
   return item.sourceState === 'not_collected' ? item.source : `${item.source} · ${item.sourceState.replaceAll('_', ' ')}${qualification}`;

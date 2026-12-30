@@ -20,8 +20,8 @@
 
 <svelte:window onafterprint={() => printing = false} />
 
-<section id="files" aria-labelledby="file-title">
-  <h2 id="file-title">File compatibility</h2>
+<details id="files">
+  <summary><h2 id="file-title">File compatibility</h2></summary>
   <p>Choose a task to see which files to start with. A format check does not establish who created a file.</p>
   <div class="choices" role="group" aria-label="File task">
     {#each ['', ...FILE_USES] as option}
@@ -45,7 +45,7 @@
       </article>
     {/each}
   </div>
-</section>
+</details>
 
 <section id="try-evidence" aria-labelledby="try-title">
   <h2 id="try-title">What does the evidence tell you?</h2>
@@ -73,8 +73,8 @@
   </p>
 </section>
 
-<section id="keys" class={{ printing }} aria-labelledby="keys-title">
-  <h2 id="keys-title">Keyboard shortcuts</h2>
+<details id="keys" class={{ printing }}>
+  <summary><h2 id="keys-title">Keyboard shortcuts</h2></summary>
   <div class="choices">
     <label>Find a shortcut <input type="search" maxlength="64" placeholder="Try CLI or palette" bind:value={search} /></label>
     <button class="btn" type="button" disabled={!keys.length} onclick={printKeys}>Print listed shortcuts</button>
@@ -92,11 +92,14 @@
       </div>
     {/each}
   </div>
-</section>
+</details>
 
 <style>
-  section { margin-block:var(--section-gap);padding-block:16px;scroll-margin-top:6rem;border-top:1px solid var(--border);min-width:0 }
+  section,details { padding-block:var(--section-gap);scroll-margin-top:6rem;border-top:1px solid var(--border);min-width:0 }
   h2,h3,p,dl,dd { margin:0 }
+  details { margin-block:0;padding:var(--section-gap) 0;border-inline:0;border-bottom:0;border-radius:0;background:transparent }
+  summary { padding:0 0 16px }
+  summary h2 { display:inline }
   h3 { font-size:var(--text-md,1rem) }
   p,dl { margin-top:8px;font-size:var(--text-sm);line-height:1.55;overflow-wrap:anywhere }
   p { color:var(--muted) }

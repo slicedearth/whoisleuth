@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { buildMonitoringPlan, reviewMonitoringCapacity } from '../packages/monitoring/monitoring-plan.mts';
-import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packages/contracts/monitoring-plan.mts';
-import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
-import { buildWatchlistExport, normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
+import { LOCAL_MONITOR_STATE_VERSION, MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packages/contracts/monitoring-plan.mts';
+import { normalizeWatchlistEntry, watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
+import { outstandingForReview } from '../packages/workspace/watchlist-outstanding.mts';
+import { conditionEvidence, reviewWatchConditions } from '../packages/workspace/watch-condition-review.mts';
+import { applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore, packWatchlistStore, planWatchlistUpdate, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { runCli } from '../cli/runner.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { CliUsageError } from '../cli/errors.mts';
 import { readdirSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { cliInvocationNetworkEffect } from '../cli/command-reference.mts';
 import { deferred } from './deferred.mts';
@@ -142,17 +144,51 @@ async function localHarness(t: TestContext, input: unknown, initialTime = AT) {
   const healthy = async () => ({ availability: { state: 'registered', nameservers: ['ns.example'], hasMx: true, hasSpf: false, hasDmarc: true,
     activityStatus: 'active', pageTitle: 'Selected website', hasPasswordField: true, hasExternalPasswordForm: false,
     webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'), ignoredPrivateField: 'not retained' }, diagnostics: { rdap: { status: 'success' } } });
-  let collect = healthy;
-  return { plan, state, root, calls, healthy, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
+  let collect: (domain: string) => Promise<unknown> = healthy;
+  return { plan, state, root, calls, healthy, now: () => now, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
     setCollect: (callback: typeof collect) => { collect = callback; },
     async run(extra: string[] = [], signal?: AbortSignal, statePath = state) {
       stdout = ''; stderr = '';
       const code = await runCli(['monitor-tick', plan, '--state', statePath, '--json', ...extra], { now: () => now,
         ...(signal ? { signal } : {}), stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } },
-        runUnifiedLookup: async (target, options) => { calls.push({ domain: target.value, fast: options?.fast }); return collect(); } });
+        runUnifiedLookup: async (target, options) => { calls.push({ domain: target.value, fast: options?.fast }); return collect(target.value) as never; } });
+      return { code, stdout, stderr };
+    },
+    async review(extra: string[] = []) {
+      stdout = ''; stderr = '';
+      const code = await runCli(['monitor-review', state, ...extra], { now: () => now,
+        stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } },
+        runUnifiedLookup: async () => { throw new Error('A review makes no request'); } });
       return { code, stdout, stderr };
     }, readState: async () => JSON.parse(await readFile(state, 'utf8')) };
 }
+
+test('a large list with many waiting changes is planned from its saved form, within the same limits', async t => {
+  const saved = (count: number) => {
+    let lists: WatchlistCollection = {};
+    for (let hour = 0; hour < 3; hour++) {
+      const present = hour % 2 === 1, checkedAt = `2026-10-01T0${hour}:00:00.000Z`;
+      const rows = Array.from({ length: count }, (_, index) => ({ domain: `d${index}.example`, scanDepth: 'deep', availability: 'registered',
+        observedAt: checkedAt, hasMx: present, hasSpf: present, hasDmarc: present, mutationTypes: [] } as const));
+      lists = applyReviewedWatchlistUpdate(lists, planWatchlistUpdate(lists, 'Review', rows, 'deep', 'merge'), checkedAt).watchlists;
+    }
+    return lists;
+  };
+  const large = saved(2_000);
+  assert.throws(() => buildMonitoringPlan(selection(large), AT), /node ceiling/u, 'the reader does not accept more records than before');
+  const plan = selection(packWatchlistStore(large));
+  assert.equal(buildMonitoringPlan(plan, AT).counts.distinctTargets, 2_000);
+  const refused = await localHarness(t, plan);
+  const result = await refused.run(['--approve-network']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /1–100 active targets/u);
+  assert.deepEqual(refused.calls, []);
+
+  const h = await localHarness(t, selection(packWatchlistStore(saved(100))));
+  const preview = await h.run();
+  assert.equal(preview.code, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).counts.distinctTargets, 100);
+});
 
 test('plans and approved ticks reject lossy membership without disabling local recovery', async t => {
   const first = entry(['alpha.example']), last = entry(['beta.example']);
@@ -207,7 +243,7 @@ test('the real command previews without requests and executes resumable priority
   assert.equal(stored.scheduler.watchlists[0].entry.results[0].hasPasswordField, true);
   assert.equal(stored.scheduler.watchlists[0].entry.results[0].hasExternalPasswordForm, undefined);
   assert.equal(stored.scheduler.watchlists[0].entry.results[0].riskScore, null);
-  assert.equal(normalizeWatchlistEntry(Object.values(exported.watchlists)[0]).results.length, 3);
+  assert.equal(Object.values(normalizeWatchlistStore(exported).watchlists)[0]!.results.length, 3);
   assert.equal(JSON.stringify(stored).includes('not retained'), false);
   assert.equal((await h.run(['--approve-network', '--quiet'])).stdout, '');
   assert.equal(h.calls.length, 3);
@@ -444,4 +480,210 @@ test('a fulfilled constituent-source failure remains partial without discarding 
   const group = (await h.readState()).scheduler.watchlists[0];
   assert.equal(group.status, 'partial');
   assert.equal(group.entry.results[0].availability, 'registered');
+});
+
+test('a change found on the second cycle is still listed after its history event has rolled over, in both modes', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }, { purpose: 'registration',
+    targetPolicies: [{ domain: 'alpha.example', purpose: 'configuration', intervalHours: 24, priority: 'p3' }] }));
+  let cycle = 0;
+  h.setCollect(async domain => {
+    const base = await h.healthy();
+    return { ...base, availability: { ...base.availability, dns: { status: 'success' }, source: 'rdap', registrar: { name: cycle >= 2 && domain === 'beta.example' ? 'Second Registrar' : 'First Registrar' },
+      hasMx: cycle >= 2, pageTitle: cycle >= 2 ? 'Sign in' : 'Parked' } };
+  });
+  const waiting = (lists: Record<string, unknown>) => Object.values(lists).flatMap(raw => {
+    const list = normalizeWatchlistEntry(raw);
+    return watchlistOutstanding(list).members.map(member => [member.domain, outstandingForReview(member, null)!.changes.map(change => [change.field, change.before, change.steps[0]!.value, change.steps[0]!.at])]);
+  }).sort();
+  let expected: unknown, last = { stdout: '' };
+  for (cycle = 1; cycle <= 10; cycle++) {
+    last = await h.run(['--approve-network']);
+    const state = await h.readState();
+    assert.equal(state.scheduler.activeRun, null);
+    if (cycle === 1) assert.deepEqual(waiting(normalizeWatchlistStore(JSON.parse(last.stdout)).watchlists), []);
+    if (cycle >= 2) {
+      const exported = waiting(normalizeWatchlistStore(JSON.parse(last.stdout)).watchlists);
+      expected ??= exported;
+      assert.deepEqual(exported, expected, `the Watchlist export after cycle ${cycle}`);
+      assert.deepEqual(waiting(Object.fromEntries(state.scheduler.watchlists.map((list: { name: string; entry: unknown }) => [list.name, list.entry]))), expected, `the saved state after cycle ${cycle}`);
+    }
+    h.advance(24);
+  }
+  const at = new Date(Date.parse(AT) + 24 * 3_600_000).toISOString();
+  assert.deepEqual(expected, [
+    ['alpha.example', [['hasMx', false, true, at], ['pageTitle', 'Parked', 'Sign in', at]]],
+    ['beta.example', [['registrarName', 'First Registrar', 'Second Registrar', at]]],
+  ]);
+  const state = await h.readState();
+  // The event rolled over by count. Nothing was pruned for space, so that counter cannot be used to notice the loss.
+  assert.ok(state.scheduler.watchlists.every((list: { prunedHistoryEvents: number; entry: { history: { changeCount: number }[] } }) =>
+    list.prunedHistoryEvents === 0 && list.entry.history.every(event => event.changeCount === 0)));
+  assert.deepEqual(waiting(mergeWatchlistStores({}, JSON.parse(last.stdout)).watchlists), expected, 'the browser imports the same work');
+
+  // Conditions saved in a browser are compared with the imported checks. The state file itself never holds them.
+  const [list, imported] = Object.entries(mergeWatchlistStores({}, JSON.parse(last.stdout)).watchlists).find(([, entry]) => entry.results.some(row => row.domain === 'alpha.example'))!;
+  const saved = { [list]: normalizeWatchlistEntry({ ...imported, updatedAt: AT, outstanding: undefined, history: [], results: [], baseline: [], domainMetadata: [{ domain: 'alpha.example', candidate: null,
+    contexts: [{ brandProfileId: null, priority: 'p2', reason: 'No mail expected', changedAt: AT, reviewDueAt: null, conditions: [{ id: 'no_mail', confirmedAt: AT }, { id: 'registered', confirmedAt: AT }] }] }] }) };
+  const joined = mergeWatchlistStores(saved, JSON.parse(last.stdout)).watchlists[list]!, member = watchlistOutstanding(joined).members.find(row => row.domain === 'alpha.example')!;
+  const context = joined.domainMetadata.find(row => row.domain === 'alpha.example')!.contexts.find(row => row.brandProfileId === null)!;
+  assert.deepEqual(reviewWatchConditions(context, conditionEvidence(joined)('alpha.example'), outstandingForReview(member, null), null).map(item => [item.condition.id, item.state, item.waiting]),
+    [['registered', 'holds', false], ['no_mail', 'broken', true]]);
+  assert.equal(JSON.stringify(state).includes('conditions'), false);
+});
+
+test('an offline review records exactly the changes that were printed, and a later change invalidates its code', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }, { purpose: 'configuration' }));
+  let mail = false, title = 'Parked';
+  h.setCollect(async () => { const base = await h.healthy(); return { ...base, availability: { ...base.availability, dns: { status: 'success' }, hasMx: mail, pageTitle: title } }; });
+  const tick = async () => { assert.equal((await h.run(['--approve-network'])).code, 0); h.advance(24); };
+  await tick();
+  const quiet = await h.review();
+  assert.equal(quiet.code, 0, quiet.stderr);
+  assert.match(quiet.stdout, /No changes are waiting/u);
+  assert.doesNotMatch(quiet.stdout, /--acknowledge/u);
+  mail = true; title = 'Sign in \u202eexample';
+  await tick();
+  const bytes = await readFile(h.state, 'utf8');
+  const shown = await h.review();
+  assert.match(shown.stdout, /2 domains with 4 changes/u);
+  assert.match(shown.stdout, /MX: No → Yes/u);
+  assert.doesNotMatch(shown.stdout, /\u202e/u);
+  const report = JSON.parse((await h.review(['--json'])).stdout);
+  assert.deepEqual([report.waitingDomains, report.stateChanged, report.networkRequestsMade], [2, false, false]);
+  assert.equal(await readFile(h.state, 'utf8'), bytes, 'showing changes writes nothing');
+
+  mail = false;
+  await tick();
+  const stale = await h.review(['--acknowledge', report.reviewCode]);
+  assert.notEqual(stale.code, 0);
+  assert.match(stale.stderr, /no review was recorded/u);
+  const one = JSON.parse((await h.review(['--select', 'alpha.example', '--json'])).stdout);
+  assert.deepEqual(one.items.map((item: { domain: string }) => item.domain), ['alpha.example']);
+  assert.notEqual((await h.review(['--acknowledge', one.reviewCode])).code, 0, 'a code covers only the selection that printed it');
+  const recorded = await h.review(['--select', 'alpha.example', '--acknowledge', one.reviewCode, '--json']);
+  assert.equal(recorded.code, 0, recorded.stderr);
+  assert.deepEqual([JSON.parse(recorded.stdout).reviewedDomains, JSON.parse(recorded.stdout).waitingDomains], [1, 0]);
+  assert.deepEqual(JSON.parse((await h.review(['--json'])).stdout).items.map((item: { domain: string }) => item.domain), ['beta.example']);
+  assert.notEqual((await h.review(['--select', 'alpha.example', '--acknowledge', one.reviewCode])).code, 0, 'a repeated command records nothing');
+  assert.notEqual((await h.review(['--select', 'absent.example'])).code, 0);
+
+  mail = true;
+  await tick();
+  const again = JSON.parse((await h.review(['--json'])).stdout);
+  assert.deepEqual(again.items.map((item: { domain: string; changes: number }) => [item.domain, item.changes]), [['alpha.example', 1], ['beta.example', 4]]);
+});
+
+test('an offline review names the risk model of each score and joins no two of them', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example']) }, { purpose: 'configuration' }));
+  let title = 'Parked';
+  h.setCollect(async () => { const base = await h.healthy(); return { ...base, availability: { ...base.availability, pageTitle: title } }; });
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+  h.advance(24); title = 'Sign in';
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+  // Local checks give no score, so a state with scores comes from a record that already held them.
+  const state = await h.readState(), member = state.scheduler.watchlists[0].entry.outstanding.members[0], step = member.changes[0].steps[0];
+  for (const version of [{ riskModelVersion: 1 }, { riskModelVersion: 2 }, {}]) {
+    member.changes.push({ field: 'riskScore', source: null, ...version, before: 10, steps: [80, 10].map(value => ({ ...step, n: ++member.n, value })) });
+  }
+  await writeFile(h.state, JSON.stringify(state));
+  const text = await h.review();
+  assert.equal(text.code, 0, text.stderr);
+  for (const model of ['v1', 'v2']) assert.ok(text.stdout.includes(`Risk score (model ${model}): 10 → 80 → 10 (back to the earlier value)`), text.stdout);
+  assert.match(text.stdout, /Risk score \(model not recorded\): 10 → 80 → 10$/mu);
+  const report = JSON.parse((await h.review(['--json'])).stdout);
+  const fields = report.items[0].fields as Array<{ label: string; riskModelVersion?: number | null; reversed: boolean }>;
+  assert.deepEqual(fields.filter(field => field.riskModelVersion !== undefined).map(field => [field.riskModelVersion, field.reversed]), [[1, true], [2, true], [null, false]]);
+  assert.equal(report.items[0].latestCheck.state, 'unconfirmed');
+  const recorded = await h.review(['--acknowledge', report.reviewCode, '--json']);
+  assert.equal(recorded.code, 0, recorded.stderr);
+  assert.equal(JSON.parse(recorded.stdout).waitingDomains, 0);
+});
+
+test('a review that cannot own the state file leaves it unchanged', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example']) }, { purpose: 'configuration' }));
+  let mail = false;
+  h.setCollect(async () => { const base = await h.healthy(); return { ...base, availability: { ...base.availability, dns: { status: 'success' }, hasMx: mail } }; });
+  await h.run(['--approve-network']);
+  h.advance(24); mail = true;
+  await h.run(['--approve-network']);
+  const code = JSON.parse((await h.review(['--json'])).stdout).reviewCode as string, bytes = await readFile(h.state, 'utf8');
+  const lock = join(h.root, `.${basename(h.state)}.workflow.lock`);
+  await writeFile(lock, '{"pid":1}\n', { mode: 0o600 });
+  const locked = await h.review(['--acknowledge', code]);
+  assert.notEqual(locked.code, 0);
+  assert.match(locked.stderr, /already locked/u);
+  assert.equal(await readFile(h.state, 'utf8'), bytes);
+  await rm(lock);
+  assert.equal((await h.review(['--acknowledge', code])).code, 0);
+  assert.deepEqual((await readdir(h.root)).sort(), ['plan.json', 'state.json'], 'the released lock leaves no file behind');
+});
+
+test('a version 1 state resumes, keeps the changes its history still holds and is saved as version 2', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example']) }, { purpose: 'configuration' }));
+  let mail = false;
+  h.setCollect(async () => { const base = await h.healthy(); return { ...base, availability: { ...base.availability, dns: { status: 'success' }, hasMx: mail } }; });
+  await h.run(['--approve-network']);
+  h.advance(24); mail = true;
+  await h.run(['--approve-network']);
+  const state = await h.readState();
+  assert.equal(state.version, LOCAL_MONITOR_STATE_VERSION);
+  const earlier = structuredClone(state);
+  earlier.version = 1; earlier.scheduler.version = 1;
+  for (const list of earlier.scheduler.watchlists) delete list.entry.outstanding;
+  await writeFile(h.state, JSON.stringify(earlier), { mode: 0o600 });
+  const shown = JSON.parse((await h.review(['--json'])).stdout);
+  assert.deepEqual([shown.waitingChanges, shown.lists[0].earlierCoverage], [1, 'unknown']);
+  h.advance(24);
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+  const upgraded = await h.readState();
+  assert.deepEqual([upgraded.version, upgraded.scheduler.version, upgraded.scheduler.watchlists[0].entry.outstanding.earlier], [2, 2, 'unknown']);
+  for (const invalid of [{ ...state, version: 3 }, { ...state, version: 1 }, { ...earlier, version: 2 },
+    { ...earlier, scheduler: { ...state.scheduler, version: 1 } }]) {
+    await writeFile(h.state, JSON.stringify(invalid), { mode: 0o600 });
+    const calls = h.calls.length;
+    assert.notEqual((await h.run(['--approve-network'])).code, 0);
+    assert.notEqual((await h.review()).code, 0);
+    assert.equal(h.calls.length, calls);
+    assert.equal(await readFile(h.state, 'utf8'), JSON.stringify(invalid));
+  }
+});
+
+test('a review names the check time of each domain itself, in both modes and after every reread', async t => {
+  for (const purpose of ['registration', 'configuration'] as const) {
+    const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }, { purpose, intervalHours: 24 }));
+    let nameservers = ['ns.example'], failing = false;
+    // Each lookup takes some seconds here, so the list's check ends later than the first domain's own observation.
+    h.setCollect(async domain => {
+      const { availability } = await h.healthy(), observedAt = h.now();
+      h.advance(5 / 3_600);
+      if (failing) throw new Error('A fictional outage.');
+      return { observedAt, availability: { ...availability, source: 'rdap', ...(domain === 'alpha.example' ? { nameservers } : {}) }, diagnostics: { rdap: { status: 'success' } } };
+    });
+    const tick = async () => { const result = await h.run(['--approve-network']); assert.equal(result.code, 0, result.stderr); h.advance(24); };
+    const reviewed = async () => JSON.parse((await h.review(['--json'])).stdout);
+    await tick();
+    nameservers = ['ns.other.example'];
+    await tick();
+    const entryState = async () => (await h.readState()).scheduler.watchlists[0].entry;
+    const saved = await entryState(), own = saved.results.find((row: { domain: string }) => row.domain === 'alpha.example').observedAt;
+    const listCheck = saved.history.at(-1).checkedAt;
+    assert.ok(own && listCheck && own < listCheck, 'the fixture must separate the two times');
+    const first = await reviewed();
+    assert.deepEqual(first.items.map((item: { domain: string }) => item.domain), ['alpha.example']);
+    assert.deepEqual([first.items[0].firstAt, first.items[0].lastAt, first.items[0].undated, first.items[0].fields[0].steps[0].at], [own, own, false, own]);
+    assert.equal(first.items[0].latestCheck.state, 'latest');
+    assert.equal(saved.history.at(-1).changes[0].observedAt, own);
+    assert.deepEqual(await reviewed(), first, 'reading the state again changes nothing');
+    const text = (await h.review()).stdout;
+    assert.ok(text.includes(own) && text.includes('Found by the latest check.'));
+    await tick();
+    const later = await reviewed();
+    assert.deepEqual([later.items[0].lastAt, later.items[0].latestCheck.state], [own, 'confirmed']);
+    // A failed check neither confirms the value nor moves its time.
+    failing = true;
+    await h.run(['--approve-network']);
+    const failed = await reviewed();
+    assert.deepEqual([failed.items[0].lastAt, failed.items[0].latestCheck.state], [own, 'unconfirmed']);
+    assert.match(failed.items[0].latestCheck.text, /1 later check could not confirm this/u);
+  }
 });

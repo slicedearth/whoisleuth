@@ -5,8 +5,11 @@ import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import { readBoundedStableRegularFileSync } from './maintainer-tool-helpers.mts';
 import {
   buildBalancedBrowserShardPlan,
+  normalisePlaywrightTestPath,
+  readVerificationTestInventory,
   readVerificationTimingProfile,
 } from './verification-timing-profile.mts';
+import { PLAYWRIGHT_SETUP_PROJECT } from './playwright-execution-contract.mts';
 import { playwrightRunArtifacts } from './playwright-run-artifacts.mts';
 import { summaryText as markdown, writeCiSummary } from './ci-summary.mts';
 
@@ -212,6 +215,88 @@ function collectSuites(
     truncated = collectSuites(suite.suites, output, titles, depth + 1) || truncated;
   }
   return truncated;
+}
+
+function identifyingText(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw new TypeError(`Browser evidence has a test without its ${label}.`);
+  return value;
+}
+
+/**
+ * Discovery and clean execution must name the same tests. The list reporter counts each planned
+ * test as skipped with no attempts. A finished run must have exactly one clean pass per execution.
+ */
+export function playwrightTestIdentities(report: unknown, mode: 'list' | 'passed'): readonly Readonly<{ project: string; file: string; title: string }>[] {
+  const isEmpty = (value: unknown) => Array.isArray(value) && value.length === 0;
+  const root = record(report), stats = record(root?.stats);
+  if (!isEmpty(root?.errors) || stats?.unexpected !== 0 || stats.flaky !== 0 || (mode === 'list' ? stats.expected : stats.skipped) !== 0) {
+    throw new TypeError('Browser evidence needs a complete run without failed, flaky or skipped tests or run errors.');
+  }
+  const executed: { project: string; file: string; title: string }[] = [];
+  const visit = (suites: unknown, parents: readonly string[]): void => {
+    if (parents.length >= MAX_TREE_DEPTH) throw new TypeError('Browser evidence exceeds the suite-depth bound.');
+    if (!Array.isArray(suites)) throw new TypeError('Browser evidence has an unreadable suite.');
+    for (const suite of suites.map(record)) {
+      if (typeof suite?.title !== 'string' || !Array.isArray(suite.specs)) throw new TypeError('Browser evidence has an unreadable suite.');
+      const titles = [...parents, suite.title];
+      for (const spec of suite.specs.map(record)) {
+        if (spec?.ok !== true || !Array.isArray(spec.tests) || !spec.tests.length) {
+          throw new TypeError('Browser evidence has a specification that is unreadable or did not pass.');
+        }
+        const file = normalisePlaywrightTestPath(spec.file), title = JSON.stringify([...titles, identifyingText(spec.title, 'title')]);
+        for (const test of spec.tests.map(record)) {
+          if (executed.length >= MAX_TEST_RESULTS) throw new TypeError('Browser evidence exceeds the test-result bound.');
+          const attempt = Array.isArray(test?.results) && test.results.length === 1 ? record(test.results[0]) : null;
+          if (mode === 'list') {
+            if (test?.status !== 'skipped' || test.expectedStatus !== 'passed' || !isEmpty(test.results)) {
+              throw new TypeError('Browser discovery needs unexecuted tests that are expected to pass.');
+            }
+          } else if (test?.status !== 'expected' || test.expectedStatus !== 'passed' || attempt?.status !== 'passed' || attempt.retry !== 0
+            || attempt.error !== undefined || !isEmpty(attempt.errors) || !Number.isFinite(attempt.duration) || Number(attempt.duration) < 0) {
+            throw new TypeError(`Browser evidence has a test of ${file} without exactly one clean, expected pass.`);
+          }
+          executed.push({ project: identifyingText(test.projectName, 'project'), file, title });
+        }
+      }
+      if (suite.suites !== undefined) visit(suite.suites, titles);
+    }
+  };
+  visit(root?.suites, []);
+  if ((mode === 'list' ? stats.skipped : stats.expected) !== executed.length) throw new TypeError('Browser evidence does not hold every test that it counts.');
+  return executed;
+}
+
+/** The specifications that each project has to run, by project name. */
+export type PlaywrightExecutionInventory = Readonly<Record<string, readonly string[]>>;
+
+/**
+ * Accepts a report as evidence that every named project ran exactly its own specifications, and that setup ran.
+ * A summary describes whatever a report holds. A lane that relies on the report needs this check as well.
+ */
+export function assertPlaywrightExecution(
+  report: unknown,
+  lane: PlaywrightExecutionInventory,
+  setupFiles: readonly string[] = readVerificationTestInventory().filter(file => file.endsWith('.setup.ts')),
+): void {
+  const required = new Map(Object.entries({ ...lane, [PLAYWRIGHT_SETUP_PROJECT]: setupFiles }));
+  if (required.size < 2 || [...required.values()].some(files => !files.length)) {
+    throw new TypeError('Browser evidence needs at least one project, with setup and specifications to run.');
+  }
+  const ran = new Map<string, Set<string>>();
+  const identities = new Set<string>();
+  for (const { project, file, title } of playwrightTestIdentities(report, 'passed')) {
+    const identity = JSON.stringify([project, file, title]);
+    if (identities.has(identity)) throw new TypeError(`Browser evidence repeats a test of ${file} in ${project}.`);
+    identities.add(identity);
+    ran.set(project, (ran.get(project) ?? new Set()).add(file));
+  }
+  const problems = [...new Set([...required.keys(), ...ran.keys()])].flatMap(project => {
+    const expected = required.get(project) ?? [], actual = [...ran.get(project) ?? []];
+    const missing = expected.filter(file => !actual.includes(file)), unexpected = actual.filter(file => !expected.includes(file));
+    return missing.length || unexpected.length
+      ? [`${project}: missing ${missing.join(', ') || 'none'}; unexpected ${unexpected.join(', ') || 'none'}`] : [];
+  });
+  if (problems.length) throw new TypeError(`Browser evidence does not cover its declared specifications. ${problems.join('. ')}.`);
 }
 
 /** Specifications actually reported by discovery or execution, excluding setup. */

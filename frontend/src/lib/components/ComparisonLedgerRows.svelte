@@ -8,6 +8,14 @@
     ComparisonLedgerState,
   } from '#lib/analysis/comparison-ledger.ts';
 
+  let lens = $state<'all'|'different'|'limited'>('all');
+  function category(row: ComparisonLedgerRow) {
+    // A retained interval can establish a field difference without rating the entire collection.
+    if (row.truncated || row.completeness === 'partial' || row.completeness === 'unavailable') return 'limited';
+    if (row.state === 'equivalent' && row.completeness === 'complete') return 'same';
+    if (['different','added','removed','conflict'].includes(row.state)) return 'different';
+    return 'limited';
+  }
   let {
     rows,
     totalRows,
@@ -23,6 +31,8 @@
     sourceOmittedRows?: number;
     selection?: Readonly<{ rowIds: readonly string[]; toggle: (rowId: string, checked: boolean) => void }>;
   } = $props();
+  const shown = $derived(lens==='all'?rows:rows.filter(row=>category(row)===lens));
+
   const id = $props.id();
   let expanded = $state<string[]>([]);
   $effect(() => {
@@ -130,7 +140,15 @@
 {/snippet}
 
 {#if rows.length}
-  <p class="row-count" role="status">Showing {rows.length} of {totalRows} derived exact row{totalRows === 1 ? '' : 's'}.</p>
+  <div class="lens" role="group" aria-label="Evidence change lens">
+    {#each ['all','different','limited'] as key}
+      <button type="button" aria-pressed={lens===key} onclick={()=>lens=key as typeof lens}>
+        {key==='all'?'All':key==='different'?'Changes':'Limits'} · {key==='all'?rows.length:rows.filter(row=>category(row)===key).length}
+      </button>
+    {/each}
+  </div>
+  {#if lens==='limited'}<p class="row-count">Incomplete, differently collected or otherwise not comparable. Inspect the state for each field.</p>{/if}
+  <p class="row-count" role="status">Showing {shown.length} of {totalRows} derived exact row{totalRows === 1 ? '' : 's'}.</p>
   {#if omittedRows || duplicateRows || sourceOmittedRows}
     <p class="omission-note">
       {#if omittedRows}The current detail bound omits {omittedRows} derived row{omittedRows === 1 ? '' : 's'}.{/if}
@@ -139,11 +157,14 @@
     </p>
   {/if}
 
-  <div class="ledger-content">
+  {#if !shown.length}
+    <p class="row-count">{lens==='different'?'No comparable differences in these rows. Check Limits for excluded observations.':'No limited comparisons in these rows.'}</p>
+  {/if}
+  <div class="ledger-content" hidden={!shown.length}>
   <div class="ledger-table">
     <table aria-label="Exact retained comparison rows">
       <thead><tr><th>State</th><th>Entity and field</th><th>Mode</th><th>Completeness</th><th>Exact review</th></tr></thead>
-        {#each rows as row, index (row.id)}
+        {#each shown as row, index (row.id)}
         <tbody>
           <tr data-ledger-state={row.state}>
             <td><span class="state-label">{stateLabel(row.state)}</span></td>
@@ -167,10 +188,10 @@
   </div>
 
   <div class="ledger-cards" aria-label="Exact retained comparison cards">
-    {#each rows as row (row.id)}
+    {#each shown as row (row.id)}
       <article data-ledger-state={row.state}>
         <header><div><span class="state-label">{stateLabel(row.state)}</span><h3>{row.field}</h3></div><small>{row.entityId}</small></header>
-        <p>{MODE_LABELS[row.mode]} · {row.family} · {row.completeness.replaceAll('_', ' ')}{row.truncated ? ' · truncated' : ''}</p>
+        <p>{MODE_LABELS[row.mode]} · {row.family} · Completeness: {row.completeness.replaceAll('_', ' ')}{row.truncated ? ' · truncated' : ''}</p>
         {@render RowSelection(row)}
         <details open={expanded.includes(row.id)} ontoggle={(event) => { if (event.currentTarget.open !== expanded.includes(row.id)) toggle(row.id); }}>
           <summary aria-label={`Inspect exact values for ${row.entityId}, ${row.field}`}>Inspect exact values</summary>
@@ -252,4 +273,8 @@
     .ledger-cards article{break-inside:avoid}
     .ledger-cards header{break-after:avoid}
   }
+  .ledger-content[hidden]{display:none}
+  .lens{display:flex;flex-wrap:wrap;gap:8px}
+  .lens button{min-height:44px;background:none;border:0;border-radius:0;border-bottom:3px solid transparent;color:var(--muted);font-size:var(--text-sm);padding:4px}
+  .lens [aria-pressed=true]{color:var(--interface-accent);border-color:currentColor}
 </style>

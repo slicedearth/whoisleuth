@@ -4,11 +4,7 @@
 // or matched markup, and it never treats a role as proof of intent or safety.
 
 import { createObservation } from '../packages/evidence/observation.mts';
-import {
-  MAX_PAGE_ROLE_EVIDENCE,
-  MAX_PAGE_ROLE_FINDINGS,
-  PAGE_ROLE_PROFILE_VERSION,
-} from './lookup-child-profile-contract.mts';
+import { MAX_PAGE_ROLE_EVIDENCE, MAX_PAGE_ROLE_FINDINGS, PAGE_ROLE_PROFILE_VERSION } from './lookup-child-profile-fields.mts';
 import {
   analyzeStaticHtml,
   type StaticHtmlAnalysis,

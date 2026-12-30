@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import * as model from '../frontend/src/lib/analysis/case-model.ts';
-import { MAX_CASE_EVIDENCE_PINS } from '../packages/cases/case-response-model.mts';
+import { MAX_CASE_ACTIONS, MAX_CASE_EVIDENCE_PINS, MAX_CASE_SIGHTINGS } from '../packages/cases/case-response-model.mts';
 import { requiredValue } from './value-assertions.mts';
 
 const ISO = '2026-05-01T00:00:00.000Z';
@@ -585,6 +585,60 @@ describe('bounded authored-history imports', () => {
     assert.equal(first.cases[0]?.sightings[0]?.evidencePinId, null);
     assert.deepEqual(model.mergeCases(first.cases, linked).cases, first.cases);
   });
+
+  test('replays an import unchanged at and past each linked record limit', () => {
+    const at = (index: number) => new Date(Date.parse(ISO) + index * 1_000).toISOString();
+    const list = <T,>(count: number, item: (index: number) => T) => Array.from({ length: count }, (_, index) => item(index));
+    const domain = 'replay.example';
+    const review = { id: 'review', state: 'changed', observedAt: LATER, sourceClass: 'analyst', source: 'Later page review',
+      completeness: 'complete', limitations: ['One vantage point.'], evidencePinId: 'extra-pin', sightingId: 'extra-sighting', createdAt: LATER };
+    const closure = { id: 'closure', reason: 'duplicate', summary: 'Tracked in another Case.', observedEffectReviewId: 'review',
+      actionId: 'extra-action', limitations: ['Reviewed once.'], createdAt: LATEST };
+    const incoming = (changes: { review?: object; closure?: object } = {}) => caseExport([{ id: 'replayed', domain, updatedAt: LATEST,
+      evidencePins: [{ id: 'extra-pin', label: 'Extra', value: 'New observation', createdAt: LATER }],
+      sightings: [{ id: 'extra-sighting', state: 'analyst_confirmed', source: 'Observer', createdAt: LATER }],
+      actions: [{ id: 'extra-action', recipient: 'review-desk', routeObservedAt: null, routeReviewAfter: null, createdAt: LATER }],
+      observedEffects: { reviews: [{ ...review, ...changes.review }] }, closures: { records: [{ ...closure, ...changes.closure }] } }]);
+    const local = (free: { pins: number; sightings: number; actions: number }) => model.mergeCases([], caseExport([{ id: 'replayed', domain, createdAt: ISO, updatedAt: LATER,
+      evidencePins: list(MAX_CASE_EVIDENCE_PINS - free.pins, (index) => ({ id: `pin-${index}`, label: `Local ${index}`, value: `Value ${index}`, createdAt: at(index) })),
+      sightings: list(MAX_CASE_SIGHTINGS - free.sightings, (index) => ({ id: `sighting-${index}`, state: 'analyst_confirmed', source: `Observer ${index}`, createdAt: at(index) })),
+      actions: list(MAX_CASE_ACTIONS - free.actions, (index) => ({ id: `action-${index}`, recipient: `desk-${index}`, routeObservedAt: null, routeReviewAfter: null, createdAt: at(index) })) }])).cases;
+
+    for (const free of [
+      { pins: 1, sightings: 1, actions: 1 }, { pins: 0, sightings: 1, actions: 1 }, { pins: 1, sightings: 0, actions: 1 },
+      { pins: 1, sightings: 1, actions: 0 }, { pins: 0, sightings: 0, actions: 0 },
+    ]) {
+      const first = model.mergeCases(local(free), incoming());
+      const record = requiredValue(first.cases[0]);
+      const [retained, closed] = [requiredValue(record.observedEffects.reviews[0]), requiredValue(record.closures.records[0])];
+      assert.equal(first.authoredHistoryOmitted, 3 - free.pins - free.sightings - free.actions);
+      assert.equal(retained.evidencePinId, free.pins ? 'extra-pin' : null);
+      assert.equal(retained.sightingId, free.sightings ? 'extra-sighting' : null);
+      assert.equal(closed.actionId, free.actions ? 'extra-action' : null);
+      assert.equal(closed.observedEffectReviewId, 'review');
+      for (let cases = first.cases, pass = 0; pass < 2; pass += 1) {
+        const replay = model.mergeCases(cases, incoming());
+        assert.deepEqual(replay.cases, first.cases, JSON.stringify(free));
+        assert.equal(replay.authoredHistoryOmitted, first.authoredHistoryOmitted);
+        cases = replay.cases;
+      }
+
+      // Any other difference under the same identifier is still a conflict.
+      for (const changes of [
+        { review: { state: 'still_observed' } }, { review: { source: 'Another review' } }, { review: { evidencePinId: null } }, { review: { sightingId: null } },
+        { closure: { summary: 'A different decision.' } }, { closure: { reason: 'false_positive' } }, { closure: { actionId: null } }, { closure: { observedEffectReviewId: null } },
+      ]) {
+        assert.throws(() => model.mergeCases(first.cases, incoming(changes)), /conflicts with a local review or closure/u, JSON.stringify([free, changes]));
+      }
+    }
+
+    // Space made later admits the evidence, and leaves the review as it was first retained.
+    const [full] = model.mergeCases(local({ pins: 0, sightings: 1, actions: 1 }), incoming()).cases;
+    const roomier = [{ ...requiredValue(full), evidencePins: requiredValue(full).evidencePins.slice(1) }];
+    const after = requiredValue(model.mergeCases(roomier, incoming()).cases[0]);
+    assert.ok(after.evidencePins.some((pin) => pin.id === 'extra-pin'));
+    assert.deepEqual(after.observedEffects.reviews, requiredValue(full).observedEffects.reviews);
+  });
 });
 
 describe('named investigation branches', () => {
@@ -877,12 +931,16 @@ describe('snapshot normalization', () => {
     assert.equal(requiredValue(snap.opportunityFactors[0]).points, 0);
   });
 
-  test('clamps scores to 0-100', () => {
-    const high = normalizedSnapshot({ riskScore: 5000, opportunityScore: 250.7 }, { fallback: ISO });
-    assert.equal(high.riskScore, 100);
-    assert.equal(high.opportunityScore, 100);
-    const low = normalizedSnapshot({ riskScore: -20 }, { fallback: ISO });
-    assert.equal(low.riskScore, 0);
+  test('withholds a score outside 0 to 100 with its model, and keeps the limits themselves', () => {
+    const scores = (riskScore: unknown, opportunityScore: unknown) => {
+      const snap = normalizedSnapshot({ availability: 'registered', riskScore, riskModelVersion: 1, opportunityScore, opportunityModelVersion: 1,
+        riskFactors: [{ label: 'A', points: 40 }], opportunityFactors: [{ label: 'B', points: 10 }] }, { fallback: ISO });
+      assert.deepEqual([snap.riskFactors.length, snap.opportunityFactors.length], [1, 1]);
+      return [snap.riskScore, snap.riskModelVersion, snap.opportunityScore, snap.opportunityModelVersion];
+    };
+    assert.deepEqual(scores(5000, 250.7), [null, null, null, null]);
+    assert.deepEqual(scores(-20, 0), [null, null, 0, 1]);
+    assert.deepEqual(scores(100, -0.1), [100, 1, null, null]);
   });
 
   test('retains only a bounded risk model version attached to risk evidence', () => {

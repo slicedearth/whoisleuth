@@ -10,6 +10,7 @@ import {
   MAX_HTTP_ERROR_LENGTH,
   MAX_HTTP_EVIDENCE_REDIRECTS,
   MAX_HTTP_PROVENANCE_URL,
+  partialHttpRepresentation,
 } from '../packages/analysis/http-evidence-bounds.mts';
 import {
   HTTP_DELIVERY_LIMITATIONS,
@@ -493,10 +494,12 @@ function buildHttpObservation(detail: HttpDetail, options: HttpObservationOption
   const capturedBodyBytes = Number.isFinite(Number(options.capturedBodyBytes))
     ? Math.max(0, Math.min(MAX_CAPTURED_BODY_BYTES, Math.round(Number(options.capturedBodyBytes))))
     : 0;
-  const bodyInspected = options.bodyInspected === true;
+  const partialBody = partialHttpRepresentation(response);
+  const bodyInspected = !partialBody && options.bodyInspected === true;
   const bodySha256 = bodyInspected ? normalizedSha256(options.bodySha256) : null;
   const limitations: string[] = [];
-  if (bodyTruncated) limitations.push('Homepage body capture reached its byte limit; response metadata and the retained prefix remain usable.');
+  if (partialBody) limitations.push('The server indicated a partial response. Only the response metadata was used.');
+  else if (bodyTruncated) limitations.push('Homepage body capture reached its byte limit; response metadata and the retained prefix remain usable.');
   if (redirectLimitReached) limitations.push('Redirect following reached the configured hop limit; the final destination was not requested.');
   if ((requested && requested.pathTruncated) || (final && final.pathTruncated)) limitations.push('An overlong URL path was omitted from retained provenance.');
   if ((requested && requested.queryOmitted) || (final && final.queryOmitted) || redirects.some((item) => item.queryOmitted)) {
@@ -504,7 +507,7 @@ function buildHttpObservation(detail: HttpDetail, options: HttpObservationOption
   }
   const httpsDowngrade = redirects.some((item) => item.from.startsWith('https:') && item.to.startsWith('http:'));
   const crossOriginRedirect = redirects.some((item) => new URL(item.from).origin !== new URL(item.to).origin);
-  const incomplete = bodyTruncated || redirectLimitReached;
+  const incomplete = bodyTruncated || partialBody || redirectLimitReached;
   const status = boundedHttpStatus(response && response.status);
   const attempts = normalizeAttempts([
     ...(Array.isArray(options.previousAttempts) ? options.previousAttempts : []),

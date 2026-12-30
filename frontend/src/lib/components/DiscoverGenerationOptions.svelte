@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   type Preset = { id: string; label: string; description: string };
   type KeyboardLayout = { id: string; label: string };
   type MutationFamily = { id: string; label: string; advanced?: boolean };
@@ -25,6 +27,7 @@
     maxTlds,
     maxNameVariants,
     maxCandidates,
+    preview,
   }: {
     presets: Preset[];
     selectedPreset: string;
@@ -47,6 +50,7 @@
     maxTlds: number;
     maxNameVariants: number;
     maxCandidates: number;
+    preview?: Snippet;
   } = $props();
 
   let dictionaryFileStatus = $state('');
@@ -83,6 +87,7 @@
     </button>
   {/each}
 </div>
+<p class="preset-summary" aria-live="polite">{presets.find(preset=>preset.id===selectedPreset)?.description ?? ''}</p>
 {#if selectedPreset === 'custom'}
   <fieldset class="family-selection">
     <legend>Mutation families · {selectedMutationFamilies.length} selected</legend>
@@ -151,6 +156,7 @@
   {#if dictionarySummary.truncated}<p class="dictionary-note">The dictionary limit was reached. Narrow the list for complete coverage.</p>{/if}
   {#if dictionaryFileStatus}<p class="dictionary-note" role="status">{dictionaryFileStatus}</p>{/if}
 </details>
+{@render preview?.()}
 {#if estimate?.inputValid && estimate.tldCount > 0}
   <p class="generation-estimate">
     Estimated maximum before validation and deduplication: up to {estimate.estimatedMaximum.toLocaleString()} candidates across {estimate.tldCount} TLD{estimate.tldCount === 1 ? '' : 's'}.
@@ -192,8 +198,12 @@
   .dictionary-note{margin:8px 0 0;color:var(--amber)!important}
   .generation-estimate,.generation-limits{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .generation-estimate{color:var(--text)}
+  .preset-summary{display:none}
   @media(max-width:700px){
-    .generation-presets{grid-template-columns:1fr}
+    .generation-presets{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+    .generation-presets button{min-height:44px;padding:6px;text-align:center}
+    .generation-presets button small{display:none}
+    .preset-summary{display:block;color:var(--muted);font-size:var(--text-xs);margin:6px 0 12px;line-height:1.45}
     .family-grid{grid-template-columns:1fr 1fr}
     .generation-options{align-items:stretch;flex-direction:column;gap:4px}
     .generation-options label{width:100%;min-width:0}

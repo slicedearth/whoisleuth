@@ -114,7 +114,8 @@ test('key facts bound untrusted values and reduce website URLs to their origin',
     availability: { http: { status: 'success', finalUrl: 'https://www.example.test/path?token=private', response: { status: 200 } } },
   });
   assert.equal(facts.get('registration.registrar')?.value, 'Example Registrar');
-  assert.match(facts.get('registration.nameservers')?.value ?? '', /, ns7\.example\.test \+3 more$/u);
+  assert.equal(facts.get('registration.nameservers')?.value, nameservers.join(', '));
+  assert.match(facts.get('registration.nameservers')?.preview ?? '', /, ns7\.example\.test \+3 more$/u);
   assert.equal(facts.get('http.final_origin')?.value, 'https://www.example.test');
   assert.equal(facts.get('http.response_status')?.value, '200');
   assert.equal(byId({ type: 'domain', availability: { http: { status: 'success', finalUrl: 'https://user:pass@example.test/' } } })
@@ -126,6 +127,19 @@ test('the TLS issuer comes from the collector\u2019s distinguished name', () => 
     issuer: { commonNames: ['Example Issuing CA'], organizations: ['Example CA'], organizationalUnits: [], countries: [], localities: [], states: [] },
   } } } });
   assert.equal(facts.get('tls.issuer')?.value, 'Example Issuing CA · Example CA');
+});
+
+test('terminal key facts count exactly the nameservers omitted within the display budget', () => {
+  for (const count of [8, 9, 40, 200]) {
+    const nameservers = Array.from({ length: count }, (_, index) => `ns${index}.${'a'.repeat(56)}.example.test`);
+    const lookup = { type: 'domain', rdap: { parsed: { nameservers } }, diagnostics: { rdap: { status: 'success' } } };
+    const fact = byId(lookup).get('registration.nameservers')!;
+    assert.equal(fact.value, nameservers.join(', '));
+    const shown = nameservers.slice(0, 3).join(', ') + ' +' + (count - 3) + ' more';
+    assert.equal(fact.preview, shown);
+    const line = formatTerminalLookup(lookup).split('Key facts:')[1]!.split('\n').find(text => text.startsWith('Nameservers'));
+    assert.equal(line?.trim(), 'Nameservers    ' + shown + ' (Registry RDAP · success)');
+  }
 });
 
 test('an imprecise date is not a source failure and is never selected for inference', () => {

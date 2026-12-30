@@ -16,10 +16,10 @@ import {
 } from './maintainer-tool-helpers.mts';
 
 // Catalogue identity follows its data revision, independently of the scanner package.
-const SOURCE_VERSION = '2026.12.23';
-const SOURCE_UPDATED_AT = '2026-12-23T15:45:19.000Z';
-const SOURCE_REVISION = '75beb5a00463ba2e28acae4de7df6a9cd1b59ed5';
-const SOURCE_SHA256 = '0f07fa54e93cd18d8f185182b5bfd1189fcca05476ebec6e494dd6c2c229a95f';
+const SOURCE_VERSION = '2026.12.30';
+const SOURCE_UPDATED_AT = '2026-12-30T11:31:25.000Z';
+const SOURCE_REVISION = '84896894aaca2f247e94800603c4c5032495b200';
+const SOURCE_SHA256 = 'a6d1b8e0a36e7cc09cd6173f4e9c8d3f857e5cda6e9f213008c0862825b2be28';
 const SOURCE_URL = `https://github.com/RetireJS/retire.js/blob/${SOURCE_REVISION}/repository/jsrepository.json`;
 const OUTPUT_PATH = 'lib/generated/retire-browser-catalog.mts';
 const OUTPUT_DIGEST_PATH = 'lib/generated/retire-browser-catalog.sha256';

@@ -1,12 +1,8 @@
 import type { CliArguments } from './arguments.mts';
 import { generateDiscoveryCandidates, type DiscoveryDependencies } from './discovery-workflow.mts';
 import EXIT_CODES from './exit-codes.mts';
-import {
-  buildCliDiscoverDocument,
-  formatDiscoverDomainList,
-  formatDiscoverJsonLines,
-  formatJsonDocument,
-} from './formatters/json.mts';
+import { buildCliDiscoverDocument, formatDiscoverDomainList, formatDiscoverJsonLines } from './formatters/json.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import { updateDiscoverySnapshot } from './discovery-snapshot.mts';
 import { formatTerminalDiscover } from './formatters/terminal.mts';
 import type { CliCommandContext } from './runner-types.mts';

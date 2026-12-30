@@ -8,10 +8,10 @@ import {
   projectBulkDnsQueryStates,
   type BulkDomainComparison,
 } from '../packages/investigation/bulk-domain-comparison.mts';
-import { relationshipObservation } from '../packages/comparison/relationship-evidence.mts';
+import { relationshipObservation } from '../packages/comparison/relationship-observation.mts';
 import { CliUsageError } from './errors.mts';
-import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
-import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
+import { canonicalSavedLookup, parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
+import { clockQualifiedDns, dnsCollectionState, lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import {
   AMBIGUOUS_REGISTRAR, completePublishedNameservers, publishedValueLimited, registrationPublications,
@@ -77,15 +77,17 @@ function sourceCoverage(document: SavedLookupDocument, availability: UnknownReco
     ['rdap', recordOrEmpty(diagnostics.rdap).status],
     ['whois', recordOrEmpty(diagnostics.whois).status],
     ['availability', recordOrEmpty(diagnostics.availability).status],
-    ['dns', recordOrEmpty(availability.dns).status],
+    ['dns', dnsCollectionState(availability.dns)],
     ['http', recordOrEmpty(availability.http).status],
     ['tls', recordOrEmpty(availability.tls).status],
   ] as const;
   return entries.map(([source, status]) => ({ source, state: sourceState(status) }));
 }
 
-export function projectLookupComparison(document: SavedLookupDocument) {
-  const availability = recordOrEmpty(document.availability);
+export function projectLookupComparison(saved: SavedLookupDocument) {
+  const document = canonicalSavedLookup(saved);
+  const retained = recordOrEmpty(document.availability);
+  const availability: UnknownRecord = { ...retained, dns: clockQualifiedDns(retained.dns, recordOrEmpty(document.diagnostics).clockIssues) };
   const registrationAssessmentSource = availability.source === 'rdap' || availability.source === 'whois' || availability.source === 'dns'
     ? availability.source : null;
   const publications = registrationPublications(document);
@@ -152,11 +154,11 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     pageTitle: text(availability.pageTitle),
     faviconHash: relationship.faviconHash,
     faviconPHash: relationship.faviconPHash,
-    faviconMatch: false,
-    faviconNearMatch: false,
+    faviconMatch: null,
+    faviconNearMatch: null,
     reusesOfficialAssets: null,
-    idnReferenceMatch: false,
-    pageBaselineMatch: false,
+    idnReferenceMatch: null,
+    pageBaselineMatch: null,
     hasActiveBrandProfile: false,
     hasPasswordField,
     hasExternalFormAction: null,
@@ -195,6 +197,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   if (!comparison) throw new CliUsageError('Lookup documents could not be compared.');
   return {
     domain: document.registrableDomain,
+    savedDomain: saved.registrableDomain,
     generatedAt: document.generatedAt,
     mode: document.mode,
     hostname,
@@ -266,8 +269,8 @@ export function compareLookupProjections(
     schema: CLI_LOOKUP_DIFF_SCHEMA,
     version: CLI_LOOKUP_DIFF_VERSION,
     generatedAt,
-    left: { domain: left.domain, generatedAt: left.generatedAt, mode: left.mode },
-    right: { domain: right.domain, generatedAt: right.generatedAt, mode: right.mode },
+    left: { domain: left.savedDomain, generatedAt: left.generatedAt, mode: left.mode },
+    right: { domain: right.savedDomain, generatedAt: right.generatedAt, mode: right.mode },
     ...(comparison.observedAt ? {
       freshnessReference: { basis: 'right_saved_lookup' as const, at: comparison.observedAt },
     } : {}),

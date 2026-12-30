@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { readBrowserLocalDataCollections, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { closedBrowserLocalCollection, readBrowserLocalDataCollections, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { createCaseDraftInventory, type CaseDraftInventoryState } from '#lib/controllers/case-draft-inventory.ts';
   import { unconfirmedCaseDrafts, subscribeCaseDraftState, type UnconfirmedCaseDraft } from '#lib/controllers/case-draft-state.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
@@ -17,7 +18,10 @@
   const currentPage = $derived(Math.min(page, Math.max(1, pageCount)));
   const entries = $derived(inventoryState.entries.slice((currentPage - 1) * pageSize, currentPage * pageSize));
   const missingCases = $derived(inventoryState.entries.filter(entry => entry.caseLabel === null).length);
-  const inventory = createCaseDraftInventory(() => readBrowserLocalDataCollections(['cases', 'case_drafts']), next => {
+  const sources = ['cases', 'case_drafts'] as const;
+  // One read needs both, so either one closes the inventory.
+  const closed = sources.some(closedBrowserLocalCollection);
+  const inventory = createCaseDraftInventory(() => readBrowserLocalDataCollections(sources), next => {
     inventoryState = next; preview = null;
   });
   onMount(() => {
@@ -40,12 +44,12 @@
       <ul>{#each warnings as warning (warning.owner)}<li>{warning.form.replaceAll('-', ' ')} · Case <code>{warning.caseId}</code></li>{/each}</ul>
     </div>
   {/if}
-  <button class="btn" type="button" disabled={inventoryState.state === 'loading'} onclick={() => { requestInventory(); void inventory.refresh(); }}>
+  {#if !closed}<button class="btn" type="button" disabled={inventoryState.state === 'loading'} onclick={() => { requestInventory(); void inventory.refresh(); }}>
     {inventoryState.state === 'loading' ? 'Reading saved drafts…' : inventoryState.state === 'idle' ? 'Read saved drafts' : 'Refresh saved drafts'}
-  </button>
+  </button>{/if}
   <div role="status" aria-live="polite">
     {#if inventoryState.state === 'loading'}<p>Reading drafts and Case references from this workspace…</p>
-    {:else if inventoryState.state === 'unavailable'}<p>Saved drafts could not be read. Their contents and count are unavailable; nothing was changed.</p>
+    {:else if closed || inventoryState.state === 'unavailable'}<p>Saved drafts could not be read. Their contents and count are unavailable; nothing was changed. {unavailableNextStep(sources, () => '')}</p>
     {:else if inventoryState.state === 'ready'}<p>{inventoryState.entries.length} saved draft{inventoryState.entries.length === 1 ? '' : 's'} · {missingCases} with an unavailable Case reference.</p>{/if}
   </div>
   {#if inventoryState.state === 'ready'}

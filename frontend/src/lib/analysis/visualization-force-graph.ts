@@ -375,12 +375,9 @@ export function projectBoundedForceGraph(
   const requestedFocusId = boundedText(options.focusNodeId, 80);
   const focusNode = candidates.find(node => node.id === requestedFocusId)
     ?? candidates.find(node => node.kind === 'target');
-  // Reserve one place for the admitted focus before applying the visual cap.
-  const nodes = (focusNode ? [focusNode, ...candidates.filter(node => node !== focusNode)] : candidates)
-    .slice(0, MAX_FORCE_GRAPH_NODES).sort((a, b) => a.id.localeCompare(b.id));
-  const nodeIds = new Set(nodes.map((node) => node.id));
+  const candidateIds = new Set(candidates.map(node => node.id));
   const seenLinks = new Set<string>();
-  const links = (Array.isArray(rawLinks) ? rawLinks : [])
+  const eligibleLinks = (Array.isArray(rawLinks) ? rawLinks : [])
     .slice(0, MAX_FORCE_GRAPH_LINKS * 2)
     .map((link, index) => ({
       id: boundedText(link?.id, 80) || `link-${index}`,
@@ -392,8 +389,8 @@ export function projectBoundedForceGraph(
     .filter((link) => {
       if (
         link.source === link.target
-        || !nodeIds.has(link.source)
-        || !nodeIds.has(link.target)
+        || !candidateIds.has(link.source)
+        || !candidateIds.has(link.target)
         || seenLinks.has(link.id)
       ) {
         return false;
@@ -401,7 +398,24 @@ export function projectBoundedForceGraph(
       seenLinks.add(link.id);
       return true;
     })
-    .sort((a, b) => a.id.localeCompare(b.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  // Admit both ends together. Sorting by node id alone can push the only
+  // relationship hub out of a dense group and leave nothing to draw.
+  const admitted = new Set<string>();
+  if (focusNode) admitted.add(focusNode.id);
+  for (const { source, target } of eligibleLinks) {
+    const needed = Number(!admitted.has(source)) + Number(!admitted.has(target));
+    if (admitted.size + needed > MAX_FORCE_GRAPH_NODES) continue;
+    admitted.add(source);
+    admitted.add(target);
+  }
+  for (const node of candidates) {
+    if (admitted.size === MAX_FORCE_GRAPH_NODES) break;
+    admitted.add(node.id);
+  }
+  const nodes = candidates.filter(node => admitted.has(node.id));
+  const links = eligibleLinks.filter(link => admitted.has(link.source) && admitted.has(link.target))
     .slice(0, MAX_FORCE_GRAPH_LINKS) satisfies ProjectedForceLink[];
 
   const groupLabels = new Map<string, string>();

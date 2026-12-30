@@ -17,6 +17,128 @@ A schema or scoring change does not automatically require a major application
 release when the deployed compatibility boundary remains intact. It must still
 bump its owning contract version, retain supported legacy readers, reject
 unsupported future versions, and document migration or comparison behaviour.
+For the CLI, the boundary remains intact only while the earlier version is still the
+[default](#defaults-and-scoring).
+
+## Keep the CLI compatible
+
+Scripts depend on the CLI for longer than one release.
+[What stays the same in 3.x](cli.md#what-stays-the-same-in-3x) is the promise to
+their authors. This section is for the people who change the CLI and review its
+releases.
+
+| Change | Patch | Minor | Major |
+| --- | --- | --- | --- |
+| Correct a result, a message or a guide | Yes | Yes | Yes |
+| Add a command, option, accepted value, JSON field, last CSV column or readable version | No | Yes, with a [record](#record-what-a-release-adds) | Yes, with a record |
+| Deprecate something | No | Yes, with a stable replacement | Yes, with a stable replacement |
+| Change a default, a written format version or the scoring model that applies by default | No | No, offer an option | Yes |
+| Remove or narrow something, or give an exit code another meaning | No | No | Yes, after its window |
+| Raise the minimum Node.js version | No | No | Yes |
+
+The checks accept a record for any later version, so the reviewer decides whether the
+increment is right. A patch adds something only if a
+[safety correction](#exception-for-safety-and-data-integrity) cannot do without it, and
+that addition is recorded like any other.
+
+### Deprecate and replace
+
+1. **Introduce the replacement first.** It is stable once a final release contains it,
+   its record holds it, and the guide shows how to move to it. Say plainly if it does
+   not cover every use. The first record that names something shows when it was
+   introduced.
+2. **Deprecate in a minor or major release,** the same one or a later one. Name the
+   replacement in the guide, in the command's help, and in a `check` entry of
+   `cli/upgrade-report.mts` for that release. The entry also names the first major
+   version that may remove the old behaviour. Nothing else changes: the deprecated
+   command line keeps its output and exit code.
+3. **Keep it for the window.** It works in every later release of the same major
+   version. The next major version may remove it only if at least one final release
+   before it offered both. Something that is first deprecated in a major version
+   stays until the one after.
+4. **Remove it only in a major release,** with an approved migration plan and an
+   `update` entry. Removing a reader of saved files also has to meet the rules of that
+   format, such as the [reviewed removal record](case-contracts.md) for Cases.
+
+### Defaults and scoring
+
+A default is everything a command does when an option is left out. That includes the
+version that it writes, the sources that it asks, its limits and its scoring model.
+Within a major version, a better default is offered as an option that people choose.
+It can become the default in the next major version, after a final release has offered
+the option.
+
+Scoring follows the same rule, because `--fail-on danger` turns a score into an exit
+code. A new model, weight or threshold is opt-in until the next major version. Raise
+the model version whenever the same evidence can give another score, and show the
+version with the result. Correcting evidence that was read wrongly is not a new model,
+but it can change a score, so it needs a `check` entry.
+
+### Runtimes
+
+No 3.x release raises the minimum Node.js version, not even when the Node.js project
+stops supporting it. A release can add tests for newer versions. It cannot stop testing
+the minimum while the package still accepts it.
+
+### Exception for safety and data integrity
+
+A minor or patch release may refuse something that an earlier one accepted, but only if
+all of this is true:
+
+- Keeping the behaviour would expose private data or credentials, let hostile input do
+  harm, lose or damage saved data, or report something as checked that was not.
+- An option is not enough, because people who do not choose it would stay at risk.
+- The change is the smallest one that removes the harm. It refuses, or reports the
+  value as unknown. It never rewrites or reinterprets data without saying so.
+- The release review names the harm, the affected commands and who approved it. An
+  `update` or `check` entry tells script authors what to do.
+
+Convenience, simpler code, speed, a changed upstream service or an outdated Node.js
+version are no reasons for an exception.
+
+An exception does not switch off the contract check, and there is no list of accepted
+breaks. If a correction cannot keep the recorded commands, options, defaults, formats
+and exit codes, it needs a major release.
+
+### Rehearse two successive minor upgrades
+
+From a 3.x checkout with the current changes already covered by a release
+record, run `npm run cli:upgrade:rehearse`. A disposable checkout replays the
+current behavioural examples, adds an accepted upgrade source in each of
+the next two simulated minors and exercises the real parser and record
+writer. Both additions must fail before recording and pass afterwards.
+Dropping the intermediate release must then fail. No simulated version,
+record, tag or package is retained.
+
+For release review, use `npm run cli:upgrade:rehearse -- --install` to run the
+private package and installed checks at all three steps. This mode needs
+access to the public package registry for clean installations. It neither
+publishes a package nor verifies the actual historical tags; the ordinary
+version and release checks still apply.
+
+### Record what a release adds
+
+Every release has to match a record of the CLI contract, so that later releases keep
+what it added. [Keep the CLI contract](getting-started.md#keep-the-cli-contract) gives
+the steps. The checks treat additions and history differently:
+
+| Check | Unrecorded addition | Records of earlier releases |
+| --- | --- | --- |
+| `npm run compatibility:check` | Allowed while the version is the one recorded last, and listed in the output | Compared with the listed digests. Needs no Git history, so it works in a shallow checkout or a source archive. |
+| `npm run version:check` | Not assessed | Compared with every reachable release tag. Needs complete history, but no installed packages. |
+| `npm run release:check` and release-candidate assembly | Refused, also for a version that is already recorded | Compared with every reachable release tag. Needs complete history and the installed packages. |
+
+A digest and its record can be edited together, so the last two checks read the
+original files from the tags. They cover everything in
+`test/fixtures/cli-release-<version>/`. From 3.0.0 on, a file that a tag holds must stay
+exactly as it is, and a release that is already tagged cannot get a record later. The
+2.14.0 record was written after that release, so the 3.0.0 tag is the first that holds
+it. Until 3.0.0 is tagged, there is nothing to compare.
+
+If a check reports a changed or missing file, restore it from the tag that the message
+names. Never edit a tagged record, its digest or the tag to make a check pass. Only a
+record that no release tag holds can be withdrawn: remove the file and its line in
+`RECORDED` together, in a reviewed change, and record the release again.
 
 ## Prepare a release
 
@@ -49,6 +171,10 @@ the failed command's output, correct the cause, then rerun the same
 the command skips the version change and reruns generation and validation.
 It never rolls back or discards other local work.
 
+A release that adds something to the CLI stops at `release:check` the first time, and
+the message lists each addition. [Record the release](#record-what-a-release-adds), then
+rerun the same command.
+
 Ordinary contribution checks use `npm run version:check`: manifest versions must
 agree, and compatibility is checked against the latest reachable public release,
 including a tag matching the current version. Dependency and application changes
@@ -59,21 +185,31 @@ permit republishing changed bytes under an existing version.
 
 - `package.json`, `package-lock.json`, and the lockfile root package agree;
 - the version is a valid semantic version without an in-manifest `v` prefix;
-- the package remains private so npm cannot publish it accidentally; and
-- the corresponding tag name would be `v<version>`; and
+- the package remains private so npm cannot publish it accidentally;
+- the corresponding tag name would be `v<version>`;
 - an existing local tag with that name does not identify different application,
-  CLI, runtime, packaged-support, dependency, or deployment inputs.
+  CLI, runtime, packaged-support, dependency, build or deployment inputs;
+- the CLI records of earlier releases are the ones that their tags hold; and
+- the CLI keeps every record, and adds nothing that is not recorded.
+
+The last point runs the CLI offline from this checkout, so install the locked
+dependencies first. Without them the check fails.
 
 The identity check requires a non-shallow checkout with complete local tag
-history. Documentation, tests, and maintainer tooling that are not shipped in
-the application or CLI do not force a version change. Changes to a packaged CLI
-guide do, because republishing different package bytes under an existing version
-is not permitted.
+history. It compares the tag with the current commit and with staged, unstaged
+and untracked files. Documentation, tests, and maintainer tooling that do not
+change what users receive do not force a version change. Changes to a packaged
+CLI guide do, because republishing different package bytes under an existing
+version is not permitted. So do changes to the tools that write the website's
+build identity, worker manifest and notices or assemble the CLI archive, to the
+compiler settings, and to the retained licences that the notices can copy. The
+local application and capture companions are assembled separately and have
+versions of their own, so a change to their packaging tools does not count.
 
 Neither check creates a tag, commit, release, deployment, or package. Publishable
-CLI candidate assembly enforces strict source identity directly, even when called
-without the release workflow. Private package checks remain available during
-contribution work.
+CLI candidate assembly enforces strict source identity and the CLI records directly,
+even when called without the release workflow. In that workflow both run before the
+publication approval. Private package checks remain available during contribution work.
 
 The separately assembled CLI candidate follows the same application version but
 does not make the root application package publishable. Before any CLI release,
@@ -87,11 +223,21 @@ This compiles the executable's bounded dependency closure, audits the archive,
 installs the exact tarball in a temporary directory, and exercises help,
 version, and offline commands across eager and lazy module loading. The
 generated manifest remains private. Its terminal summary reports remaining
-packed and unpacked archive bytes and the source-admission bytes used, the
-unchanged limit and what remains, so headroom is visible before a change reaches
-a limit. The `--json` report and release-candidate report are unchanged.
+packed and unpacked archive bytes and the source bytes used, so headroom is
+visible before a change reaches a limit. The `--json` report and
+release-candidate report are unchanged.
+
+CLI sources have three limits. Modules that are compiled into the package can
+use 8 MiB. Its documents, licences and manifests can use 512 KiB together.
+Both kinds together can use 8.5 MiB. A long guide therefore cannot use up the
+space for modules, and every file that enters the package is still read,
+hashed and counted once. The archive limits are 2 MiB packed and 16 MiB
+unpacked. Other packages keep one 8 MiB source limit. If a limit is reached,
+move code that the CLI does not run out of its import closure before you
+consider a different limit.
+
 The breakdown and five largest inputs come from the same frozen files as
-the admission counter. To compare archive bytes and entry counts against a
+the three counters. To compare archive bytes and entry counts against a
 previous release, pass `-- --compare-report path/to/cli-package-report.json`
 to the private check. This reads a local candidate report, not a registry;
 it validates the report format but does not prove publication or recover
@@ -118,6 +264,18 @@ disposable install using `--omit=optional`. Check the resolved packages on
 each platform and compare the same documents, embedded QR codes and offline
 commands. A smaller install can mean that a native renderer is missing.
 Keep the normal installation for package verification and release evidence.
+
+To compare startup time and memory, name up to four existing installations:
+
+```bash
+node tools/cli-startup.mts before=../install-before after=../install-after
+```
+
+The tool runs the same offline commands on every installation in alternating
+order and marks a command when its output or exit code differs. It installs
+nothing and makes no network requests. Times depend on what else the computer
+is doing, so compare installations in one run and repeat it before you act on
+a small difference.
 
 An explicitly approved release candidate can be assembled outside the working
 tree without performing a registry action:
@@ -241,6 +399,26 @@ nested-identifier classifications. A new local schema-like identifier cannot
 remain outside the compatibility decision simply because it was added outside
 the CLI or maintainer-tool directories.
 
+Stored data, requests and replies, and exported files each have their own version.
+Before a release changes any of them:
+
+- **Raise only the version that changed.** A change to storage alone leaves the public
+  version, its replies and its tokens as they are. Never derive one version from
+  another.
+- **Keep the 3.0 fixtures.** Do not rewrite a recorded input, reply, token or export
+  from current code to make a check pass. If current code no longer matches one, add a
+  new version with its own fixture and keep reading the old one.
+- **Check behaviour, not only shape.** Read each fixture with the new release, change
+  it, then read back what was saved.
+- **Check mixed releases.** Try an earlier page or client with the new host, and the
+  new one with an earlier host. Each pair must work or refuse before anything is
+  saved.
+- **Check meaning.** The same field must still say the same thing. A new limit on a
+  value, such as a time that is only a time of receipt or a source that was only
+  partly read, needs a version that can name it. Until then, withhold the value.
+- **Lose nothing silently.** Refuse data that a version cannot represent, before
+  saving it. Never drop, shorten or reinterpret it to make it fit.
+
 Then run the complete verification sequence from the
 [getting-started guide](getting-started.md#verification). Record exact checks
 and totals in the commit and pull-request evidence.
@@ -280,6 +458,8 @@ Before tagging, retain:
 - the verified commit and deployment identifier;
 - the previous verified version;
 - schema and migration consequences;
+- each deprecation, removal and [safety exception](#exception-for-safety-and-data-integrity)
+  in the CLI, with its approval;
 - any required environment or deployment change; and
 - the rollback target and post-rollback data compatibility.
 
@@ -288,3 +468,88 @@ an older application over newer persisted data unless its readers explicitly
 support those schema versions. If compatibility is uncertain, stop writes,
 export or back up the current local and hosted state, and resolve the migration
 path before rollback.
+
+### Upgrade from 2.14 to 3.0
+
+Release 3.0 changes how a page sends hosted monitoring changes, and how one CLI
+command treats a saved workflow. It needs no new environment setting, permission
+or encryption key.
+
+Release 3.0 reads the data below as 2.14 saved it, but 2.14 cannot read it once 3.0
+has rewritten it. If you may need to go back, make these copies first:
+
+| Data | When 3.0 rewrites it | Copy to keep |
+| --- | --- | --- |
+| Hosted monitoring state, now version 2 | At the first hosted change or scheduled check | The encrypted object, with its key and namespace. On a single host, copy the state directory after stopping the web process and the timers. |
+| Each browser or local application workspace, because Watchlists are now version 9 | When you choose **Convert and open** in the review that 3.0 shows first | A workspace backup made in 2.14, or the backup for 2.14 that the review offers, with the original files or evidence packages. For the local application, a copy of the workspace folder made while it is stopped. |
+| `monitor-tick` state file, now version 2 | When the next cycle or review is saved | The file, and the plan with its version 7 Watchlists |
+
+Release 3.0 does not convert a workspace by opening or unlocking it. It first shows
+[what changes and how to keep a way back](browser-local-data.md#review-before-an-earlier-workspace-is-converted),
+and writes nothing until you choose **Convert and open**. Every default, named and
+encrypted workspace in every browser has its own review. After the conversion,
+2.14 refuses to open that workspace, including its Cases and other saved work, but
+deletes nothing. A Watchlist export holds only the Watchlists, and a backup made
+after the conversion already uses the new format.
+
+Until it is converted, a workspace cannot be used in 3.0. **Leave unchanged** keeps
+it for 2.14, for example while you make a backup there. A workspace without saved
+records, or already in the current formats, opens directly.
+
+**Update legacy rollback copy**, under the workspace backup options, cannot
+downgrade data. It writes the current formats to local storage again, including
+Watchlist version 9, and replaces the older copy there. Use it only to return to a
+build that reads those formats, never in place of a backup made before the upgrade.
+
+To upgrade:
+
+1. Copy the hosted state and the `monitor-tick` state file before you deploy 3.0.
+   Back up important workspaces in 2.14 as well. The review in 3.0 can still
+   prepare a backup for 2.14, but unfinished Case drafts, evidence-first Cases and
+   certificate-search history are in neither backup. Save or download those first.
+2. Deploy the site and its functions from the same build. On a single host, stop
+   the web process and the timers, replace the build, then start both.
+3. Reload every open page. A 2.14 page cannot change hosted watchlists on 3.0. Its
+   request is refused before anything is saved, and it is told to reload. Until
+   then, its Refresh button reports only an invalid response. After reloading, the
+   review appears for each workspace that has not been converted.
+4. Update any other client of `/api/scheduled-monitor` to send the
+   [current command form](operations.md#optional-hosted-monitoring). Each deletion, and
+   each update that replaces a watchlist's `entry`, must also return the watchlist's
+   [`contentToken`](operations.md#content-tokens) as `expectedContent`. Without it the
+   change is refused and nothing is saved. An update of only the name, interval or
+   enabled state may omit it.
+5. Update the CLI together with the site. In 2.14, `monitor-tick` exits `3` for a plan
+   that holds a version 9 Watchlist, whatever the version of its state file. With a
+   plan that it can read, it exits `2` for a version 2 state file.
+6. Check your scripts. `whoisleuth doctor --upgrade-from 2.14.0` lists the
+   confirmed changes that affect scripts, with an offline example of each. See
+   [Check scripts after an upgrade](cli.md#check-scripts-after-an-upgrade). Two of
+   them are easy to miss:
+   - `workflow-run` with `--output <file> --force` but no `--json` now exits `2`
+     and leaves the file alone when it holds a saved workflow. Release 2.14
+     replaced it with a text report. Add `--json` to keep a file that can be
+     resumed, or write the text report to another file.
+   - The nameserver review from `review-evidence` is now version 2. It adds what
+     the names share, and reports the addresses of a partial observation as
+     `unknown` instead of `ready`. Its input is still version 1 and its exit codes
+     are unchanged. Update a reader that accepts only version 1.
+
+To return to 2.14:
+
+1. Stop hosted writes: set `WHOISLEUTH_SCHEDULED_MONITORING=0` and redeploy. On a
+   single host, stop the web process and the timers.
+2. Restore the copied hosted state, or choose an unused namespace and schedule the
+   watchlists again. Without either, 2.14 reports hosted monitoring as unavailable
+   and leaves the newer state as it is. Checks and reviews made in 3.0 are not in
+   the earlier copy.
+3. Deploy 2.14 with its original key, then enable monitoring again.
+4. Reload every open page. A 3.0 page cannot change hosted watchlists on 2.14. The
+   request is refused before anything is saved, and the page asks for a reload.
+5. A workspace that was left unchanged opens in 2.14 as before. For each browser
+   workspace that was converted, import its backup for 2.14 into an empty workspace
+   in a separate browser profile. 2.14 refuses the converted workspace even if
+   nothing was edited in it. The converted workspace stays in the original profile,
+   where 3.0 can still open it. Work done in 3.0 is not in the backup. For the local
+   application, open the copied folder instead.
+6. Use the copied `monitor-tick` state file and plan with the 2.14 CLI.

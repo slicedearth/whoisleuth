@@ -24,12 +24,12 @@ function caseStore(count = 2, pins = 1) {
   })));
 }
 
-async function seed(page: Page, entries = {}, fixedClock = true) {
+async function seed(page: Page, entries = {}, fixedClock = true, view: 'watchlists' | 'relationships' = 'watchlists') {
   if (fixedClock) await page.clock.setFixedTime(NOW);
   await migrateLegacyBrowserData(page, {
     'whois-rdap-cases-v1': caseStore(), ...entries,
-  }, { clearStorage: true, destination: '/monitor?view=watchlists' });
-  await expect(page.getByRole('tab', { name: /^Watchlists/u })).toHaveAttribute('aria-selected', 'true');
+  }, { clearStorage: true, destination: `/monitor?view=${view}` });
+  await expect(page.getByRole('tab', { name: view === 'watchlists' ? /^Watchlists/u : /^Relationships/u })).toHaveAttribute('aria-selected', 'true');
 }
 
 test('review history links exact retained decisions and missing associations without collecting or changing saved evidence', async ({ page }, testInfo) => {
@@ -139,7 +139,8 @@ test('a pending review read stays loading after the other timeline collections a
   await seed(page, {
     'whois-rdap-cases-v1': JSON.parse(serializeCaseStore([record])),
     'whoisleuth-analyst-review-state-v1': currentBrowserLocalDocument('analyst_review_state', { records: state.records }),
-  });
+    // Relationships is the first view because it does not read saved decisions.
+  }, true, 'relationships');
   // Hold only this record's integrity verification, after migration. Native
   // database transactions and every other collection continue normally.
   const gate = await page.evaluateHandle((marker) => {
@@ -155,8 +156,7 @@ test('a pending review read stays loading after the other timeline collections a
     return { get held() { return held; }, release, restore() { release(); crypto.subtle.digest = original; } };
   }, rationale);
   try {
-    await openConsoleView(page, 'relationships');
-    await expect(page.getByRole('tab', { name: /^Relationships/u })).toHaveAccessibleName('Relationships 0 saved');
+    await expect(page.getByRole('tab', { name: /^Relationships/u })).toHaveAccessibleName('Relationships 0 relationship groups');
     await openConsoleView(page, 'inbox');
     await expect.poll(() => gate.evaluate((control) => control.held)).toBe(true);
     const gaps = page.getByRole('region', { name: 'Evidence gaps', exact: true });
@@ -177,7 +177,7 @@ test('a pending review read stays loading after the other timeline collections a
 });
 
 test('an unreadable review collection cannot produce an apparently complete activity timeline', async ({ page }) => {
-  await seed(page);
+  await seed(page, {}, true, 'relationships');
   await failBrowserLocalCollectionReads(page, 'analyst_review_state');
   await openConsoleView(page, 'timeline');
   await expect(page.getByRole('tab', { name: /^Timeline/u })).toHaveAccessibleName('Timeline count unavailable');
@@ -266,7 +266,8 @@ async function workerProbe(page: Page) {
 }
 
 test('held preparation is not an empty result and switching views cancels it without accepting late evidence', async ({ page }) => {
-  await seed(page);
+  // Enough evidence that the timeline and the evidence gaps are both prepared by a worker.
+  await seed(page, { 'whois-rdap-cases-v1': caseStore(6, 40) });
   const probe = await workerProbe(page);
   const held = await holdNextWorker(page);
   try {
@@ -276,14 +277,14 @@ test('held preparation is not an empty result and switching views cancels it wit
     await expect(page.getByRole('region', { name: 'Investigation timeline', exact: true })).toHaveCount(0);
     await expect(page.getByRole('tab', { name: /^Timeline/u })).toHaveAccessibleName('Timeline count loading');
     await openConsoleView(page, 'inbox');
-    await expect(page.getByRole('region', { name: 'Evidence gaps', exact: true })).toContainText('2 evidence gaps to review');
+    await expect(page.getByRole('region', { name: 'Evidence gaps', exact: true })).toContainText('240 evidence gaps to review');
     await expect.poll(async () => (await probe.evaluate((value) => value.read())).operations[0]?.terminatedAt ?? 0).toBeGreaterThan(0);
     held.release();
     await openConsoleView(page, 'watchlists');
     await expect(page.getByRole('tab', { name: /^Watchlists/u })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('region', { name: 'Investigation timeline', exact: true })).toHaveCount(0);
     await openConsoleView(page, 'timeline');
-    await expect(page.getByRole('region', { name: 'Investigation timeline', exact: true })).toContainText('2 retained events');
+    await expect(page.getByRole('region', { name: 'Investigation timeline', exact: true })).toContainText('240 retained events');
     const operations = (await probe.evaluate((value) => value.read())).operations;
     expect(operations.map((operation) => operation.kind)).toEqual(['timeline', 'debt', 'timeline']);
     expect(operations[0]?.repliedAt).toBe(0);

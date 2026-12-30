@@ -173,12 +173,16 @@
     selected = next;
     preview = null;
   }
-  function reuseReason() {
+  async function reuseReason() {
     const text = reasonSourceRow?.lifecycle.decision?.rationale;
     if (busy || disabled || !ready || !chosen.length || !text || text.length > MAX_CANDIDATE_TEXT) return;
     reason = text;
     message = 'Earlier wording copied into the editable reason. No decision was saved.';
-    reasonInput.focus();
+    const field = reasonInput;
+    field.focus({ preventScroll: true });
+    // The confirmation above the form can move the focused field after the copy.
+    await tick();
+    if (document.activeElement === field) field.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
   function showPreview() {
     preview = null;
@@ -399,7 +403,7 @@
         <p>{inspectedRow.lifecycle.reason}</p>
         {#if inspectedRow.trackedIn.length}<p>Tracked for this Brand in: {inspectedRow.trackedIn.join(', ')}.</p>{/if}
         {#if cases}<CasePriorSightings records={cases} hostname={inspectedRow.candidate.domain} includeCaseDomain />{/if}
-        {#if inspectedRow.declaration}<p>{inspectedRow.declaration}; not a safety verdict.</p>{/if}
+        {#if inspectedRow.declaration}<p>{inspectedRow.declaration}.</p>{/if}
         <h4>Next step</h4>
         <p>Use the selection below to shortlist, record a review decision or preview a Watchlist handoff. Inspection makes no target request.</p>
         <button class="btn" type="button" onclick={() => inspectedRow && toggle(inspectedRow.candidate.domain, !selected.has(inspectedRow.candidate.domain))} disabled={busy || disabled || !ready}>{selected.has(inspectedRow.candidate.domain) ? 'Remove inspected domain from selection' : 'Select inspected domain for review'}</button>
@@ -432,7 +436,7 @@
         {/if}
       {:else}<p>No earlier reasons are retained for this Brand’s current candidates. A reason becomes reusable after you explicitly save a candidate review.</p>{/if}
     </details>
-    <label>Reason<textarea bind:this={reasonInput} bind:value={reason} maxlength={MAX_CANDIDATE_TEXT} rows="2"></textarea></label>
+    <label>Reason<textarea bind:this={reasonInput} bind:value={reason} maxlength={MAX_CANDIDATE_TEXT} rows="3"></textarea></label>
     <label>Next review / expiry date (UTC)<input type="date" bind:value={reviewDate} /></label>
     <div class="toolbar"
       ><button class="btn" onclick={() => void shortlist()} disabled={!chosen.length}
@@ -561,7 +565,7 @@
     border-bottom: 1px solid var(--border);
     padding: .75rem .5rem;
   }
-  .candidate-queue article label { grid-column: 1 / -1; }
+  .candidate-queue article label { grid-column: 1 / -1; min-height: 32px; cursor: pointer; }
   .candidate-queue article span { color: var(--muted); font-size: var(--text-xs); align-self: center; }
   .candidate-queue button { min-height: 44px; }
   .candidate-review fieldset {

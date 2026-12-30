@@ -46,27 +46,38 @@ investigation request, requires no sign-in and writes no console workspace data.
 Use the same example file in the console or the terminal to see whether the
 original evidence supports a saved claim.
 
-Try the CLI without setting up a server. With Node.js 24 or later and npm:
+### Command line
+
+Use Node.js 24 or later and npm. Install once:
 
 ```bash
-npm install --global --ignore-scripts @slicedearth/whoisleuth-cli
-whoisleuth doctor
-whoisleuth lookup example.test --plan
+npm install -g --ignore-scripts @slicedearth/whoisleuth-cli
 ```
 
-Installation downloads the package. The next two commands run offline:
-`doctor` checks the local runtime and the plan lists the sources a Lookup
-would contact. No domain is queried. Prefer not to install globally?
+Open the launcher in an interactive terminal:
 
 ```bash
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth lookup example.test --plan --json
+whoisleuth
 ```
+
+Type to filter, then press Enter to choose a task. To exit, type `q` and
+press Enter. If your terminal shows help instead, run a command directly.
+
+**Alternatively**, try the help without a global install:
+
+```bash
+npx --ignore-scripts @slicedearth/whoisleuth-cli --help
+```
+
+Both installation and npx can download the package. The help itself is offline.
+
+After installation, run `whoisleuth example.test --plan` to see which sources
+would be contacted without sending a query.
 
 Read the [first commands](docs/cli.md#first-commands) to compare saved files
 without collecting again. The [CLI guide](docs/cli.md) also covers
-[recovering a failed save](docs/cli.md#recover-a-failed-save) and
-[specialist reviews](docs/cli.md#specialist-reviews-and-local-tools).
+[recovering a failed save](docs/cli-lookup.md#recover-a-failed-save) and
+[specialist reviews](docs/cli-specialist.md).
 For a local development server and browser tests, use
 [Development setup](docs/getting-started.md).
 
@@ -101,7 +112,8 @@ The separate [local application](packages/local-application/README.md) can be
 assembled locally as an installable archive; it is not a published npm package.
 It runs the console on loopback, keeping records, drafts and original files in
 a selected plaintext folder instead of IndexedDB. Encrypted portable backups
-remain separate.
+remain separate. [Compare the ways to run WHOISleuth](https://www.whoisleuth.com/cli#choose-mode)
+before choosing one.
 
 ## Privacy and safety
 

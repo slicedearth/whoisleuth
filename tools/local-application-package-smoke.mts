@@ -81,5 +81,13 @@ try {
   assert.deepEqual((await readdir(workspace)).sort(), entries);
   assert.deepEqual(await readFile(path.join(workspace, 'workspace.sqlite')), file);
   checks.push('workspace preflight exits without a server, private output or workspace changes');
+  const contents = spawnSync(process.execPath, ['--import', pathToFileURL(guard).href, executable, '--workspace', workspace, '--check-contents'],
+    { cwd: temporary, encoding: 'utf8', timeout: 30_000, maxBuffer: 16_384 });
+  assert.equal(contents.error, undefined); assert.equal(contents.status, 0); assert.equal(contents.stderr, '');
+  assert.match(contents.stdout, /^Cases: 1 record$/mu);
+  assert.ok(!contents.stdout.includes(workspace) && !contents.stdout.includes(record.id) && !contents.stdout.includes(record.domain));
+  assert.deepEqual((await readdir(workspace)).sort(), entries);
+  assert.deepEqual(await readFile(path.join(workspace, 'workspace.sqlite')), file);
+  checks.push('workspace contents check verifies saved collections without private output or workspace changes');
   process.stdout.write(JSON.stringify(checks) + '\n');
 } finally { await instance?.close(); await rm(temporary, { recursive: true, force: true }); }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildBrandPostureCalendar } from '../frontend/src/lib/analysis/brand-posture-calendar.ts';
+import { brandChangeWindowHref, brandChangeWindows, buildBrandPostureCalendar } from '../frontend/src/lib/analysis/brand-posture-calendar.ts';
 
 const NOW = '2026-07-01T00:00:00.000Z';
 const baseline = (domain: string, extra: Record<string, unknown> = {}) => ({
@@ -49,4 +49,25 @@ test('reports each domain’s latest observed controls and keeps missing or ambi
   assert.equal(rows['no-baseline.example']!.observation, 'none', 'official domains without saved settings still appear');
   assert.equal(calendar.domains.length, 4);
   assert.throws(() => buildBrandPostureCalendar({ desiredPostureBaselines: [], protectionAttestations: [] }, 'later'));
+});
+
+test('orders change windows by what can be compared now and leaves unreadable dates out', () => {
+  const window = (id: string, startsAt: string, endsAt: string) => ({ id, startsAt, endsAt, summary: id });
+  const windows = brandChangeWindows({ desiredPostureBaselines: [
+    baseline('a.example', { approvedChangeWindows: [
+      window('next-month', '2026-08-01T00:00:00.000Z', '2026-08-02T00:00:00.000Z'),
+      window('long-ago', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z'),
+      window('tomorrow', '2026-07-02T00:00:00.000Z', '2026-07-03T00:00:00.000Z'),
+      window('reversed', '2026-07-03T00:00:00.000Z', '2026-07-02T00:00:00.000Z'),
+      window('undated', 'soon', '2026-07-02T00:00:00.000Z'),
+    ] }),
+    baseline('b.example', { approvedChangeWindows: [
+      window('last-week', '2026-06-20T00:00:00.000Z', '2026-06-21T00:00:00.000Z'),
+      window('now', '2026-06-30T00:00:00.000Z', NOW),
+    ] }),
+  ] }, NOW);
+  assert.deepEqual(windows.map(item => [item.window.id, item.state]), [
+    ['now', 'active'], ['last-week', 'ended'], ['long-ago', 'ended'], ['tomorrow', 'upcoming'], ['next-month', 'upcoming'],
+  ]);
+  assert.equal(new URL(brandChangeWindowHref(windows[0]!.key), 'https://console.example').searchParams.get('change-window'), 'b.example:now');
 });

@@ -1,6 +1,7 @@
 import { caseDraftFields, replaceCaseDraft, removeCaseDraft } from '../../../../packages/cases/case-drafts.mts';
 import type { CaseDraftFields, CaseDraftRecord, CaseDraftStore, CaseDraftReceipt } from '../../../../packages/contracts/case-drafts.mts';
-import { failedLocalMutationOutcome } from '../local-mutation-outcome.ts';
+import { isClosedSection } from '../local-context-load.ts';
+import { failedLocalMutationOutcome, isReadOnlyRefusal } from '../local-mutation-outcome.ts';
 
 export type DraftStorage = Readonly<{
   read: () => Promise<CaseDraftStore>;
@@ -26,15 +27,18 @@ export function restoreCaseDraftFields<T extends CaseDraftFields>(
   return { ...structuredClone(initial), ...candidate } as T;
 }
 export type CaseDraftRecoveryState = Readonly<{
-  status: 'idle' | 'pending' | 'saved' | 'error' | 'unknown';
+  /** `read_only` is a save that this workspace refuses while it is open, so the same save cannot succeed later. */
+  status: 'idle' | 'pending' | 'saved' | 'error' | 'read_only' | 'unknown';
   message: string;
   readError: string | null;
+  /** The saved drafts stay closed while this workspace is open, so another read cannot succeed. */
+  readClosed: boolean;
   candidates: readonly CaseDraftRecord[];
   busy: boolean;
   edited: boolean;
 }>;
 export const INITIAL_CASE_DRAFT_RECOVERY_STATE: CaseDraftRecoveryState = Object.freeze({
-  status: 'idle', message: '', readError: null, candidates: Object.freeze([]), busy: false, edited: false,
+  status: 'idle', message: '', readError: null, readClosed: false, candidates: Object.freeze([]), busy: false, edited: false,
 });
 
 /** One form owns its buffer; the shared provider owns every persistent write. */
@@ -71,6 +75,8 @@ export function createCaseDraftRecovery(options: Readonly<{
       options.onInvalidate?.();
       clearTimeout(timer);
       emit({ status: 'unknown', message: 'The write may have succeeded, but could not be confirmed. Keep this form open to copy any unsaved text, then reload and review saved records before another change.' });
+    } else if (isReadOnlyRefusal(cause)) {
+      emit({ status: 'read_only', message: `${cause.message} This draft is only on this page, so copy what you need before you leave it.` });
     } else emit({ status: 'error', message: options.retention === 'document'
       ? 'This practice draft could not be retained. Keep the form open and retry.'
       : 'This form could not be saved for recovery. Keep it open and retry; existing drafts were not replaced.' });
@@ -83,9 +89,10 @@ export function createCaseDraftRecovery(options: Readonly<{
     try {
       const store = await options.storage.read();
       if (destroyed) return;
-      emit({ readError: null, candidates: store.records.filter(item => item.caseId === options.caseId && item.form === options.form && item.id !== identity?.id) });
-    } catch {
-      if (!destroyed) emit({ readError: 'Saved recovery drafts could not be read. Their current contents are unavailable.' });
+      emit({ readError: null, readClosed: false, candidates: store.records.filter(item => item.caseId === options.caseId && item.form === options.form && item.id !== identity?.id) });
+    } catch (cause) {
+      const readClosed = isClosedSection(cause);
+      if (!destroyed) emit({ readClosed, readError: `Saved recovery drafts could not be read. ${readClosed && cause instanceof Error ? cause.message : 'Their current contents are unavailable.'}` });
     }
   }
 
@@ -160,6 +167,7 @@ export function createCaseDraftRecovery(options: Readonly<{
       await refresh();
     } catch (cause) {
       if (failedLocalMutationOutcome(cause) === 'unknown') failure(cause);
+      else if (isReadOnlyRefusal(cause)) emit({ status: 'read_only', message: cause.message });
       else emit({ status: 'error', message: 'The draft could not be discarded, or changed in another tab. It has not been replaced.' });
     }
     finally {

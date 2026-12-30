@@ -6,7 +6,10 @@ import { BULK_SESSION_SCHEMA, BULK_SESSION_SCHEMA_VERSION } from '../packages/co
 import { MAX_BULK_SESSIONS } from '../packages/workspace/bulk-session-model.mts';
 import { RISK_MODEL_VERSION } from '../packages/analysis/risk-scoring.mts';
 import { richBulkSessionStore } from '../test/bulk-session-fixture.mts';
-import { currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { fullWatchlists } from './watchlist-storage-fixtures';
+import { packWatchlistStore } from '../packages/workspace/watchlist-store.mts';
+import { currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBulkFilters, openBulkOutput, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { deleteWatchlist, savedWatchlist } from './console-navigation';
 
 // Saved Bulk sessions, provenance, resumption and cancellation coverage.
 
@@ -94,9 +97,9 @@ test('saved Bulk results retain admitted targets and mode after next-run draft e
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
   await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await page.getByLabel('Domains', { exact: true }).fill('next-draft.example');
-  const mode = page.getByRole('combobox', { name: 'Scan mode', exact: true });
-  await mode.selectOption('fast');
-  await expect(mode).toHaveValue('fast');
+  const mode = page.getByRole('radio', { name: 'Fast', exact: true });
+  await mode.check();
+  await expect(mode).toBeChecked();
   await page.getByRole('button', { name: 'Update saved session', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: `Updated ${session.name}.` })).toBeVisible();
   const actual = (await readBrowserLocalCollection(page, 'bulk_sessions', { minimumRecords: 1 })).records[0]!.value;
@@ -143,7 +146,7 @@ test('older saved Bulk results cannot replace a later Monitor check', async ({ p
   });
   await openBulkWorkspaceTools(page);
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   const previous = (await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 })).records;
   await page.getByLabel('Watchlist name', { exact: true }).fill('Review');
   await page.getByRole('button', { name: 'Save to Monitor', exact: true }).click();
@@ -170,6 +173,7 @@ test('Monitor review conserves scoped membership and rejects stale replacement c
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'Select matched', exact: true }).click();
   await expect(page.getByText('1 selected in the filtered set')).toBeVisible();
+  await openBulkOutput(page);
   await page.getByLabel('Watchlist name', { exact: true }).fill('Review');
   await page.getByRole('button', { name: 'Save selected', exact: true }).click();
   const review = page.getByRole('region', { name: 'Review Monitor membership' });
@@ -191,12 +195,33 @@ test('Monitor review conserves scoped membership and rejects stale replacement c
   try {
     await peer.goto('/monitor?view=watchlists');
     peer.once('dialog', dialog => dialog.accept());
-    await peer.getByRole('row', { name: /Review/u }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await deleteWatchlist(peer, 'Review');
     await expect.poll(async () => (await readBrowserLocalCollection(peer, 'watchlists')).records.length).toBe(0);
     await review.getByRole('button', { name: 'Confirm snapshot replacement', exact: true }).click();
     await expect(page.locator('.save-watchlist').getByRole('status')).toContainText('changed after review');
     expect((await readBrowserLocalCollection(page, 'watchlists')).records).toHaveLength(0);
   } finally { await peer.close(); }
+});
+
+test('Monitor review says that a save would be refused, does not offer it, and keeps the saved lists', async ({ page }) => {
+  const session = richBulkSessionStore(1).sessions[0]!;
+  await migrateLegacyBrowserData(page, {
+    'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]),
+    'whois-rdap-watchlist-v1': currentBrowserLocalDocument('watchlists', packWatchlistStore(fullWatchlists())),
+  });
+  await openBulkWorkspaceTools(page);
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
+  await openBulkOutput(page);
+  const before = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
+  await page.getByLabel('Watchlist name', { exact: true }).fill('One more');
+  await page.getByRole('button', { name: 'Save to Monitor', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Review Monitor membership' });
+  await expect(review.getByRole('status')).toContainText('This save would be refused.');
+  for (const width of [320, 1280]) { await page.setViewportSize({ width, height: 844 }); await expectNoHorizontalOverflow(page); }
+  await expect(review.getByRole('button', { name: 'Confirm snapshot replacement', exact: true })).toBeDisabled();
+  await review.getByRole('button', { name: 'Cancel Monitor save', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  expect(await readBrowserLocalCollection(page, 'watchlists')).toEqual(before);
 });
 
 test('confirmed Monitor replacement survives reload and prepares only the reviewed active members', async ({ page }) => {
@@ -211,7 +236,7 @@ test('confirmed Monitor replacement survives reload and prepares only the review
   });
   await openBulkWorkspaceTools(page);
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   await page.getByLabel('Watchlist name', { exact: true }).fill('Review');
   await page.getByRole('button', { name: 'Save to Monitor', exact: true }).click();
   const review = page.getByRole('region', { name: 'Review Monitor membership' });
@@ -224,8 +249,8 @@ test('confirmed Monitor replacement survives reload and prepares only the review
   expect(saved.results.map(row => row.domain)).toEqual(session.domains);
   await page.goto('/monitor?view=watchlists');
   await page.reload();
-  const row = page.getByRole('row', { name: /Review/ });
-  await expect(row.getByRole('cell').first()).toHaveText('1');
+  const row = savedWatchlist(page, 'Review');
+  await expect(row).toContainText(/1\s*domain/u);
   await row.getByRole('button', { name: 'Rescan in Bulk' }).click();
   await expect(page).toHaveURL(/\/bulk\?source=watchlist&handoff=[0-9a-f]{32}$/u);
   await expect(page.getByLabel('Domains', { exact: true })).toHaveValue(session.domains.join('\n'));
@@ -328,7 +353,7 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
   await expect(page.getByRole('status').filter({ hasText: 'Saved Baseline review.' })).toBeVisible();
 
   availability = 'available';
-  await page.getByRole('button', { name: 'Scan 1 domain' }).click();
+  await page.getByRole('button', { name: 'Scan again', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Completed 1 of 1 lookups.' })).toBeVisible();
   await page.getByLabel('Session name').fill('Later review');
   await page.getByRole('button', { name: 'Save current session' }).click();
@@ -348,11 +373,11 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
     risk: 6,
     riskModelVersion: RISK_MODEL_VERSION,
     trusted: null,
-    faviconMatch: false,
-    faviconNearMatch: false,
-    reusesOfficialAssets: false,
-    idnReferenceMatch: false,
-    pageBaselineMatch: false,
+    faviconMatch: null,
+    faviconNearMatch: null,
+    reusesOfficialAssets: null,
+    idnReferenceMatch: null,
+    pageBaselineMatch: null,
     hasActiveBrandProfile: false,
   });
   expect(baseline?.results[0]?.riskFactors).toContainEqual({
@@ -382,8 +407,11 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
   await expect(page.locator('.results-table tbody tr')).toHaveCount(1);
   await page.getByRole('group', { name: 'Bulk result view' }).getByRole('button', { name: 'List', exact: true }).click();
   const restoredRisk = page.locator('.results-table tbody tr').first().locator('td[data-label="Risk"]');
-  await expect(restoredRisk).toContainText('Lower');
-  await restoredRisk.getByRole('button', { name: /Risk factors/u }).click();
+  await expect(restoredRisk).toContainText('Low priority');
+  const factors = restoredRisk.getByRole('button', { name: 'Risk factors for priority.invalid: Low priority', exact: true });
+  await expect(factors).toHaveAttribute('aria-expanded', 'false');
+  await factors.press('Enter');
+  await expect(factors).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('region', { name: /Risk explanation for/u })).toContainText('6/100');
   await expect(page.getByRole('status').filter({ hasText: /Loaded Baseline review/ })).toBeVisible();
 });
@@ -585,7 +613,7 @@ test('an unavailable Profile context stays inconclusive in Bulk rows, sessions, 
   await selectBulkResultView(page, 'Review');
   await page.getByLabel('Monitor list for the current row').fill('Unavailable context review');
   await expect(page.getByRole('button', { name: 'Save current to Monitor' })).toBeDisabled();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   await expect(page.getByRole('button', { name: 'Save to Monitor' })).toBeDisabled();
 
   const csvPromise = page.waitForEvent('download');
@@ -707,7 +735,7 @@ test('aggregate Monitor saves are atomic when one settled row lacks ready profil
   await openBulkWorkspaceTools(page);
   await page.locator('article', { hasText: 'Mixed profile context' }).getByRole('button', { name: 'Load' }).click();
   await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   await page.getByLabel('Watchlist name').fill('Atomic review');
   const saveAll = page.getByRole('button', { name: 'Save to Monitor', exact: true });
   await expect(saveAll).toBeDisabled();
@@ -720,7 +748,9 @@ test('aggregate Monitor saves are atomic when one settled row lacks ready profil
   await expect(page.locator('.save-watchlist').getByRole('status')).toContainText('Nothing was saved. 1 target row has unevaluated Brand Profile context');
   expect((await readBrowserLocalCollection(page, 'watchlists')).records).toHaveLength(0);
 
+  await openBulkFilters(page);
   await page.getByRole('button', { name: 'Select matched' }).click();
+  await openBulkOutput(page);
   await expect(page.getByText(/1 selected row is excluded because Brand Profile context is unavailable/u)).toBeVisible();
   const saveSelected = page.getByRole('button', { name: 'Save selected', exact: true });
   await expect(saveSelected).toBeDisabled();
@@ -769,7 +799,9 @@ test('leaving a paused scan retains every settled result and releases paused wor
   await expect(page.getByRole('status').filter({ hasText: 'Stopped after 1 of 13 lookups when you left Bulk.' })).toBeVisible();
 });
 
-test('a comparison evidence link opens the exact retained row on its page and returns with the comparison focus intact', async ({ page }, testInfo) => {
+test('a comparison evidence link opens the exact retained row on its page and returns with the comparison focus intact', async ({ page, browserName }, testInfo) => {
+  // On macOS, WebKit uses Option–Tab to include every control in native keyboard navigation.
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   // 150 retained results sorted by domain put the second compared result on page 2.
   const session = richBulkSessionStore(150).sessions[0]!;
   const [first, last] = [session.results[0]!.domain, session.results.at(-1)!.domain];
@@ -799,7 +831,7 @@ test('a comparison evidence link opens the exact retained row on its page and re
   await expect(row.getByRole('status')).toHaveText('Shown from the domain comparison on page 2. Filters and sort are unchanged.');
   await expect(page.getByRole('navigation', { name: 'Bulk result pages' })).toContainText('Page 2 of 2');
   await expect(page.getByRole('combobox', { name: 'Desktop result sort', exact: true })).toHaveValue('domain');
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(nextControl);
   const back = row.getByRole('button', { name: 'Return to comparison' });
   await expect(back).toBeFocused();
   for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
@@ -856,7 +888,9 @@ test('a comparison evidence link opens the exact retained row on its page and re
   await expectNoHorizontalOverflow(page);
 });
 
-test('a compared result outside the current filters is named, shown only on request, and a replaced result is never opened', async ({ page }, testInfo) => {
+test('a compared result outside the current filters is named, shown only on request, and a replaced result is never opened', async ({ page, browserName }, testInfo) => {
+  // On macOS, WebKit uses Option–Tab to include every control in native keyboard navigation.
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   const session = richBulkSessionStore(2).sessions[0]!;
   session.results[1] = { ...session.results[1]!, registrar: 'Other Registrar' };
   await migrateLegacyBrowserData(page, { 'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]) });
@@ -879,7 +913,7 @@ test('a compared result outside the current filters is named, shown only on requ
   await expect(note).toBeFocused();
   await expect(note).toHaveText('item0001.example from the domain comparison is outside the current filters. Filters, sort, saved views and the shortlist are unchanged.');
   await expect(page.locator('#bulk-result-1')).toHaveCount(0);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(nextControl);
   await expect(page.getByRole('button', { name: 'Show only this result' })).toBeFocused();
   await page.keyboard.press('Enter');
   const row = page.locator('#bulk-result-1');
@@ -887,13 +921,19 @@ test('a compared result outside the current filters is named, shown only on requ
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(row.getByRole('status')).toHaveText('Shown on its own from the domain comparison. It is outside the current filters, which are unchanged.');
   await expect(registrar.locator('option:checked')).toHaveText('Example Registrar');
+  await row.getByRole('checkbox', { name: 'Mark item0001.example', exact: true }).check();
+  for (const [label, state] of [['Mark reviewed', 'reviewed'], ['Defer', 'deferred']] as const) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await expect.poll(async () => (await readBrowserLocalCollection(page, 'bulk_review')).records.map(record => record.value))
+      .toMatchObject([{ kind: 'row', domain: 'item0001.example', state }]);
+  }
   for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-comparison-outside-${width}-${theme}.png`) });
   }
-  await row.focus(); await page.keyboard.press('Tab');
+  await row.focus(); await page.keyboard.press(nextControl);
   await expect(row.getByRole('button', { name: 'Return to comparison' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(opener).toBeFocused();

@@ -4,13 +4,8 @@ import type {
   LookupEvidenceQualityMatrix,
   LookupTaskView,
 } from './lookup-artefact-inputs.mts';
-import {
-  DECISION_FACT_PRESENTATION_LABELS,
-  projectDecisionFacts,
-  type DecisionFact,
-  type DecisionFactProjection,
-  type DecisionFactProjectionSet,
-} from '../evidence/decision-fact.mts';
+import { DECISION_FACT_PRESENTATION_LABELS, projectDecisionFacts } from '../evidence/decision-fact.mts';
+import type { DecisionFact, DecisionFactProjection } from '../evidence/decision-fact-types.mts';
 import {
   PUBLIC_LOOKUP_INVESTIGATION_BRIEF_VERSION,
   LOOKUP_INVESTIGATION_BRIEF_SCHEMA,
@@ -18,6 +13,8 @@ import {
   MAX_LOOKUP_INVESTIGATION_BRIEF_BYTES,
   SUPPORTED_LOOKUP_INVESTIGATION_BRIEF_VERSIONS,
 } from '../contracts/investigation-portability.mts';
+import type { LookupInvestigationBrief } from './lookup-investigation-brief-types.mts';
+export type { LookupInvestigationBrief } from './lookup-investigation-brief-types.mts';
 
 export {
   PUBLIC_LOOKUP_INVESTIGATION_BRIEF_VERSION,
@@ -26,33 +23,6 @@ export {
   MAX_LOOKUP_INVESTIGATION_BRIEF_BYTES,
   SUPPORTED_LOOKUP_INVESTIGATION_BRIEF_VERSIONS,
 };
-
-export type LookupInvestigationBrief = Readonly<{
-  schema: typeof LOOKUP_INVESTIGATION_BRIEF_SCHEMA;
-  schemaVersion: typeof LOOKUP_INVESTIGATION_BRIEF_VERSION;
-  generatedAt: string;
-  target: string;
-  targetType: string;
-  task: LookupTaskView;
-  taskLabel: string;
-  question: string;
-  summary: string;
-  observation: Readonly<{
-    observedAt: string | null;
-    evidenceAgeDays: number | null;
-    completeSources: number;
-    limitedSources: number;
-    freshnessPolicy: LookupEvidenceQualityMatrix['freshnessPolicy'];
-  }>;
-  decisionFacts: DecisionFactProjectionSet;
-  relationships: Readonly<{
-    nodes: number;
-    edges: number;
-    truncated: boolean;
-    kinds: readonly string[];
-  }>;
-  limitations: readonly string[];
-}>;
 
 type BuildLookupInvestigationBriefInput = Readonly<{
   generatedAt?: string;

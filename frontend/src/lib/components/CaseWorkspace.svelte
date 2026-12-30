@@ -8,6 +8,7 @@
   import { currentBrowserWorkspaceId } from '#lib/browser-workspace-context.ts';
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '#lib/appearance.ts';
 import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { registerAnalystUndo } from '#lib/analyst-undo.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import { CalibrationExportWorkspace } from '#lib/controllers/calibration-export-workspace.ts';
@@ -15,6 +16,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { preloadBestEffort } from '#lib/idle-preload.ts';
   import { readCaseNavigationContext, selectConsoleCase, recordVisitedConsoleCase } from '#lib/console-workflow-state.ts';
   import { monitorRouteKey, monitorRouteTarget } from '#lib/controllers/monitor-route-controller.ts';
+  import { recheckPlanQuestions } from '#lib/analysis/case-recheck-questions.ts';
+  import { reviewClock } from '#lib/review-clock.ts';
   import { caseSavedNotesAnchor, caseSavedNotesHref, caseSourcePinNavigationId, caseWorkspaceHref, caseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
   import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
   import type { CaseIncidentInput } from '../analysis/case-model.ts';
@@ -48,6 +51,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import {
     CASE_DISPOSITIONS,
     CASE_STATUSES,
+    caseStatusIsClosed,
     dispositionLabel,
     statusLabel,
   } from '../../../../packages/cases/case-record-decisions.mts';
@@ -55,6 +59,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import CaseWorkspaceToolbar from '#lib/components/CaseWorkspaceToolbar.svelte';
   import CaseIncidentForm from '#lib/components/CaseIncidentForm.svelte';
+  import { study, restorePosition } from '#lib/investigation.svelte.ts';
   import CaseFilters from '#lib/components/CaseFilters.svelte';
   import CaseSavedViews from '#lib/components/CaseSavedViews.svelte';
   import { handlesLocalLink } from '#lib/link-activation.ts';
@@ -161,12 +166,19 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   });
   const existingCaseDomains = $derived(new Set(cases.map((record) => record.domain)));
   const currentFilters = $derived({ status: statusFilter, disposition: dispositionFilter, search: caseSearch, sort: caseSort });
-  const filteredCases = $derived(filterCaseList(cases, currentFilters));
+  // The Dashboard count of open Cases opens this list, so the list must hold those Cases only.
+  let openOnly = $state(false);
+  const listedCases = $derived(openOnly ? cases.filter(record => !caseStatusIsClosed(record.status)) : cases);
+  const filteredCases = $derived(filterCaseList(listedCases, currentFilters));
+  const recheckQuestions = $derived(recheckPlanQuestions(filteredCases, new Date($reviewClock).toISOString()));
+  let recheckPlanOpen = $state(false);
   const casePageCount = $derived(Math.max(1, Math.ceil(filteredCases.length / CASE_PAGE_SIZE)));
   const currentCasePage = $derived(Math.min(casePage, casePageCount));
   const pagedCases = $derived(filteredCases.slice((currentCasePage - 1) * CASE_PAGE_SIZE, currentCasePage * CASE_PAGE_SIZE));
   function focusControl(id: 'new-case' | 'case-files' | 'case-search') {
     const control = document.getElementById(id);
+    const files = control?.closest('details');
+    if (files) files.open = true;
     control?.focus({ preventScroll: true });
     control?.scrollIntoView({ block: 'center' });
   }
@@ -216,6 +228,15 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     if (!mounted || expandedId !== record.id || page.url.hash.startsWith('#case-response-')
       || page.url.searchParams.get('response') === '1' || caseSourcePinNavigationId(page.url.hash) !== null
       || (record.notes.length && page.url.hash === `#${caseSavedNotesAnchor(record.id)}` && caseWorkspaceSection(page.url) === 'history')) return;
+    const previous = study.places.find(place=>place.href===page.url.pathname+page.url.search);
+    if (previous && !page.url.hash) {
+      const heading = document.getElementById(`case-head-${record.id}`);
+      if (heading && heading.getBoundingClientRect().top + window.scrollY >= previous.y) {
+        heading.focus({ preventScroll: true });
+      }
+      restorePosition(previous.y, document.querySelector('[data-case-detail]'));
+      return;
+    }
     const target = document.getElementById(`case-head-${record.id}`);
     if (restoreSubmittedFocus(null, target, target?.closest('[data-case-workspace]'))) {
       target?.scrollIntoView({ block: 'center' });
@@ -661,6 +682,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     expandedId = '';
     selectConsoleCase(null);
     listHref = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`;
+    openOnly = currentUrl.searchParams.get('status') === 'open';
     guidedDomains = [];
     guidedDomainsTruncated = false;
     if (target.kind === 'investigation') {
@@ -708,7 +730,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 </script>
 <section class="case-workspace" data-case-workspace aria-label="Cases" aria-busy={casesRefreshing}>
   {#if !selectedCase}
-    <PageHeading eyebrow="Respond" title="Cases">
+    <PageHeading guide="casework" eyebrow="Respond" title="Cases">
       {#if casesSourceState === 'ready' && cases.length}
         <div class="case-start">
           <button type="button" class="primary" onclick={() => focusControl('new-case')}>New Case</button>
@@ -725,7 +747,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {#if casesSourceState === 'ready'}
     {#snippet drafts()}
       <details class="draft-inventory-disclosure" bind:open={() => draftInventoryOpen, setInventoryOpen}>
-        <summary>Draft inventory</summary>
+        <summary class="utility-action">Draft inventory</summary>
         {#if draftInventoryOpen}<DeferredSurface load={() => import('#lib/components/CaseDraftInventory.svelte')} props={{ requestInventory, resumeInventory }}
           loadingLabel="Opening draft inventory…" unavailableLabel="The draft inventory could not be opened. Saved drafts have not changed." />{/if}
       </details>
@@ -798,12 +820,21 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
           sort={caseSort} setSort={(value) => changeCaseView(() => caseSort = value)}
           statusOptions={CASE_STATUSES} dispositionOptions={CASE_DISPOSITIONS}
           clear={() => changeCaseView(clearCaseFilters)} matchedCount={filteredCases.length} totalCount={cases.length} />
+        {#if openOnly}<p class="open-only"><span>Open Cases only. {cases.length - listedCases.length} closed {cases.length - listedCases.length === 1 ? 'Case is' : 'Cases are'} left out.</span> <a class="text-link" href="/cases">Show all Cases</a></p>{/if}
         <div class="list-tools">
           <CaseSavedViews filters={currentFilters} onapply={(view) => changeCaseView(() => {
             statusFilter = view.status; dispositionFilter = view.disposition; caseSearch = view.search; caseSort = view.sort;
           })} />
+          {#if recheckQuestions.some(question => question.state === 'due' || question.state === 'unanswered')}
+            {const dueRechecks = $derived(recheckQuestions.filter(question => question.state === 'due').length)}
+            <details class="advanced-case-tools" id="recheck-plan" bind:open={recheckPlanOpen}>
+              <summary>Plan missing rechecks · {dueRechecks} due</summary>
+              {#if recheckPlanOpen}<DeferredSurface load={() => import('#lib/components/CaseRecheckPlan.svelte')} props={{ records: filteredCases, questions: recheckQuestions, filtered: filteredCases.length !== cases.length }}
+                loadingLabel="Opening the recheck plan…" unavailableLabel="The recheck plan could not be opened. Your Cases have not changed." />{/if}
+            </details>
+          {/if}
           <details class="advanced-case-tools" bind:open={tagMode}>
-            <summary>Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
+            <summary class="utility-action">Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
             <CaseTagBatch selectedIds={tagCaseIds} disabled={casesRefreshing} onclear={clearTagSelection} captureSelection={tagSelectionRevision.capture} onpreview={previewTagBatch} onapply={applyTagBatch} />
           </details>
         </div>
@@ -819,8 +850,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
             <InvestigationSketch scene="records" />
             <div>
               <h2>No cases yet</h2>
-              <p>Enter a domain to start a Case or import saved work. <a href="/lookup">Open Lookup</a> to collect evidence.</p>
-              <a href="/demo#case-practice">Practise with fictional Case forms</a>
+              <p>Start below, import a Case or <a href="/lookup">run a Lookup</a>.</p>
+              <a href="/demo#case-practice">Try a practice Case</a>
             </div>
           </div>
         {/if}
@@ -859,7 +890,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {:else}
     <LocalCollectionState state={casesSourceState}
       loadingTitle="Opening saved cases" loadingDetail="Reading case records from this workspace."
-      title="Cases unavailable" detail="Saved cases could not be read, so the count, empty state, imports, and mutations remain unavailable. Reload to retry without overwriting unknown saved work." />
+      title="Cases unavailable" detail={`Saved cases could not be read, so the count, empty state, imports, and mutations remain unavailable. ${unavailableNextStep(['cases'], () => 'Reload to retry without overwriting unknown saved work.')}`} />
   {/if}
 </section>
 
@@ -897,6 +928,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .case-start,.list-tools{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
   .case-start button,.return-to-filter{min-height:44px;font-size:var(--text-sm);font-weight:620}
   .return-to-filter{margin-top:10px}
+  .open-only{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin:4px 0 0;color:var(--muted);font-size:var(--text-sm)}.open-only a{display:inline-flex;min-height:44px;align-items:center}
   .list-tools{font-size:var(--text-xs);border-bottom:1px solid var(--border);margin-bottom:6px}
   .list-tools .advanced-case-tools{border:0;margin:0;padding:0;min-width:0}
   .list-tools .advanced-case-tools[open]{flex-basis:100%}
@@ -904,9 +936,14 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .manage-cases { min-width:0; padding:var(--card-pad); }
   .manage-cases.populated { margin-top:var(--section-gap); }
   .case-welcome { display:grid; justify-items:start; gap:var(--space-2); margin-bottom:var(--section-gap); }
-  .case-welcome h2 { margin:0; font-size:var(--text-lg); }
   .case-welcome p { margin:5px 0 0; color:var(--muted); font-size:var(--text-sm); line-height:1.55; }
   .case-welcome a { display:inline-block; color:var(--interface-accent); }
+  @media(max-width:600px){
+    .case-welcome{margin-bottom:10px}
+    .case-welcome :global(svg){display:none}
+    .case-welcome p{font-size:var(--text-xs)}
+    .case-welcome a{font-size:inherit}
+  }
   .manage-cases > :global(details) { min-width:0; margin:0; padding:0; border:0; border-top:1px solid var(--border); }
   .manage-cases > :global(details[open]) { padding-bottom:var(--space-3); }
   .manage-cases > :global(details > summary) { cursor:pointer; min-height:48px; padding:12px 0; align-content:center; font:650 var(--text-sm)/1.5 var(--font-sans); }

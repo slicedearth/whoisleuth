@@ -2,19 +2,41 @@
   import { caseLookupTarget } from '../../../../packages/cases/case-evidence-model.mts';
   import type { CaseRecord } from '../cases.ts';
   import { caseResponseQueue } from '../../../../packages/cases/case-response-queue.mts';
+  import { caseCheckConditions, caseFollowUpText, caseQuestionStatus, caseReviewResultLabel, type CaseObjectResult, type CaseQuestionReview } from '../../../../packages/cases/case-object-results.mts';
+  import type { CaseObservedEffectReview } from '../../../../packages/cases/case-response-records.mts';
+  import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { evidenceTime } from '#lib/analysis/evidence-time.ts';
   import { reviewClock } from '#lib/review-clock.ts';
-  let { record, mutationBusy, onaction, onrecheck, onrequest }: {
+  let { record, mutationBusy, onaction, onrecheck, onquestion, onclosure, onrequest }: {
     record: CaseRecord;
     mutationBusy: boolean;
     onaction: (id: string) => void | Promise<void>;
-    onrecheck: (id: string) => void | Promise<void>;
+    onrecheck: (questionId: string, object?: string) => void | Promise<void>;
+    onquestion: (questionId: string) => void | Promise<void>;
+    onclosure: () => void | Promise<void>;
     onrequest: (actionId: string, requestId: string) => void | Promise<void>;
   } = $props();
   let completed = $state(false);
   const queue = $derived(caseResponseQueue(record, new Date($reviewClock).toISOString()));
   const actions = $derived(queue.actions.filter(item => completed || item.action.state !== 'terminal'));
   const finished = $derived(queue.actions.length - queue.actions.filter(item => item.action.state !== 'terminal').length);
+  const FIRST_OBJECTS = 6;
+  let allObjects = $state(false);
+  const results = $derived(queue.results);
+  const objects = $derived(allObjects ? results.objects : results.objects.slice(0, FIRST_OBJECTS));
+  const unassigned = $derived(results.unassigned);
+  const showUnassignedChecks = $derived(!results.objects.length || unassigned.checks.shown.length > 0);
+  const checksHeading = $derived(results.objects.length ? 'Observations without an exact object' : 'Latest independent observations');
+  const questionsHeading = $derived(results.objects.length ? 'Questions without an exact object' : 'Open recheck questions');
+  function openNext(row: CaseObjectResult) {
+    if (row.next.kind === 'review_closure') return onclosure();
+    if (row.next.kind === 'review_answer' && row.next.questionId) return onquestion(row.next.questionId);
+    return onrecheck(row.next.questionId ?? '', row.key);
+  }
+  function objectContext(row: CaseObjectResult): string {
+    return [tokenLabel(row.object.kind), row.targetState === 'resolved' ? 'link marked resolved' : row.targetState === null && row.object.incidentTargetId ? 'no current incident link' : '',
+      row.closures.length ? 'closed by the analyst' : ''].filter(Boolean).join(' · ');
+  }
   const time = (value: string | null) => evidenceTime(value)?.readable ?? 'Time unavailable';
 </script>
 
@@ -51,26 +73,73 @@
       </li>
     {:else}<li>No open response action.</li>{/each}
   </ul>
-  <div class="recheck-grid">
-    <section aria-label="Latest independent observations">
-      <h4>Latest independent observations</h4>
-      {#each [...queue.independentReviews.latest, ...queue.independentReviews.undated] as review (review.id)}
-        <article><strong>{review.state.replaceAll('_', ' ')}</strong><p>{review.source} · {review.sourceClass} · {review.completeness}</p><small>{time(review.observedAt)}</small>{#if review.limitations.length}<p>{review.limitations.join(' ')}</p>{/if}</article>
-      {:else}<p>No independent recheck recorded.</p>{/each}
-      <button class="btn small" type="button" disabled={mutationBusy} onclick={() => void onrecheck('')}>Record an independent recheck</button>
-      <a class="btn small" href={`/lookup?q=${encodeURIComponent(caseLookupTarget(record))}&case=${encodeURIComponent(record.id)}`}>Prepare recheck for {caseLookupTarget(record)}</a>
-    </section>
-    {#if queue.questions.length}<section aria-label="Open recheck questions">
-      <h4>Open recheck questions</h4>
-      {#each queue.questions as item (item.question.id)}
-        <article><strong>{item.question.statement}</strong><p>{item.question.recheck!.targetHostname} · {item.question.recheck!.conditions}</p>
-          {#each [...item.latest.latest, ...item.latest.undated] as answer (answer.id)}<small>Recorded answer: {answer.state.replaceAll('_', ' ')} · {answer.completeness} · {time(answer.observedAt)}</small>{:else}<small>No answer recorded</small>{/each}
-          <button class="btn small" type="button" disabled={mutationBusy} onclick={() => void onrecheck(item.question.id)}>Review question and answers · {item.answers.length}<span class="sr-only"> — {item.question.statement}</span></button>
-        </article>
+  {#if results.questions.open}
+    <div class="question-counts" role="group" aria-label="Recheck question counts">
+      <p>{results.questions.open} open question{results.questions.open === 1 ? '' : 's'} · {results.questions.answered} answered · {results.questions.unanswered} unanswered{results.questions.earlierWording ? ` · ${results.questions.earlierWording} with an answer to earlier wording` : ''}</p>
+    </div>
+  {/if}
+  {#if results.objects.length}<section aria-label="Results by reported object">
+    <h4>Results by reported object</h4>
+    <ul class="queue-list" aria-label="Reported objects">
+      {#each objects as row (row.key)}
+        <li data-result={row.state}>
+          <div class="row-title"><strong>{row.object.identifier}</strong><span class="result">{row.label}</span></div>
+          <small>{objectContext(row)}</small>
+          <dl>
+            <div><dt>Provider statement</dt><dd>
+              {#each [...row.provider.latest, ...row.provider.undated] as event (event.eventId)}
+                <p>{tokenLabel(event.outcome ?? event.state)} · recorded as {tokenLabel(event.sourceClass).toLowerCase()} · {time(event.occurredAt)}{event.reference ? ` · ${event.reference}` : ''}</p>
+              {:else}<p>None recorded for this object.</p>{/each}
+              {#if row.unappliedProviderEvents}<p>{row.unappliedProviderEvents} other statement{row.unappliedProviderEvents === 1 ? '' : 's'} kept but not applied.</p>{/if}
+            </dd></div>
+            <div><dt>Independent check</dt><dd>
+              {#each row.checks.shown as review (review.id)}{@render check(review, row.checks.shown.length > 1)}
+              {:else}<p>None recorded for this object.</p>{/each}
+              {#each row.lastConclusive as review (review.id)}<p>Earlier result: {caseReviewResultLabel(review)} · {time(review.observedAt)}. It may no longer apply.</p>{/each}
+              {#each row.followUps as item (item.at + item.questionId)}<p>{caseFollowUpText(item, time)}{#if item.question && row.questions.length > 1}<br><small>{item.question}</small>{/if}</p>{/each}
+            </dd></div>
+          </dl>
+          {#each row.questions as item (item.question.id)}<p class="question"><strong>{item.question.statement}</strong><br>{caseQuestionStatus(item)}</p>{/each}
+          {#if row.next.kind === 'scheduled' || row.next.kind === 'none'}<p>{row.next.label}.</p>
+          {:else}<button class="btn small" type="button" disabled={mutationBusy} onclick={() => void openNext(row)}>{row.next.label}<span class="sr-only"> — {row.object.identifier}</span></button>{/if}
+        </li>
       {/each}
+    </ul>
+    {#if results.objects.length > FIRST_OBJECTS}<button class="btn small" type="button" aria-expanded={allObjects} onclick={() => allObjects = !allObjects}>
+      {allObjects ? 'Show fewer objects' : `Show all ${results.objects.length} objects`}</button>{/if}
+  </section>{/if}
+  <div class="recheck-grid">
+    {#if showUnassignedChecks}<section aria-label={checksHeading}>
+      <h4>{checksHeading}</h4>
+      {#each unassigned.checks.shown as review (review.id)}
+        <article>{@render check(review, true)}</article>
+      {:else}<p>No independent recheck recorded.</p>{/each}
+      {#each unassigned.followUps as item (item.at + item.questionId)}<p>{caseFollowUpText(item, time)}{#if item.question}<br><small>{item.question}</small>{/if}</p>{/each}
+    </section>{/if}
+    {#if unassigned.questions.length}<section aria-label={questionsHeading}>
+      <h4>{questionsHeading}</h4>
+      {#each unassigned.questions as item (item.question.id)}{@render question(item)}{/each}
     </section>{/if}
   </div>
+  <div class="recheck-actions">
+    <button class="btn small" type="button" disabled={mutationBusy} onclick={() => void onrecheck('')}>Record an independent recheck</button>
+    <a class="btn small" href={`/lookup?q=${encodeURIComponent(caseLookupTarget(record))}&case=${encodeURIComponent(record.id)}`}>Prepare recheck for {caseLookupTarget(record)}</a>
+  </div>
 </section>
+
+{#snippet check(review: CaseObservedEffectReview, labelled: boolean)}
+  <p>{#if labelled}<strong>{caseReviewResultLabel(review)}</strong> · {/if}{review.source} · {review.sourceClass} · {review.completeness} · {time(review.observedAt)}</p>
+  {#if caseCheckConditions(review)}<p>{caseCheckConditions(review)}</p>{/if}
+  {#if review.limitations.length}<p>Limitations: {review.limitations.join(' ')}</p>{/if}
+{/snippet}
+
+{#snippet question(item: CaseQuestionReview)}
+  <article><strong>{item.question.statement}</strong><p>{item.question.recheck!.targetHostname} · {item.question.recheck!.conditions}</p>
+    {#each [...item.latest.latest, ...item.latest.undated] as answer (answer.id)}<small>Recorded answer: {caseReviewResultLabel(answer)} · {answer.completeness} · {time(answer.observedAt)}</small>{:else}<small>No answer recorded</small>{/each}
+    <small>{caseQuestionStatus(item)}</small>
+    <button class="btn small" type="button" disabled={mutationBusy} onclick={() => void onrecheck(item.question.id)}>Review question and answers · {item.answers.length}<span class="sr-only"> — {item.question.statement}</span></button>
+  </article>
+{/snippet}
 
 <style>
   .response-queue{display:grid;gap:12px;padding:var(--card-pad);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);min-width:0}
@@ -79,5 +148,7 @@
   .row-title{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap}.dates{display:grid;gap:4px}.finished{display:flex;align-items:center;gap:8px;min-height:44px;font-size:var(--text-xs)}
   .evidence-request{display:grid;gap:6px;padding:10px;border-inline-start:2px solid var(--border);min-width:0}
   .recheck-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}section,article{min-width:0}article,.recheck-grid>section{display:grid;gap:8px}.btn{justify-self:start}summary{cursor:pointer;min-height:32px;align-content:center}
-  @media(max-width:700px){.recheck-grid{grid-template-columns:1fr}}
+  .queue-list>li>dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}dl>div{min-width:0}dt{color:var(--muted);font-size:var(--text-xs)}dd{margin:4px 0 0;display:grid;gap:4px}
+  .result{font-size:var(--text-xs);font-weight:650}li[data-result='conflicting'] .result{color:var(--amber)}.row-title>*{min-width:0;overflow-wrap:anywhere}.question-counts{color:var(--muted)}.recheck-actions{display:flex;flex-wrap:wrap;gap:8px}
+  @media(max-width:700px){.recheck-grid,.queue-list>li>dl{grid-template-columns:1fr}}
 </style>

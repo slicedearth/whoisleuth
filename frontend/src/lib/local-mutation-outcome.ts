@@ -1,4 +1,5 @@
 import { BrowserLocalDataError } from './browser-local-data-content.ts';
+import type { OperationOutcome } from '../../../packages/contracts/operation-outcome.mts';
 
 export class LocalRecordConflictError extends Error {
   constructor(label: string) {
@@ -31,7 +32,7 @@ export function assertLocalRecordCurrent<Record extends { id: string }>(
   }
 }
 
-export type LocalMutationOutcome = 'committed' | 'rejected' | 'unknown' | 'stale';
+export type LocalMutationOutcome = OperationOutcome | 'stale';
 export type LocalMutationFailureOutcome = Extract<LocalMutationOutcome, 'rejected' | 'unknown'>;
 
 export type LocalMutationBatchSummary = Readonly<{
@@ -45,6 +46,11 @@ export function failedLocalMutationOutcome(cause: unknown): LocalMutationFailure
   return cause instanceof BrowserLocalDataError && cause.code === 'LOCAL_DATA_COMMIT_UNKNOWN'
     ? 'unknown'
     : 'rejected';
+}
+
+/** Whether a workspace that is open read-only refused the save. Saving again cannot succeed while it stays open. */
+export function isReadOnlyRefusal(cause: unknown): cause is BrowserLocalDataError {
+  return cause instanceof BrowserLocalDataError && cause.code === 'LOCAL_DATA_READ_ONLY';
 }
 
 export function clearsLocalMutationDraft(outcome: LocalMutationOutcome): boolean {

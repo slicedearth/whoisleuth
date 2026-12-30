@@ -1,15 +1,20 @@
-import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
+import { BrowserWorkerUnavailableError, runBrowserWorkerOperation } from './browser-worker-operation.ts';
 import { DEFERRED_MODULE_RECOVERY_DETAIL, loadDeferredModule } from './deferred-module.ts';
 import {
   BrowserLocalDataError,
   LOCAL_DATA_WORKER_MINIMUM_BYTES,
+  attachLocalDataMeasurement,
   decodeLocalDataSnapshots,
+  openedLocalDataSize,
   plaintextJsonCodec,
+  requireUsableCodec,
+  workerSignal,
   type BrowserLocalDataCodec,
   type CapturedLocalDataCollection,
   type LocalDataCollectionDefinition,
 } from './browser-local-data-content.ts';
-import type { LocalDataDecodeResponse, LocalDataWorkerRequest } from './browser-local-data-worker-model.ts';
+import { confirmSealedLocalData, openSealedLocalData } from './browser-local-data-sealed.ts';
+import type { LocalDataWorkerRequest, LocalDataWorkerResponse, OpenedLocalDataDocument } from './browser-local-data-worker-model.ts';
 
 type LocalWorkerOptions = Readonly<{ createWorker?: () => Worker; signal?: AbortSignal }>;
 
@@ -21,25 +26,30 @@ export async function loadBrowserLocalDataPreparation(options: Readonly<{ signal
   }
 }
 
+/**
+ * Read verified collections. Larger ones are checked and rebuilt in a worker by the same code. For a sealed codec the page
+ * authenticates and opens the records itself, so that no key leaves it, and stops the worker as soon as the codec is locked.
+ */
 export async function decodeBrowserLocalDataSnapshots<T>(
   definitions: readonly LocalDataCollectionDefinition<T>[],
   captured: readonly CapturedLocalDataCollection[],
   codec: BrowserLocalDataCodec,
   options: LocalWorkerOptions = {},
 ): Promise<T[]> {
-  if (options.signal?.aborted) throw new DOMException('Browser-local verification was cancelled.', 'AbortError');
+  const requirePending = () => { if (options.signal?.aborted) throw new DOMException('Browser-local verification was cancelled.', 'AbortError'); };
+  requirePending();
+  const local = () => decodeLocalDataSnapshots(definitions, captured, codec), { sealed } = codec;
+  const storedBytes = captured.map(({ records }) => records.reduce((total, record) => total + record.payloadBytes, 0));
+  const total = (sizes: readonly number[]) => sizes.reduce((sum, size) => sum + size, 0);
   // Small collections and custom codecs/definitions use the same local decoder.
-  if ((!options.createWorker && typeof Worker === 'undefined') || codec !== plaintextJsonCodec
-    || captured.reduce((bytes, entry) => bytes + entry.records.reduce((total, record) => total + record.payloadBytes, 0), 0) < LOCAL_DATA_WORKER_MINIMUM_BYTES) {
-    return decodeLocalDataSnapshots(definitions, captured, codec);
-  }
+  if ((!options.createWorker && typeof Worker === 'undefined') || (codec !== plaintextJsonCodec && !sealed) || captured.length !== definitions.length
+    || total(storedBytes.map((bytes, index) => openedLocalDataSize(definitions[index]!, bytes))) < LOCAL_DATA_WORKER_MINIMUM_BYTES) return local();
   const { BROWSER_LOCAL_COLLECTIONS } = await import('./browser-local-data-definitions.ts');
-  if (definitions.some((definition) => !BROWSER_LOCAL_COLLECTIONS.some((canonical: object) => canonical === definition))) {
-    return decodeLocalDataSnapshots(definitions, captured, codec);
-  }
-  try {
-    return await runBrowserWorkerOperation<LocalDataWorkerRequest, T[]>({ kind: 'decode', input: { captured } }, {
-      ...options,
+  if (definitions.some((definition) => !BROWSER_LOCAL_COLLECTIONS.some((canonical: object) => canonical === definition))) return local();
+  const run = <Result>(request: LocalDataWorkerRequest, transfer: readonly Transferable[], readResult: (reply: LocalDataWorkerResponse | null) => Result) =>
+    runBrowserWorkerOperation<LocalDataWorkerRequest, Result>(request, {
+      ...options, transfer,
+      ...workerSignal(codec, options.signal),
       createWorker: options.createWorker ?? (() => new Worker(new URL('./workers/browser-local-data.worker.ts', import.meta.url), { type: 'module', name: 'browser-local-data-verification' })),
       messages: {
         cancelled: 'Browser-local verification was cancelled.',
@@ -49,20 +59,44 @@ export async function decodeBrowserLocalDataSnapshots<T>(
         send: 'The saved records could not be sent for local verification. Saved records were not changed.',
       },
       readResponse(value) {
-        const reply = value as LocalDataDecodeResponse | null;
+        const reply = value as LocalDataWorkerResponse | null;
         if (reply?.kind === 'error' && typeof reply.code === 'string' && typeof reply.detail === 'string') {
           throw new BrowserLocalDataError(reply.code, reply.detail);
         }
-        if (reply?.kind !== 'decoded' || !Array.isArray(reply.documents) || reply.documents.length !== definitions.length
-          || reply.documents.some((entry, index) => !entry || entry.collection !== definitions[index]!.id
-            || !entry.document || typeof entry.document !== 'object')) {
-          throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'Browser-local verification returned an incomplete or unexpected snapshot.');
-        }
-        // Each document has passed its owning definition in the worker.
-        return reply.documents.map((entry) => entry.document) as T[];
+        return readResult(reply);
       },
     });
+  const incomplete = () => new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'Browser-local verification returned an incomplete or unexpected snapshot.');
+  // Each document has passed its owning definition in the worker.
+  const readDocuments = (entries: readonly OpenedLocalDataDocument[] | undefined): T[] => {
+    if (!Array.isArray(entries) || entries.length !== definitions.length || entries.some((entry, index) => !entry
+      || entry.collection !== definitions[index]!.id || !entry.document || typeof entry.document !== 'object')) throw incomplete();
+    for (const { document, measurement } of entries) attachLocalDataMeasurement(document as object, measurement);
+    return entries.map((entry) => entry.document) as T[];
+  };
+  try {
+    if (!sealed) return await run({ kind: 'decode', input: { captured } }, [], reply => readDocuments(reply?.kind === 'decoded' ? reply.documents : undefined));
+    const collections = await Promise.all(captured.map((capture, index) => openSealedLocalData(definitions[index]!, capture, codec, sealed)));
+    // The opened bytes move to the worker, so the page keeps no second copy of them.
+    const { entries, documents } = await run({ kind: 'read', collections }, collections.flatMap(({ records }) => records.map(({ buffer }) => buffer)), reply => {
+      const entries = reply?.kind === 'read' ? reply.collections : undefined, documents = readDocuments(entries);
+      if (entries!.some(({ ids }, index) => !Array.isArray(ids) || ids.length !== captured[index]!.records.length)) throw incomplete();
+      return { entries: entries!, documents };
+    });
+    for (const [index, { ids }] of entries.entries()) await confirmSealedLocalData(definitions[index]!, captured[index]!, ids, sealed);
+    requireUsableCodec(codec);
+    return documents;
   } catch (cause) {
+    requireUsableCodec(codec);
+    // Without a worker, work that a page of this size can do itself continues here, by the same code. Any failure after that is
+    // reported instead, because the worker may already have read everything.
+    if (cause instanceof BrowserWorkerUnavailableError && (sealed || total(storedBytes) < LOCAL_DATA_WORKER_MINIMUM_BYTES)) {
+      requirePending();
+      const documents = await local().catch(failure => { requireUsableCodec(codec); throw failure; });
+      requirePending();
+      requireUsableCodec(codec);
+      return documents;
+    }
     if (cause instanceof BrowserLocalDataError || (cause instanceof DOMException && cause.name === 'AbortError')) throw cause;
     throw new BrowserLocalDataError('LOCAL_DATA_READ_FAILED', cause instanceof Error ? cause.message : 'Browser-local verification failed. Saved records were not changed.');
   }

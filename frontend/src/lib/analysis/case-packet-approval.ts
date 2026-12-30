@@ -38,7 +38,8 @@ export function casePacketApprovalState(input: Readonly<{
   });
   if (!input.preflight.canExport) {
     const blocked = input.preflight.checks.find(check => check.state === 'block');
-    const target = ['recipient_route', 'profile_recipient', 'packet_action'].includes(blocked?.id ?? '') ? 'recipient' : 'incident';
+    const target = ['recipient_route', 'profile_recipient', 'packet_action'].includes(blocked?.id ?? '') ? 'recipient'
+      : blocked?.id === 'evidence_pins' ? 'evidence' : 'incident';
     return state(blocked?.detail ?? 'Complete the required packet inputs before review.', 'Review required packet inputs', target);
   }
   if (missing !== undefined) {

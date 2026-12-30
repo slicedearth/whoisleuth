@@ -199,14 +199,19 @@
     catch(cause){mutationFailure(cause,'Could not remove the domain.');}
     finally{mutating=false;await tick();restoreSubmittedFocus(origin,membershipFocusTarget(campaign.id),componentRoot);}
   }
-  async function remove(campaign:CampaignRecord){
+  async function remove(campaign:CampaignRecord, origin:HTMLButtonElement){
     if(mutating||refreshRequired)return;
-    const origin=document.activeElement;
+    // A pointer press can focus the enclosing main landmark instead of the button.
+    // Establish the owner now so we can still respect a later change of focus.
+    origin.focus({preventScroll:true});
     const owner=componentRoot;
     const previousIndex=campaigns.findIndex((item)=>item.id===campaign.id);
     const unchanged=detailsDraft.capture();
     let draftFocus:Readonly<{id:string;start:number|null;end:number|null;direction:HTMLInputElement['selectionDirection']}>|null=null;
-    if(!confirm(`Delete campaign “${campaign.name}”? Cases and their evidence are not deleted.`)){if(origin instanceof HTMLElement&&origin.isConnected)origin.focus();return;}
+    if(!confirm(`Delete campaign “${campaign.name}”? Cases and their evidence are not deleted.`)){
+      if(origin.isConnected)origin.focus();
+      return;
+    }
     mutating=true;
     try{
       const next=await deleteCampaign(campaign.id,$state.snapshot(campaign));
@@ -230,7 +235,7 @@
     }
     const active=document.activeElement;
     if(!owner?.isConnected||(active instanceof HTMLElement&&active!==origin&&active!==document.body&&active.isConnected))return;
-    if(campaigns.some((item)=>item.id===campaign.id)){if(origin instanceof HTMLElement&&origin.isConnected)origin.focus();return;}
+    if(campaigns.some((item)=>item.id===campaign.id)){if(origin.isConnected)origin.focus();return;}
     const next=campaigns[Math.min(Math.max(0,previousIndex),campaigns.length-1)];
     if(next)showCampaign(next.id);
     await tick();
@@ -298,7 +303,7 @@
   <section class="campaign-list">
     {#each pagedCampaigns as campaign (campaign.id)}
       <article class={['campaign card', { open: expandedId===campaign.id }]}>
-        <button id={`campaign-head-${campaign.id}`} class="campaign-head" type="button" aria-expanded={expandedId===campaign.id} aria-controls={`campaign-${campaign.id}`} onclick={()=>open(campaign)}>
+        <button id={`campaign-head-${campaign.id}`} class="campaign-head" type="button" aria-expanded={expandedId===campaign.id} aria-controls={expandedId === campaign.id ? `campaign-${campaign.id}` : undefined} onclick={()=>open(campaign)}>
           <span><strong>{campaign.name}</strong>{#if campaign.description}<small>{campaign.description}</small>{/if}</span>
           <span>{campaign.domains.length} domain{campaign.domains.length===1?'':'s'}</span>
         </button>
@@ -349,7 +354,7 @@
               <div><select id={`campaign-case-${campaign.id}`} bind:value={selectedDomain} disabled={!availableDomains.length}><option value="">{availableDomains.length?'Choose a domain':'All retained domains are included'}</option>{#each availableDomains as domain}<option value={domain}>{domain}</option>{/each}</select><button class="btn" type="submit" disabled={mutating || refreshRequired || !selectedDomain}>Add domain</button></div>
             </form>{/if}
             <details><summary>Campaign data</summary><p>Campaigns store a label, description and normalised domain membership in this workspace. Membership organises review; it is not attribution.</p></details>
-            <button id={`campaign-delete-${campaign.id}`} class="btn danger delete" type="button" onclick={()=>void remove(campaign)} disabled={mutating || refreshRequired}>Delete campaign</button>
+            <button id={`campaign-delete-${campaign.id}`} class="btn danger delete" type="button" onclick={event=>void remove(campaign, event.currentTarget)} disabled={mutating || refreshRequired}>Delete campaign</button>
           </div>
         {/if}
       </article>

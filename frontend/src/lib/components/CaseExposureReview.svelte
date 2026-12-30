@@ -3,6 +3,7 @@
   import { buildCaseIncidentCoverage } from '../../../../packages/cases/case-object-coverage.mts';
   import { buildCaseExposureRows, caseExposureObjectKey } from '../../../../packages/cases/case-exposure-review.mts';
   import type { IncidentStage } from '../../../../packages/investigation/incident-sequence-review.mts';
+  import { caseResponseObjectNotes } from '../../../../packages/cases/case-response-object.mts';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import Pagination from './Pagination.svelte';
   import { incidentStageAfterReview } from '../../../../packages/investigation/incident-sequence-review.mts';
@@ -12,6 +13,7 @@
   let selections = $state.raw(new Map<string, string>());
   let page = $state(1);
   const objects = $derived(buildCaseIncidentCoverage(record));
+  const note = $derived(caseResponseObjectNotes(record));
   const rows = $derived(buildCaseExposureRows(stages, objects, selections));
   const PAGE_SIZE = 10;
   const label = (value: string) => value.replaceAll('_', ' ');
@@ -39,7 +41,7 @@
             <select value={row.object ? caseExposureObjectKey(row.object) : ''} onchange={event => select(row.stage.id, event.currentTarget.value)}>
               <option value="">Not linked</option>
               {#each objects as object (caseExposureObjectKey(object))}
-                <option value={caseExposureObjectKey(object)}>{label(object.responseObject.kind)} · {object.responseObject.identifier}</option>
+                <option value={caseExposureObjectKey(object)}>{label(object.responseObject.kind)} · {object.responseObject.identifier}{note(object.responseObject)}</option>
               {/each}
             </select>
           </label>

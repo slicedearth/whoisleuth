@@ -121,7 +121,9 @@ Reviewed registry fixtures have a separate versioned provenance manifest. Each
 record identifies the bounded fixture file, official source reference, source
 review date, and expected SHA-256 digest. `npm run sources:health` includes
 their local integrity and review-age state without contacting the registry;
-its entry names `npm run registry:fixtures` as the strict drill-down. A changed,
+its entry names `npm run registry:fixtures` as the strict drill-down. The date,
+age and digest in that entry all describe the one file that limits the set: the
+worst state first, then the oldest verification. A changed,
 stale, or unverifiable record fails that strict maintainer check but does not
 change runtime registry support, availability, or source-health conclusions.
 
@@ -183,7 +185,9 @@ discarded, and capped inventories set their truncation flag.
 Resolver failure produces `null` for the compatible `hasMx`, `hasSpf`, or
 `hasDmarc` signal; authoritative absence produces `false`. A saved `false`
 beside its own failed, contradictory or incomplete query is read as unknown;
-the other two signals and older files without that query are unaffected. DNSSEC remains
+the other two signals and older files without that query are unaffected. A saved
+`true` stays an observed record beside a failed or incomplete query, but is also
+read as unknown when its own query contradicts itself or the record. DNSSEC remains
 registry-derived because recursive-resolver validation is not equivalent to
 delegation data.
 
@@ -661,6 +665,52 @@ use one representation for every entity, so when entities in the same response
 listed with the other conformance values as published; a missing `noJcard` on
 one resource is not a statement about server support.
 
+The publisher of an abuse contact does not decide whose contact it is: a registry
+answer often lists its registrar's abuse desk under the registrar entity. Each
+domain abuse contact therefore records its holder in `abuseContactOf`:
+
+- `"publisher"`: listed directly on the domain, so it belongs to the service that
+  published the answer.
+- `"registrar"`: the entity itself, or else the entity that directly lists it,
+  names the registrar and no other party, and it is the only registrar in a fully
+  read answer.
+- `"unresolved"`: it belongs to another party, such as the registrant or a
+  reseller, the answer names several registrars or one without details, or
+  entities were left unread.
+
+Records written before the field existed do not have it, and a missing holder is
+not inferred. IP and ASN contacts are not marked. The contact itself stays
+readable in every case.
+
+A response route needs an established holder. A registry answer offers its own
+contact as a registry route and its registrar's contact as a registrar route; a
+registrar answer offers either one as a registrar route. Each route keeps the
+source and time of the answer that published it, never those that the registry
+interpretation or another source records.
+
+An answer supports a route only if it identifies the domain, is complete and not
+truncated, does not contradict itself, and has a time of its own that was accepted
+at collection and is not after it. In a WHOIS record, a failure or conflict at
+another server does not limit what the publishing server answered. Any other
+answer is left out first, so it can neither hide nor contest a valid contact.
+
+An email address or telephone number that the remaining answers list for both the
+registry and the registrar establishes neither, so it offers no route to either.
+This holds in one answer or across several, in any order, and for every address
+that a contact lists, not only its first. The same applies to one that an answer
+also lists for an unresolved holder, within that answer. A `mailto:` or `tel:`
+link, the letter case of an email address and visual telephone separators do not
+make another destination. A telephone number keeps its `+` and extension, and no
+country code is inferred, so an international and a national form are different.
+This comparison does not change how a contact is displayed. Email and telephone
+are checked separately, and other addresses are kept.
+
+Reviewed registrar guidance also needs a complete, dated answer that names the
+registrar, and does not restore an address that the registry lists as its own. A
+contact that offers no route stays readable in its own publication and is not
+counted as an escalation route. Actions already saved in a Case keep the recipient
+type that was recorded.
+
 Glue values must match their published IPv4/IPv6 family. DS entries are retained
 only when key tag, algorithm, digest type, and an even-length hexadecimal digest
 are all valid; malformed neighbours do not remove valid records.
@@ -757,12 +807,22 @@ unaffected.
   contacts in `contactsByRole`, while retaining existing primary scalar fields.
 - `fieldsTruncated`, naming the normalised fields whose content or collection
   exceeded local limits.
+- `abuseContactHops`, the chain position of the answer that published the
+  registrar abuse `email` and `phone`, recorded separately. `0` is the IANA
+  answer. `null` means that the answer did not establish this domain or a time
+  accepted at collection. Older records do not have the field.
 
 The IANA root hop supplies delegation/referral information and never supplies
 the queried domain's registrant or existence decision. Positive authoritative
 registry evidence is not overridden by a failed, throttled, or contradictory
 later registrar hop. Rate-limit and temporary failure responses remain
 inconclusive rather than becoming availability evidence.
+
+An abuse contact in the IANA answer stays readable but offers no response route,
+and one from an answer that names the domain replaces it. Each WHOIS route carries
+the query time of the answer that published the contact, so a contact found only
+at the registrar never takes the registry's time. A contact without an established
+position and accepted time offers no route.
 
 WHOIS scalar values are capped at 1,000 characters unless a narrower
 field-specific limit applies. Nameservers are capped at 200 and statuses at

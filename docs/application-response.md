@@ -30,6 +30,19 @@ metadata**, in the separate original-file preparation, checks up to eight
 selected, verified JSON files of up to 1 MiB each. A byte check does not check
 sharing metadata, and a metadata check does not clear a file for sharing.
 
+### Follow a fact through a Case
+
+In Observations, open **Collection context for selected checkpoints** and
+choose one reference. Follow its exact pin and checkpoint, original collection
+choices when available, shortened values and recorded links to claims, decisions,
+branches and later reviews. A checkpoint-only branch does not cite the pin.
+Withdrawn relationships are labelled; matching text is not a link.
+
+The same trail is available from packet review for selected references. The
+ordinary full report includes the saved value; the packet’s selected evidence
+lists references, not pin values. Check an earlier copy against its delivery
+receipt to establish inclusion or omission. The receipt alone is not an inventory.
+
 ### Record delivery and recheck the evidence
 
 Receipts record an event time, reference, optional evidence pin and limitations.
@@ -76,6 +89,13 @@ the outcome for you to choose. An **Independently not reproduced** closure needs
 complete linked review. When assessing DNS removal, repeat observations of the same
 hostname and compare both IPv4 and IPv6: no address records is not the same as a
 missing name, and a timeout shows neither.
+
+Each follow-up date belongs to the object and the question of the check that set
+it. A later check replaces that date only when it covers the same object and the
+same question, so answering one question about a page leaves the date of another
+in place. When a date is due, the reported object leads to its question. A date
+set without a question, or for a question that is no longer open, stays listed
+until a later check of the same object that also has no question.
 
 **Post-closure rechecks** shows saved follow-up dates for exact objects and
 suggests a dated follow-up where none was recorded. **Possible return — review**
@@ -131,6 +151,20 @@ Keep related examples in the same family and separate practice from assessment.
 Decide the next action before revealing the two results. Mark unknown labels
 as unknown. A current Case alone cannot recreate what was known earlier.
 Keep any downloaded false-positive reference private.
+
+To isolate a rule revision, select **Compare rules on one frozen Case**.
+Choose a saved baseline or open a dated custom-rule JSON export (up to 2 MiB)
+and choose its rule. The file is not imported. Choose one Case export. Read
+each condition beside the draft: the observation stays fixed, even when the
+two rules reach different results. This mode does not count towards assessment.
+
+Both modes run the current evaluator, not a copy of older software. In blind
+replay, reveal a checkpoint to see changes in the capture route, recorded
+values and comparable fields. A route is not the underlying publisher. A
+previously missing answer that becomes available is not a confirmed change.
+Scores from incompatible models or collection contexts stay withheld.
+A disabled baseline is labelled and tested as if enabled. If the retained
+records cannot identify the same page, read the two predictions separately.
 
 ### Check which incident objects a response covers
 
@@ -230,11 +264,12 @@ output, and `registrar-route` lists the catalogue offline.
 Packet preflight checks the selected evidence, recipient scope, privacy,
 redactions, authority, freshness and contradictions, and drafts stay available
 with cautions. Authorisation covers the exact inputs you reviewed: changing a
-confirmation, or any material change, means authorising again.
-**Packet authorisation status** explains the next step and links to it, and
-**View full readiness matrix** shows every check. Generating a packet is a local
-export; WHOISleuth does not send it, and neither preparing nor exporting a packet
-or file package records delivery.
+confirmation, or any material change, means authorising again. **Packet
+authorisation status** explains the next step and links to it, and **View full
+readiness matrix** shows every check. A packet holds up to 20 evidence pins. If
+you select more, the packet stays blocked until you clear some; none are left
+out for you. Generating a packet is a local export; WHOISleuth does not send it,
+and neither preparing nor exporting a packet or file package records delivery.
 
 In the packet's **Review** phase, **Prepare original files separately** lets you
 choose original files, then **Check selected originals** against their recorded
@@ -286,6 +321,20 @@ Supporting file matches and local receipt checks stay separate. The same
 reading view works for a standalone verified packet JSON, with no Case import.
 
 #### Follow up or correct a delivery
+
+If a conclusion was wrong or has changed, open **Trace the impact of a
+correction** in **Assessment** and choose the claim, or **Trace impact** beside
+it. It lists the evidence linked to the claim, the decisions and other claims
+that cite that evidence, and each recorded delivery with its correction status.
+
+- Select the packet you kept for a delivery to check whether it held the
+  evidence. Its bytes must match the recorded receipt. Without the packet, the
+  result is **unknown**.
+- A decision that cites the same evidence did not necessarily rely on the
+  claim, and the recipient was not necessarily told about it.
+- **Prepare a correction** is offered for one eligible delivery at a time. It
+  selects that delivery in the correction form. Enter the original statement
+  from the packet, not a later Case note. Nothing is sent, closed or changed.
 
 In **Compare with a sent packet**, select the delivery and either its standalone
 packet or the ZIP or encrypted evidence package you kept. For a package, unlock

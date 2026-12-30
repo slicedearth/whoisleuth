@@ -23,7 +23,7 @@ import { buildLookupWebsiteSnapshot } from '../frontend/src/lib/analysis/lookup-
 import type { JsonRecord } from '../frontend/src/lib/analysis/lookup-display-model.ts';
 import type { PageBaseline } from '../frontend/src/lib/analysis/page-baseline.ts';
 import { normalizeWebsiteSnapshotStore } from '../frontend/src/lib/analysis/website-snapshot-model.ts';
-import { MAX_BULK_SESSION_SOURCES } from '../packages/workspace/bulk-session-model.mts';
+import { compareBulkSessions, MAX_BULK_SESSION_SOURCES } from '../packages/workspace/bulk-session-model.mts';
 import { applyReviewedWatchlistUpdate, planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
 
 const EARLIER = '2026-06-01T00:00:00.000Z';
@@ -220,7 +220,7 @@ function bulkPair(before: Record<string, unknown>, after: Record<string, unknown
   const input = { bulkSessions: [make('first', MIDDLE, before), make('last', LATER, after)],
     bulkPairs: [{ earlierSessionId: 'first', laterSessionId: 'last' }] };
   const item = buildComparisonLedgerIndex(input).items[0]!;
-  return { item, rows: buildComparisonLedgerDetails(input, { itemIds: item.id }).rows };
+  return { item, rows: buildComparisonLedgerDetails(input, { itemIds: item.id }).rows, sessions: input.bulkSessions };
 }
 
 function watchlistEvent(overrides: Record<string, unknown> = {}) {
@@ -895,6 +895,26 @@ describe('retained comparison adapters', () => {
     assert.match(pageTitle?.limitations.join(' ') ?? '', /does not retain field-level completeness/iu);
   });
 
+  test('states which risk model gave the scores of a retained watchlist change', () => {
+    const score = { field: 'riskScore', before: 10, after: 80, kind: 'high_risk', tone: 'danger' };
+    const input = {
+      watchlists: {
+        Scores: {
+          updatedAt: LATER,
+          results: ['known.reservation.invalid', 'older.reservation.invalid'].map(domain => ({ domain, scanDepth: 'deep', availability: 'registered' })),
+          baseline: [],
+          history: [watchlistEvent({ resultCount: 2, conclusiveCount: 2, changeCount: 2,
+            changes: [{ ...score, domain: 'known.reservation.invalid', riskModelVersion: 3 }, { ...score, domain: 'older.reservation.invalid' }] })],
+        },
+      },
+    };
+    const index = buildComparisonLedgerIndex(input);
+    const details = buildComparisonLedgerDetails(input, { itemIds: index.items[0]?.id });
+    const limits = (domain: string) => details.rows.find(row => row.entityId === domain && row.field === 'Risk score')?.limitations.join(' ') ?? '';
+    assert.match(limits('known.reservation.invalid'), /Risk model v3/u);
+    assert.match(limits('older.reservation.invalid'), /risk model .*not recorded/u);
+  });
+
   test('retains a capacity-pruned first watchlist event with position-independent IDs', () => {
     const events = Array.from({ length: 13 }, (_, index) => watchlistEvent({
       checkedAt: new Date(Date.parse(EARLIER) + index * 1_000).toISOString(),
@@ -1437,6 +1457,31 @@ describe('retained comparison adapters', () => {
     assert.equal(details.rows.some((row) => row.field === 'Website activity'), false);
   });
 
+  test('saved summary and ledger qualify each website and certificate difference by its source clock', () => {
+    const fields = [
+      ['Website activity', 'Website', 'http'], ['Password field flag', 'Password field flag', 'http'],
+      ['Technology IDs', 'Technology IDs', 'technology'], ['TLS issuer', 'TLS issuer', 'tls'], ['TLS public key', 'TLS public key', 'tls'],
+    ] as const;
+    const sources = ['http', 'technology', 'tls'];
+    const coverage = (focus: string, time: string | null) => sources.map(source => ({
+      source, state: 'complete', observedAt: source === focus ? time : LATER,
+    }));
+    for (const focus of sources) for (const clock of [EARLIER, MIDDLE, null, LATER]) {
+      const { rows, sessions } = bulkPair({
+        sourceCoverage: sources.map(source => ({ source, state: 'complete', observedAt: MIDDLE })), hasPasswordField: false,
+      }, { sourceCoverage: coverage(focus, clock), activityStatus: 'parked', hasPasswordField: true,
+        comparisonEvidence: { version: 1, technology: { state: 'success', ids: ['new'], truncated: false },
+          tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'b'.repeat(64) } } });
+      const summary = compareBulkSessions(sessions[0], sessions[1])!;
+      for (const [label, text, source] of fields) {
+        const ordered = source !== focus || clock === LATER;
+        assert.equal(rows.find(row => row.field === label)?.state, ordered ? 'different' : 'not_compared', label);
+        assert.equal(summary.rows.some(row => row.changes.some(line => line.startsWith(text + ':') && line.includes('→'))), ordered, text);
+        if (!ordered) assert.ok(summary.limitations.some(line => line.includes(text)), text);
+      }
+    }
+  });
+
   test('uses source and derived row clocks without backdating fields to the session finish', () => {
     const http = '2026-06-01T00:01:00.000Z', row = '2026-06-01T00:03:00.000Z';
     const { rows, item } = bulkPair({
@@ -1511,7 +1556,9 @@ describe('retained comparison adapters', () => {
   test('duplicate coverage must agree before a Website change is comparable', () => {
     const http = { source: 'http', state: 'complete', observedAt: EARLIER };
     const other = { ...http, state: 'error' };
-    const activity = (sourceCoverage: unknown[]) => bulkPair({ sourceCoverage }, { activityStatus: 'parked' })
+    const activity = (sourceCoverage: unknown[]) => bulkPair({ sourceCoverage }, {
+      activityStatus: 'parked', sourceCoverage: [{ ...http, observedAt: LATER }],
+    })
       .rows.find(row => row.field === 'Website activity');
     assert.equal(activity([http, http])?.state, 'different');
     for (const coverage of [[http, other], [other, http]]) {

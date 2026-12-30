@@ -7,7 +7,8 @@
   import { formattedCaseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { caseWorkspaceContext } from '#lib/analysis/case-workspace-context.ts';
   import { selectConsoleCase } from '#lib/console-workflow-state.ts';
-  import { subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { closedBrowserLocalCollection, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { createSelectedCaseContextReader, type SelectedCaseContextState } from '#lib/controllers/selected-case-context.ts';
   import { monitorViewFromUrl } from '#lib/controllers/monitor-route-controller.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
@@ -68,11 +69,12 @@
   {#if record && context}
     <div class="context-heading">
       <span><span class="context-label">Selected Case</span><a href={href}>{record.domain}</a></span>
-      <span class="context-state">{statusLabel(record.status)} · Analyst: {dispositionLabel(record.disposition)}</span>
+      {#if !compact}<span class="context-state">{statusLabel(record.status)} · Analyst: {dispositionLabel(record.disposition)}</span>{/if}
       <button class="btn" type="button" aria-label="Clear Case selection" onclick={clearSelection}>Clear</button>
     </div>
     <details bind:open>
-      <summary>Evidence and response context</summary>
+      <summary>{compact?'Context':'Evidence and response context'}</summary>
+      {#if compact && open}<span class="context-state">{statusLabel(record.status)} · Analyst: {dispositionLabel(record.disposition)}</span>{/if}
       {#if open}
         <p class="case-reference">{formattedCaseNumber(record.id)}</p>
         <div class="context-sections">
@@ -109,7 +111,7 @@
   {:else}
     <div class="context-heading"><span class="context-label">Selected Case</span><button class="btn" type="button" onclick={clearSelection}>Clear selection</button></div>
     {#if contextState?.phase === 'missing'}<p role="status">The selected case is no longer in this workspace.</p><a href="/cases">Choose a Case</a>
-    {:else if contextState?.phase === 'unavailable'}<p role="status">The selected case could not be read. Its saved state is unknown.</p><button class="btn" type="button" onclick={requestRefresh}>Retry Case read</button>
+    {:else if contextState?.phase === 'unavailable'}<p role="status">The selected case could not be read. Its saved state is unknown. {unavailableNextStep(['cases'], () => '')}</p>{#if !closedBrowserLocalCollection('cases')}<button class="btn" type="button" onclick={requestRefresh}>Retry Case read</button>{/if}
     {:else}<p role="status">Reading selected case…</p>{/if}
   {/if}
 </section>
@@ -138,4 +140,11 @@
   .context-sections small{font-size:var(--text-xs);color:var(--muted)}
   .next-review{margin:0;color:var(--muted);font-size:var(--text-xs)}
   @media(max-width:600px){.context-heading{align-items:flex-start}.context-state{flex-basis:100%;order:3}.context-heading .btn{margin-left:0}.context-heading>span:first-child{flex:1 1 140px}}
+  .selected-case.compact {padding:0 8px;display:flex;align-items:baseline;gap:8px 10px;flex-wrap:wrap;margin:0;border:0;background:transparent}
+  .selected-case.compact .context-heading{min-width:0;display:flex;flex-direction:row;flex:1;gap:6px;margin:0;align-items:center}
+  .compact .context-heading>span:first-child{min-width:0;overflow-wrap:anywhere}
+  .compact .context-heading button,.compact summary{min-height:44px;align-content:center;padding:4px;border:0;font-size:var(--text-xs)}
+  .selected-case.compact details {margin:0}
+  .compact details[open]{width:100%}
+  @media(max-width:600px){.compact .context-heading .context-label{font-size:0}.compact .context-heading .context-label:before{content:'Case';font-size:.8rem}}
 </style>

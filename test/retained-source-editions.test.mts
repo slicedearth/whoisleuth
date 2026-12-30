@@ -156,6 +156,76 @@ test('only opted-in production runs the target-free scheduler; an accepted editi
   assert.ok(!source.reads.some(key => key.endsWith('/sslbl')));
 });
 
+test('after an ambiguous edition write only an exact read confirms the outcome, without another fetch or write', async () => {
+  const candidate = await prepareRetainedSourceData('registrar', buildRegistrarStandingSnapshot({
+    registrarRows: [{ id: 2, status: 'Accredited' }], notices: [],
+  }, { generatedAt: '2026-11-14T09:00:00.000Z', ianaObservedAt: '2026-11-14T09:00:00.000Z', catalogueYear: 2026 }), NOW);
+  for (const stage of [true, false]) {
+    const destination = stage ? 'staged/registrar' : 'state/registrar';
+    const success = stage ? 'staged' : 'updated';
+    for (const [fault, status, reads] of [
+      ['none', success, 0], ['lost', success, 1], ['resent', success, 1], ['conflict', 'conflict', 1],
+      ['changed', 'unavailable', 1], ['offline', 'unavailable', 1], ['resent_offline', 'unavailable', 1],
+      ['cancelled', 'unavailable', 0],
+    ] as const) {
+      const db = blobs(), controller = new AbortController();
+      db.seed('control/registrar', control(stage ? { action: 'stage' } : { action: 'promote', from: null, digest: candidate.digest }));
+      db.seed('candidate/registrar', candidate.text);
+      let observed = 0, writes = 0, checked = 0;
+      const result = await runSourceEditionCycle({
+        source: 'registrar', now: NOW, signal: controller.signal,
+        observe: async () => { throw new Error('Unexpected refresh'); },
+        observeCandidate: async () => { observed += 1; return candidate; },
+        store: {
+          async read(key, options) {
+            if (writes) {
+              checked++;
+              assert.equal(key, destination);
+              if (fault === 'offline' || fault === 'resent_offline') throw new Error('Read failed');
+            }
+            return db.store.read(key, options);
+          },
+          async compareAndSet(key, version, text, options) {
+            if (key !== destination) return db.store.compareAndSet(key, version, text, options);
+            writes++;
+            if (fault === 'conflict') return false;
+            const saved = await db.store.compareAndSet(key, version, text, options);
+            if (fault === 'none') return saved;
+            if (fault === 'resent' || fault === 'resent_offline') return false;
+            if (fault === 'cancelled') controller.abort();
+            if (fault === 'changed') db.seed(key, text + ' ');
+            throw new Error('Reply lost');
+          },
+        },
+      });
+      assert.deepEqual([result.status, observed, writes, checked], [status, Number(stage), 1, reads], destination + ': ' + fault);
+      if (result.status === success || fault === 'resent_offline') assert.equal(db.get(destination), stage ? candidate.text : active(candidate));
+    }
+  }
+});
+
+test('a lost fetch-slot reply cannot be recovered as permission to collect', async () => {
+  const db = blobs();
+  db.seed('control/kev', control({ action: 'automatic' }));
+  let writes = 0, observations = 0;
+  const result = await runSourceEditionCycle({
+    source: 'kev', now: NOW, signal: new AbortController().signal,
+    observe: async () => { observations++; return 'unchanged'; },
+    store: {
+      read: (key, options) => db.store.read(key, options),
+      async compareAndSet(key, version, text, options) {
+        writes++;
+        await db.store.compareAndSet(key, version, text, options);
+        throw new Error('Reply lost');
+      },
+    },
+  });
+  assert.equal(result.status, 'unavailable');
+  assert.equal(db.get('attempt/kev'), NOW.toISOString());
+  assert.deepEqual([writes, observations], [1, 0]);
+  assert.deepEqual(db.reads, ['control/kev', 'state/kev', 'attempt/kev']);
+});
+
 test('rejects removals, tampered candidates and control races without replacing the active bytes', async () => {
   const source = blobs();
   const original = await kevEdition(kev(14, CVE_ONE, CVE_TWO));

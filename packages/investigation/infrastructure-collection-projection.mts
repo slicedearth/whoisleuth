@@ -1,4 +1,4 @@
-import { readInfrastructureObservation, type InfrastructureObservation } from './infrastructure-observation.mts';
+import { infrastructureDnsComplete, readInfrastructureObservation, type InfrastructureObservation } from './infrastructure-observation.mts';
 import { nameserverSetIdentity } from './investigation-entity.mts';
 import type { InvestigationCollectionProjectionContext } from './investigation-projection-collections.mts';
 import type { InvestigationEntity, NormalizedCaseEvidencePin, NormalizedCaseRecord } from './investigation-projection.mts';
@@ -25,14 +25,15 @@ export function projectInfrastructureObservation(context: InvestigationCollectio
   const host = (value: string) => addEntity('domain', value, value, { domain: value });
   for (const value of snapshot.scope.hostnames) { const entity = host(value); if (entity) linkObservationEntity(summary, entity); }
   for (const [index, row] of snapshot.dns.entries()) {
-    const observation = makeObservation(row.sourceId, row.observedAt, `dns-${index}:${row.queriedName}:${row.ownerName}:${row.type}:${row.outcome}`, row.complete, row.truncated);
+    const complete = infrastructureDnsComplete(row);
+    const observation = makeObservation(row.sourceId, row.observedAt, `dns-${index}:${row.queriedName}:${row.ownerName}:${row.type}:${row.outcome}`, complete, row.truncated);
     const queried = host(row.queriedName), owner = host(row.ownerName);
     if (queried) linkObservationEntity(observation, queried);
     if (!owner) continue;
     linkObservationEntity(observation, owner);
     if (observation) observation.limitations.push(`Queried ${row.queriedName} ${row.type}; response owner ${row.ownerName}; outcome ${row.outcome}. Failed/no-data outcomes are not domain absence.`);
     if (row.type === 'NS') {
-      if (row.outcome === 'answered' && row.complete && !row.truncated) {
+      if (row.outcome === 'answered' && complete) {
         const identity = nameserverSetIdentity(row.values);
         const entity = addEntity('nameserver_set', identity.canonical, identity.label, { nameservers: identity.nameservers });
         if (entity) {

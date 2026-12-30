@@ -201,8 +201,11 @@ test('MX, policy, and CAA normalization retains only bounded material records', 
     discarded: 1,
   });
   assert.deepEqual(normalizeTxtPolicies([
-    ['verification=secret'], ['v=spf1 ', 'include:mail.example -all'], ['V=SPF1 -ALL'], ['v=spf1\n-all'],
+    ['verification=secret'], ['v=spf10 -all'], ['v=spf1 ', 'include:mail.example -all'], ['V=SPF1 -ALL'], ['v=spf1\n-all'],
   ], 'v=spf1').records, ['V=SPF1 -ALL', 'v=spf1 include:mail.example -all']);
+  assert.deepEqual(normalizeTxtPolicies([
+    ['v=DMARC10; p=reject'], ['v=dmarc1'], ['V = DMARC1; p=none'], ['unrelated'], ['v=DMARC1; broken'],
+  ], 'v=dmarc1').records, ['V = DMARC1; p=none', 'v=DMARC1; broken']);
   assert.deepEqual(normalizeCaa([{ critical: 0, issuemail: 'ca.example' },
     { critical: 0, issue: 'ca.example', iodef: 'other' }]), {
     records: [{ critical: 0, tag: 'issuemail', value: 'ca.example' }], discarded: 1, truncated: false,
@@ -560,6 +563,15 @@ test('reverse DNS retains bounded normalized PTR names as non-authoritative cont
   assert.deepEqual(result.records.ptr, ['ptr1.example', 'ptr2.example']);
   assert.equal(recordValue(result.diagnostics.ptr).discarded, 1);
   assert.match(result.limitations.join(' '), /does not prove hosting control/i);
+});
+
+test('a reading whose clock cannot be read stays undated instead of taking the current time', async () => {
+  for (const [clock, expected] of [['not a clock', ''], ['2026-07-27T10:00:00+10:00', '2026-07-27T00:00:00.000Z']] as const) {
+    const { observedAt, records } = await collectReverseDnsIntelligence('192.0.2.10', {
+      isEligibleAddress: () => true, resolver: async () => ['ptr.example'], observedAt: () => clock,
+    });
+    assert.deepEqual([observedAt, records.ptr], [expected, ['ptr.example']]);
+  }
 });
 
 test('reverse DNS default binding uses the address-oriented resolver for IPv4 and IPv6', async (context) => {

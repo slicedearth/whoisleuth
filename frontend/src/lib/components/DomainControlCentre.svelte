@@ -84,6 +84,7 @@
         <dl>
           <div><dt>Zone intent</dt><dd>{row.baseline?.zoneIntent.replaceAll('_', ' ') || 'Not configured'}</dd></div>
           <div><dt>Nameserver preflight</dt><dd class={`state-${row.nameserverPreflight}`}>{row.nameserverPreflight.replaceAll('_', ' ')}</dd></div>
+          {#if row.nameserverNames}<div><dt>Nameserver names</dt><dd>{row.nameserverNames.summary}{row.nameserverNames.basis === 'retained' ? ' From the retained answer.' : ''}</dd></div>{/if}
           <div><dt>Baseline depth</dt><dd>{row.baselineFields}/11 fields</dd></div>
           <div><dt>Latest retained observation</dt><dd>{row.observationLimitation || date(row.latestObservationAt)}</dd></div>
           <div><dt>Recovery dependency</dt><dd>{row.baseline?.recoveryDependency || 'Not recorded'}</dd></div>
@@ -96,6 +97,8 @@
       </article>
     {/each}
   </div>
+
+  {#if centre.rows.some(row => row.nameserverNames)}<p class="limitation">Nameserver addresses aren’t kept here, so whether these names share an address is unknown. A shared parent doesn’t show that names would fail together.</p>{/if}
 
   <section class="dependency-preview" aria-labelledby={`${previewId}-title`}>
     <h3 id={`${previewId}-title`}>Nameserver dependency preview</h3>

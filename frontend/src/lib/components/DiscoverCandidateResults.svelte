@@ -1,9 +1,10 @@
 <script lang="ts">
+  import ObservationMenu from './ObservationMenu.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import { CT_DATE_LABELS } from '#lib/analysis/ct-results.ts';
   import type { CtHistoryObservationState } from '#lib/analysis/ct-history.ts';
-  import { onDestroy, untrack, type Snippet } from 'svelte';
+  import { onMount,onDestroy, untrack, type Snippet } from 'svelte';
   import { MAX_POPULARITY_LIST_BYTES, POPULARITY_LIMITATION } from '../../../../packages/analysis/popularity-list.mts';
   import { runPopularityListWorker } from '#lib/popularity-list-worker.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
@@ -64,7 +65,7 @@
     visibleCount,
     currentPage,
     pageCount,
-    pageSize,
+    pageSize,onsize,sameStem,regroup,
     setPage,
     toggleCandidate,
     brandRetention,
@@ -105,14 +106,38 @@
     visibleCount: number;
     currentPage: number;
     pageCount: number;
-    pageSize: number;
+    pageSize: number; onsize:(n:number)=>void; sameStem:boolean; regroup:(value:boolean)=>void;
     setPage: (page: number) => void;
     toggleCandidate: (domain: string) => void;
     brandRetention?: Snippet;
     calibration?: Snippet;
   } = $props();
-  let listView = $state(false);
-  let filtersOpen = $state(typeof window === 'undefined' || window.matchMedia('(min-width:701px)').matches);
+  let layout = $state<'table' | 'list' | 'cards'>();
+  let wide = $state(false), subject = $state('');
+  const gridOpen = $derived(wide && (layout === 'table' || (!layout && candidateCount > pageSize)));
+  const candidateFocus=$derived(rows.find(c=>c.domain===subject)??rows[0]);
+  onMount(()=>{
+    const m=matchMedia('(min-width:901px)');
+    const change=()=>wide=m.matches;
+    change();m.addEventListener('change',change);
+    return ()=>m.removeEventListener('change',change);
+  });
+  function move(e:KeyboardEvent,i:number){
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    const target=e.key==='ArrowDown'?i+1:e.key==='ArrowUp'?i-1:e.key==='Home'?0:e.key==='End'?rows.length-1:-1;
+    if(e.key===' '&&rows[i]) {e.preventDefault();toggleCandidate(rows[i].domain);return}
+    const next=rows[target];
+    if(!next)return;
+    e.preventDefault();subject=next.domain;
+    document.getElementById('candidate-inspect-'+target)?.focus();
+  }
+  const listView = $derived(layout === 'list');
+  let scroller = $state<HTMLElement>();
+  $effect(()=>{
+    currentPage; pageSize; sameStem; filter; candidateSort; candidateScope; mutationFilter;
+    if(scroller) scroller.scrollTop=0;
+  });
+  let filtersOpen = $state(false);
   let selectionHeader: HTMLElement;
 
   function candidateSortGuidance(sort: string, isStructured: boolean): string {
@@ -218,25 +243,30 @@
   }
 </script>
 
-<section class="results card" aria-labelledby="discover-candidates-title"
+<section class={['results card', { 'table-view':gridOpen }]} aria-labelledby="discover-candidates-title"
   {@attach node => keepFocusBelow(node, () => selectionHeader && getComputedStyle(selectionHeader).position === 'sticky' ? selectionHeader : null).destroy}>
   <header class={['section-head', { 'has-selection': selectedCount > 0 }]} bind:this={selectionHeader}>
     <div><p class="eyebrow">Candidates</p><h2 id="discover-candidates-title" tabindex="-1">{selectedCount} selected of {candidateCount}</h2></div>
-    {#if selectedCount}
+    {#if selectedCount || gridOpen}
     <div class="selection-actions">
-      <button class="primary" aria-label={`Continue to Bulk with ${selectedCount}`} onclick={continueToBulk}>Continue to Bulk</button>
-      <button class="btn" onclick={shortlistSelected} disabled={selectedCount > shortlistLimit || shortlisting}
+      <button class="primary" disabled={!selectedCount} aria-label={`Continue to Bulk with ${selectedCount}`} onclick={continueToBulk}>Continue to Bulk</button>
+      <button class="btn" onclick={shortlistSelected} disabled={!selectedCount || selectedCount > shortlistLimit || shortlisting}
         aria-describedby={selectedCount > shortlistLimit ? 'discover-shortlist-help discover-shortlist-limit' : 'discover-shortlist-help'}>{shortlisting ? 'Saving shortlist…' : 'Save to shortlist'}</button>
     </div>
     {:else}
       <p class="candidate-note">Select names for Bulk, Shortlist or Brand review.</p>
     {/if}
   </header>
-  {#if selectedCount}<p class="candidate-note" id="discover-shortlist-help">Shortlist saves names locally. No Brand Profile or Lookup needed.</p>{/if}
+  {#if gridOpen}
+    <div class="secondary-actions">
+      <p class="candidate-note" id="discover-shortlist-help">Shortlist saves names locally.</p>
+      {@render brandRetention?.()}
+    </div>
+  {:else if selectedCount}<p class="candidate-note" id="discover-shortlist-help">Shortlist saves names locally. No Brand Profile or Lookup needed.</p>{/if}
   {#if selectedCount > shortlistLimit}<p class="candidate-note" id="discover-shortlist-limit">Select at most {shortlistLimit} candidates to save to Shortlist.</p>{/if}
   {#if shortlistStatus}<p class="candidate-note" role="status">{shortlistStatus}</p>{/if}
   {#if shortlistSaved}<a class="shortlist-link" href="/bulk#bulk-shortlist">Open shortlist in Bulk</a>{/if}
-  {#if selectedCount}{@render brandRetention?.()}{/if}
+  {#if selectedCount && !gridOpen}{@render brandRetention?.()}{/if}
   <div class="toolbar results-toolbar">
     <input value={filter} oninput={(event) => setFilter(event.currentTarget.value)} aria-label="Filter candidates" placeholder={structured ? 'Filter by domain or observed hostname' : 'Filter candidates'}>
     {#if structured && previousCheckedAt}<button class={['btn span-all', { active: newOnly }]} aria-pressed={newOnly} onclick={toggleNewOnly}>Not in prior complete · {newCount}</button>{/if}
@@ -293,15 +323,53 @@
     </p>
   </details>
   <div class="candidate-layout" role="group" aria-label="Candidate layout">
-    <button type="button" aria-pressed={!listView} onclick={() => listView = false}>Cards</button>
-    <button type="button" aria-pressed={listView} onclick={() => listView = true}>List</button>
+    <button class="wide-action" type="button" aria-pressed={gridOpen} onclick={() => layout = 'table'}>Table</button>
+    <button type="button" aria-pressed={!gridOpen&&!listView} onclick={() => layout = 'cards'}>Cards</button>
+    <button type="button" aria-pressed={!gridOpen&&listView} onclick={() => layout = 'list'}>List</button>
   </div>
-  <div class={['candidate-list', { dense: listView }]}>
-    {#each rows as candidate, index (candidate.domain)}
+  {#if gridOpen || candidateCount > 25}
+    <div class="grid-controls">
+      <label>Rows <select value={pageSize} onchange={event => {
+        // Changing pagination should not switch between the table and cards.
+        if (wide && !layout) layout = gridOpen ? 'table' : 'cards';
+        onsize(Number(event.currentTarget.value));
+      }}>{#each [25,50,100] as size}<option>{size}</option>{/each}</select></label>
+      {#if gridOpen}
+        <label><input type="checkbox" checked={sameStem} onchange={e=>regroup(e.currentTarget.checked)}/> Group identical first labels</label>
+        <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Candidate pages above table" />
+      {/if}
+    </div>
+  {/if}
+  {#if gridOpen}
+    <div class="candidate-grid"><div class="candidate-scroll" bind:this={scroller}>
+      <table><thead><tr><th>Pick</th><th>Name</th><th>Generated by / source</th><th>Cues</th></tr></thead><tbody>
+      {#each rows as row,i (row.domain)}
+        <tr class={{active:row===candidateFocus,marked:row.selected}}>
+          <td><input type="checkbox" aria-label={'Select '+row.domain} checked={row.selected} onchange={()=>toggleCandidate(row.domain)}/></td>
+          <td><button id={'candidate-inspect-'+i} type="button" aria-pressed={row===candidateFocus} onclick={event=>{subject=row.domain;event.currentTarget.focus({preventScroll:true})}} onkeydown={e=>move(e,i)}>{row.domain}</button>
+          {#if row.unicodeDomain}<small>{row.unicodeDomain}</small>{/if}</td>
+          <td>{row.mutationLabel||'Not recorded'}</td><td>{row.reviewCues.length||'—'}{row.mixedScript?' · mixed scripts':''}</td>
+        </tr>
+      {/each}
+      </tbody></table>
+    </div><aside aria-label="Candidate comparison">
+      {#if candidateFocus}
+        <small>Original</small><strong>{candidateFocus.comparisonName||'No single reference'}</strong>
+        <small>Candidate</small><strong><DomainReading name={candidateFocus.domain} compare={candidateFocus.comparisonName}/></strong>
+        {#if candidateFocus.unicodeDomain}<small>Unicode</small><strong>{candidateFocus.unicodeDomain}</strong>{/if}
+        {#if candidateFocus.reviewCues.length}<ul class="inspector-cues">
+        {#each candidateFocus.reviewCues as cue}<li>{cue}</li>{/each}
+      </ul>{/if}
+      <p>↑ ↓ to inspect · Space to select</p>
+      {/if}
+    </aside></div>
+  {/if}
+  <div class={['candidate-list', { dense: listView&&!gridOpen, single:gridOpen }]}>
+    {#each gridOpen&&candidateFocus?[candidateFocus]:rows as candidate, index (candidate.domain)}
       <div class="candidate">
-        <input type="checkbox" id={`candidate-${index}`} checked={candidate.selected} onchange={() => toggleCandidate(candidate.domain)}>
+        {#if !gridOpen}<input type="checkbox" id={`candidate-${index}`} checked={candidate.selected} onchange={() => toggleCandidate(candidate.domain)}>{/if}
         <div class="candidate-body">
-          <label for={`candidate-${index}`}>
+          <svelte:element this={gridOpen ? 'div' : 'label'} for={gridOpen ? undefined : `candidate-${index}`} class="candidate-name">
             <strong><DomainReading name={candidate.domain} compare={candidate.comparisonName} /></strong>
             {#if candidate.unicodeDomain}<span class="unicode-domain">Unicode: {candidate.unicodeDomain}</span>{/if}
             <small>{candidate.mutationLabel}</small>
@@ -314,8 +382,10 @@
               {#if candidate.ctObservationState}<span class={`ct-history-state ${candidate.ctObservationState}`}>{ctObservationLabel(candidate.ctObservationState)}</span>{/if}
               {#if popularity?.ranks.get(candidate.domain)}<span class="candidate-badge popularity">Ranked #{popularity.ranks.get(candidate.domain)?.toLocaleString()} in selected list</span>{/if}
             </span>
-          </label>
-          {#if candidate.reviewCues.length}
+          </svelte:element>
+            <ObservationMenu item={{tool:'Discover',field:'Candidate',subject:candidate.domain,value:candidate.domain,target:candidate.domain,
+              source:candidate.mutationLabel,time:candidate.certificateEvidence?.lastObservedAt ?? null,note:candidate.certificateEvidence?'Certificate observation, not a website check.':'Candidate only · registration not checked here.'}} lookup />
+            {#if candidate.reviewCues.length && !gridOpen}
             <details class="candidate-context review-cues">
               <summary>{candidate.reviewCues.length} review cue{candidate.reviewCues.length === 1 ? '' : 's'}<span class="sr-only"> for {candidate.domain}</span></summary>
               <ul>{#each candidate.reviewCues as cue}<li>{cue}</li>{/each}</ul>
@@ -383,18 +453,19 @@
   .dense .candidate{border:0;border-bottom:1px solid var(--border);border-radius:0;padding:8px;align-items:baseline}
   .dense .candidate:has(:checked){box-shadow:inset 3px 0 var(--interface-accent)}
   .dense .candidate-body{container-type:inline-size}
-  .dense .candidate-body label{min-height:32px;align-content:center}
+  .dense .candidate-body .candidate-name{min-height:32px;align-content:center}
   .candidate-badges:empty{display:none}
   @container(min-width:540px){
-    .dense .candidate-body label{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:2px 12px}
-    .dense .candidate-body label small{grid-area:1/2;margin:0}
+    .dense .candidate-body .candidate-name{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:2px 12px}
+    .dense .candidate-body .candidate-name small{grid-area:1/2;margin:0}
     .dense .candidate-badges{grid-area:1/3;margin:0}
     .dense .unicode-domain,.dense .script-summary{grid-column:1/-1}
   }
   .candidate-list:has(details[open]){align-items:start}
-  .candidate input{margin-top:2px}
+  .candidate input,.candidate-scroll input[type="checkbox"]{width:24px;height:24px}
   .candidate-body{flex:1;min-width:0}
-  .candidate-body label{display:block;min-width:0;cursor:pointer}
+  .candidate-body .candidate-name{display:block;min-width:0}
+  .candidate-body label{cursor:pointer}
   .candidate strong{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere;font-size:var(--text-sm)}
   .unicode-domain{display:block;margin-top:4px;overflow-wrap:anywhere;color:var(--text);font-size:var(--text-xs)}
   .candidate strong{font-family:var(--mono)}
@@ -447,4 +518,43 @@
     .selection-actions button{min-width:0;min-height:44px;padding-inline:6px;white-space:normal}
     .has-selection .eyebrow{display:none}
   }
+  @media (min-width:901px) {
+    .results.table-view{display:grid; grid-template-columns:minmax(0,1fr) auto; padding:14px 16px; margin-top:12px}
+    .results.table-view>:global(*){grid-column:1/-1;min-width:0}
+    .table-view .section-head{align-items:center;margin:0;gap:8px}
+    .table-view .section-head>div:first-child{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+    .table-view .section-head h2{font-size:1.15rem}
+    .table-view .section-head .eyebrow{margin:0}
+    .table-view .secondary-actions{margin-top:8px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 16px}
+    .table-view #discover-shortlist-help{margin:0}
+    .table-view .results-toolbar{margin:6px 0}
+    .table-view .view-options:not([open]){grid-column:1}
+    .table-view .view-options:not([open])+.candidate-layout{grid-column:2;margin:0}
+    .table-view .grid-controls{margin-top:6px}
+  }
+  .grid-controls,.grid-controls label{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+  .grid-controls select{width:5rem;min-height:34px}
+  .candidate-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(13rem,29%);gap:20px;align-items:start;margin-top:10px}
+  .inspector-cues{margin:4px 0;padding-left:1.1rem;font-size:.88rem;line-height:1.5}
+  .candidate-scroll{overflow:auto;max-height:52dvh;scroll-padding-top:52px}
+  .candidate-scroll table{width:100%;border-collapse:separate;border-spacing:0;font-size:.89rem}
+  .candidate-scroll th{position:sticky;top:0;background:var(--panel-raised);text-align:left}
+  .candidate-scroll td,.candidate-scroll th{padding:7px 9px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+  .candidate-scroll td button{padding:3px;color:var(--interface-accent);font:560 .93rem/1.4 var(--mono);cursor:pointer;text-align:left;border:0;background:transparent;overflow-wrap:anywhere}
+  .candidate-scroll td small{display:block}
+  .candidate-scroll tr:hover td{background:var(--panel-raised)}
+  .candidate-scroll tr.active td{background:var(--selection-surface)}
+  .candidate-scroll tr.marked td:first-child{box-shadow:inset 3px 0 var(--interface-accent)}
+  .candidate-grid aside{display:grid;gap:5px;background:var(--panel-raised);padding:16px;border-radius:8px;min-width:0;overflow-wrap:anywhere}
+  .candidate-grid aside strong{font:500 clamp(1rem,1.45vw,1.35rem)/1.55 var(--mono);margin-bottom:10px}
+  .candidate-grid aside small,.candidate-grid aside p{color:var(--muted);font-size:.85rem}
+  .results .candidate-list.single{display:block}
+  .results .candidate-list.single .candidate-name>strong{display:none}
+  .results .candidate-list.dense .candidate{padding:9px 12px}
+  @media(min-width:901px){
+   .results .candidate-list.dense .candidate-body{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+   .results .candidate-list.dense label{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+   .results .candidate-list.dense .candidate:not(:has(details[open])){min-height:0}
+  }
+  @media(max-width:1130px){.candidate-grid{grid-template-columns:minmax(0,1fr)}}
 </style>

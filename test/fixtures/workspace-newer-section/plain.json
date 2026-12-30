@@ -1,0 +1,379 @@
+{
+ "about": "Synthetic workspace. \"collections\" holds every collection as release 3.0 first saved it, with each record as [key, payload, payload bytes]. \"older\" has two of them in earlier formats, and \"newer\" has Watchlists in a format that no release uses. These bytes are fixed: never write them again with a later writer.",
+ "collections": [
+  {
+   "manifest": {
+    "collection": "evidence_cases",
+    "schemaVersion": 1,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 63,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-evidence-cases-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "review_session",
+    "schemaVersion": 2,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 63,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-review-session-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "case_drafts",
+    "schemaVersion": 1,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 60,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-case-drafts-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "case_views",
+    "schemaVersion": 1,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 57,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-case-views-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "cases",
+    "schemaVersion": 24,
+    "codec": "json-v1",
+    "revision": 2,
+    "recordCount": 1,
+    "serializedBytes": 2328,
+    "digest": "OxUSAAHqozuKlpr1ZHOR-mRjoOI27ANeyveEK4KxE5E",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-cases-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "case-v12-response",
+     "{\"id\":\"case-v12-response\",\"value\":{\"id\":\"case-v12-response\",\"domain\":\"response-history.example\",\"title\":\"\",\"status\":\"reviewing\",\"disposition\":\"suspicious\",\"reviewReasonCode\":null,\"brandProfileIds\":[\"brand-example\"],\"tags\":[\"response-review\"],\"workflowMetadata\":{\"types\":[],\"incidentTargets\":[],\"investigationContext\":null},\"notes\":[],\"source\":\"manual\",\"evidenceHistory\":[],\"evidencePins\":[],\"decisions\":[],\"actions\":[{\"id\":\"action-v12-response\",\"type\":\"registrar_report\",\"recipient\":\"Reviewed registrar route\",\"contactSource\":\"Published registrar policy\",\"routeObservedAt\":null,\"routeReviewAfter\":null,\"contactLimitations\":[\"Route freshness was not retained.\"],\"dueAt\":\"2026-08-05T12:00:00.000Z\",\"state\":\"acknowledged\",\"reference\":\"LEGACY-RESPONSE-42\",\"followUpAt\":\"2026-08-08T12:00:00.000Z\",\"providerOutcome\":null,\"outcome\":\"A provider acknowledgement was recorded.\",\"originActionId\":null,\"history\":[{\"id\":\"action-event-6tz7fd\",\"previousState\":null,\"nextState\":\"acknowledged\",\"occurredAt\":\"2026-08-01T12:00:00.000Z\",\"sourceClass\":\"migration\",\"provenance\":\"case_v12_legacy_snapshot\",\"reference\":\"LEGACY-RESPONSE-42\",\"evidencePinId\":null,\"limitations\":[\"Migrated from the Case v12 current state \\\"acknowledged\\\"; pre-v13 transition history is unavailable.\",\"Route freshness was not retained.\"],\"providerOutcome\":null,\"outcomeDetail\":\"A provider acknowledgement was recorded.\",\"originActionId\":null,\"applied\":true}],\"historyOmitted\":0,\"historyLimitations\":[],\"createdAt\":\"2026-07-28T12:00:00.000Z\",\"metadataUpdatedAt\":\"2026-08-01T12:00:00.000Z\",\"updatedAt\":\"2026-08-01T12:00:00.000Z\"}],\"assertions\":[],\"manualTrail\":[],\"sightings\":[],\"observedEffects\":{\"reviews\":[],\"omitted\":0,\"preV13HistoryUnavailable\":true,\"limitations\":[\"Migrated from a pre-v13 Case; earlier independent observed-effect review history is unavailable.\",\"Observed-effect reviews are independent point-in-time records; provider workflow events do not create or replace them.\"]},\"closures\":{\"records\":[],\"omitted\":0,\"preV13HistoryUnavailable\":true,\"limitations\":[\"Closure records are deliberate analyst actions and do not establish absence, safety, provider performance, or legal sufficiency.\",\"Migrated from a pre-v13 Case; earlier deliberate closure history is unavailable.\"]},\"branches\":[],\"createdAt\":\"2026-07-28T11:00:00.000Z\",\"updatedAt\":\"2026-08-01T12:00:00.000Z\"}}",
+     2338
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "campaigns",
+    "schemaVersion": 1,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 28,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-campaigns-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "brand_profiles",
+    "schemaVersion": 12,
+    "codec": "json-v1",
+    "revision": 2,
+    "recordCount": 1,
+    "serializedBytes": 667,
+    "digest": "JngyVFhB0pZYKuLWroG-9VJBdOQ5vG1odhsCwU69JwA",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-brand-profiles-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "brand-example",
+     "{\"id\":\"brand-example\",\"value\":{\"id\":\"brand-example\",\"name\":\"Example Brand\",\"officialDomains\":[\"brand.example\"],\"officialChannels\":[],\"productNames\":[],\"tlds\":[],\"approvedPartnerDomains\":[],\"allowlistedDomains\":[],\"allowlistedRegistrars\":[],\"candidateObservations\":[],\"candidateExceptions\":[],\"keywordCampaigns\":[],\"dkimSelectors\":[],\"retiredDkimSelectors\":[],\"mailProtectionProfile\":\"standard\",\"protectionAttestations\":[],\"desiredPostureBaselines\":[],\"trademarkOwner\":\"\",\"trademarkRegistration\":\"\",\"rightsReferences\":[],\"officialFaviconHash\":\"\",\"officialFaviconPHash\":\"\",\"pageBaseline\":null,\"createdAt\":\"2026-12-01T09:00:00.000Z\",\"updatedAt\":\"2026-12-01T09:00:00.000Z\"}}",
+     670
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "watchlists",
+    "schemaVersion": 9,
+    "codec": "json-v1",
+    "revision": 2,
+    "recordCount": 1,
+    "serializedBytes": 2156,
+    "digest": "DYyVJmZtjwXOxstM8x2zEiPVCFVGaAstlayM_tD5gUs",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-watchlist-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "Review",
+     "{\"id\":\"Review\",\"value\":{\"updatedAt\":\"2026-12-01T09:00:00.000Z\",\"domains\":[\"watched.example\"],\"current\":{\"columns\":{\"domainMetadata\":\"09,1;01,1;\",\"domainMetadata[]\":\"010,1;\",\"domainMetadata[].domain\":\"04,1;00,1;\",\"domainMetadata[].contexts\":\"09,1;01,1;\",\"domainMetadata[].contexts[]\":\"010,1;\",\"domainMetadata[].contexts[].brandProfileId\":\"01,1;\",\"domainMetadata[].contexts[].priority\":\"05,1;00,1;\",\"domainMetadata[].contexts[].reason\":\"05,1;01,1;\",\"domainMetadata[].contexts[].changedAt\":\"01,1;\",\"domainMetadata[].contexts[].reviewDueAt\":\"01,1;\",\"domainMetadata[].candidate\":\"01,1;\",\"results\":\"09,1;01,1;\",\"results[]\":\"010,1;\",\"results[].domain\":\"04,1;00,1;\",\"results[].scanDepth\":\"05,1;02,1;\",\"results[].observedAt\":\"06,1;01796115600000,1;\",\"results[].availability\":\"05,1;03,1;\",\"results[].registrarName\":\"05,1;04,1;\",\"results[].nameservers\":\"09,1;00,1;\",\"results[].createdDate\":\"01,1;\",\"results[].expiryDate\":\"01,1;\",\"results[].privacyProtected\":\"01,1;\",\"results[].hasMx\":\"01,1;\",\"results[].hasSpf\":\"01,1;\",\"results[].hasDmarc\":\"01,1;\",\"results[].activityStatus\":\"01,1;\",\"results[].pageTitle\":\"01,1;\",\"results[].faviconHash\":\"01,1;\",\"results[].faviconMatch\":\"01,1;\",\"results[].faviconNearMatch\":\"01,1;\",\"results[].hasPasswordField\":\"01,1;\",\"results[].hasExternalPasswordForm\":\"01,1;\",\"results[].phishingLanguageMatch\":\"01,1;\",\"results[].reusesOfficialAssets\":\"01,1;\",\"results[].riskModelVersion\":\"01,1;\",\"results[].riskScore\":\"01,1;\",\"results[].mutationTypes\":\"09,1;00,1;\",\"baseline\":\"09,1;01,1;\",\"baseline[]\":\"010,1;\"},\"values\":[[\"unassigned\",\"\",\"fast\",\"registered\",\"Example Registrar\"]]},\"history\":{\"columns\":{\"events\":\"09,1;01,1;\",\"events[]\":\"010,1;\",\"events[].checkedAt\":\"06,1;01796115600000,1;\",\"events[].mode\":\"05,1;00,1;\",\"events[].resultCount\":\"04,1;01,1;\",\"events[].conclusiveCount\":\"04,1;01,1;\",\"events[].changeCount\":\"04,1;00,1;\",\"events[].omittedChanges\":\"04,1;00,1;\",\"events[].webComparisonLimitedCount\":\"04,1;00,1;\",\"events[].changes\":\"09,1;00,1;\"},\"values\":[[\"fast\"]]},\"waiting\":{\"columns\":{\"from\":\"06,1;01796115600000,1;\",\"earlier\":\"05,1;00,1;\",\"members\":\"09,1;00,1;\"},\"values\":[[\"known\"]]}}}",
+     2109
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "shortlist",
+    "schemaVersion": 3,
+    "codec": "json-v1",
+    "revision": 2,
+    "recordCount": 1,
+    "serializedBytes": 622,
+    "digest": "nCwr03QqPHRWPkF6t1ENzL7iBvggVlE8kZ4pa1Acrck",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-shortlist-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "short.example",
+     "{\"id\":\"short.example\",\"value\":{\"domain\":\"short.example\",\"scanDepth\":\"fast\",\"availability\":\"unknown\",\"registrarName\":null,\"nameservers\":[],\"createdDate\":null,\"expiryDate\":null,\"privacyProtected\":null,\"hasMx\":null,\"hasSpf\":null,\"hasDmarc\":null,\"activityStatus\":null,\"pageTitle\":null,\"faviconHash\":null,\"faviconMatch\":null,\"faviconNearMatch\":null,\"hasPasswordField\":null,\"phishingLanguageMatch\":null,\"reusesOfficialAssets\":null,\"riskModelVersion\":null,\"riskScore\":null,\"mutationTypes\":[],\"riskFactors\":[],\"opportunityScore\":null,\"opportunityModelVersion\":null,\"savedAt\":\"2026-12-01T09:00:00.000Z\"}}",
+     595
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "ct_history",
+    "schemaVersion": 3,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 26,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth:ct-search-history:v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "detection_rules",
+    "schemaVersion": 2,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 24,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-detection-rules-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "relationship_observations",
+    "schemaVersion": 2,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 79,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-relationship-observations-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "bulk_sessions",
+    "schemaVersion": 8,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 63,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-bulk-sessions-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "website_snapshots",
+    "schemaVersion": 6,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 76,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-website-snapshots-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "investigation_templates",
+    "schemaVersion": 3,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 74,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-investigation-templates-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "bulk_review",
+    "schemaVersion": 2,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 70,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-bulk-review-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  },
+  {
+   "manifest": {
+    "collection": "analyst_review_state",
+    "schemaVersion": 2,
+    "codec": "json-v1",
+    "revision": 1,
+    "recordCount": 0,
+    "serializedBytes": 69,
+    "digest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+    "source": "empty",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whoisleuth-analyst-review-state-v1",
+    "legacyDigest": null
+   },
+   "records": []
+  }
+ ],
+ "older": [
+  {
+   "manifest": {
+    "collection": "cases",
+    "schemaVersion": 23,
+    "codec": "json-v1",
+    "revision": 4,
+    "recordCount": 1,
+    "serializedBytes": 2340,
+    "digest": "OxUSAAHqozuKlpr1ZHOR-mRjoOI27ANeyveEK4KxE5E",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-cases-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "case-v12-response",
+     "{\"id\":\"case-v12-response\",\"value\":{\"id\":\"case-v12-response\",\"domain\":\"response-history.example\",\"title\":\"\",\"status\":\"reviewing\",\"disposition\":\"suspicious\",\"reviewReasonCode\":null,\"brandProfileIds\":[\"brand-example\"],\"tags\":[\"response-review\"],\"workflowMetadata\":{\"types\":[],\"incidentTargets\":[],\"investigationContext\":null},\"notes\":[],\"source\":\"manual\",\"evidenceHistory\":[],\"evidencePins\":[],\"decisions\":[],\"actions\":[{\"id\":\"action-v12-response\",\"type\":\"registrar_report\",\"recipient\":\"Reviewed registrar route\",\"contactSource\":\"Published registrar policy\",\"routeObservedAt\":null,\"routeReviewAfter\":null,\"contactLimitations\":[\"Route freshness was not retained.\"],\"dueAt\":\"2026-08-05T12:00:00.000Z\",\"state\":\"acknowledged\",\"reference\":\"LEGACY-RESPONSE-42\",\"followUpAt\":\"2026-08-08T12:00:00.000Z\",\"providerOutcome\":null,\"outcome\":\"A provider acknowledgement was recorded.\",\"originActionId\":null,\"history\":[{\"id\":\"action-event-6tz7fd\",\"previousState\":null,\"nextState\":\"acknowledged\",\"occurredAt\":\"2026-08-01T12:00:00.000Z\",\"sourceClass\":\"migration\",\"provenance\":\"case_v12_legacy_snapshot\",\"reference\":\"LEGACY-RESPONSE-42\",\"evidencePinId\":null,\"limitations\":[\"Migrated from the Case v12 current state \\\"acknowledged\\\"; pre-v13 transition history is unavailable.\",\"Route freshness was not retained.\"],\"providerOutcome\":null,\"outcomeDetail\":\"A provider acknowledgement was recorded.\",\"originActionId\":null,\"applied\":true}],\"historyOmitted\":0,\"historyLimitations\":[],\"createdAt\":\"2026-07-28T12:00:00.000Z\",\"metadataUpdatedAt\":\"2026-08-01T12:00:00.000Z\",\"updatedAt\":\"2026-08-01T12:00:00.000Z\"}],\"assertions\":[],\"manualTrail\":[],\"sightings\":[],\"observedEffects\":{\"reviews\":[],\"omitted\":0,\"preV13HistoryUnavailable\":true,\"limitations\":[\"Migrated from a pre-v13 Case; earlier independent observed-effect review history is unavailable.\",\"Observed-effect reviews are independent point-in-time records; provider workflow events do not create or replace them.\"]},\"closures\":{\"records\":[],\"omitted\":0,\"preV13HistoryUnavailable\":true,\"limitations\":[\"Closure records are deliberate analyst actions and do not establish absence, safety, provider performance, or legal sufficiency.\",\"Migrated from a pre-v13 Case; earlier deliberate closure history is unavailable.\"]},\"branches\":[],\"createdAt\":\"2026-07-28T11:00:00.000Z\",\"updatedAt\":\"2026-08-01T12:00:00.000Z\"}}",
+     2338
+    ]
+   ]
+  },
+  {
+   "manifest": {
+    "collection": "watchlists",
+    "schemaVersion": 7,
+    "codec": "json-v1",
+    "revision": 4,
+    "recordCount": 2,
+    "serializedBytes": 1666,
+    "digest": "z-VgXSr4aoMVo-li3KjevHhP_8hCTdYyI9WXmpyLtDE",
+    "source": "application",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "legacyKey": "whois-rdap-watchlist-v1",
+    "legacyDigest": null
+   },
+   "records": [
+    [
+     "Review",
+     "{\"id\":\"Review\",\"value\":{\"updatedAt\":\"2026-07-19T02:00:00.000Z\",\"results\":[{\"domain\":\"saved.example\",\"scanDepth\":\"fast\",\"availability\":\"registered\",\"registrarName\":\"Example Registrar\",\"nameservers\":[],\"createdDate\":null,\"expiryDate\":null,\"privacyProtected\":null,\"hasMx\":null,\"hasSpf\":null,\"hasDmarc\":null,\"activityStatus\":null,\"pageTitle\":null,\"faviconHash\":null,\"faviconMatch\":null,\"faviconNearMatch\":null,\"hasPasswordField\":null,\"hasExternalPasswordForm\":null,\"phishingLanguageMatch\":null,\"reusesOfficialAssets\":null,\"riskModelVersion\":null,\"riskScore\":null,\"mutationTypes\":[]}],\"baseline\":[{\"domain\":\"saved.example\",\"scanDepth\":\"fast\",\"availability\":\"registered\",\"registrarName\":\"Example Registrar\",\"nameservers\":[],\"createdDate\":null,\"expiryDate\":null,\"privacyProtected\":null,\"hasMx\":null,\"hasSpf\":null,\"hasDmarc\":null,\"activityStatus\":null,\"pageTitle\":null,\"faviconHash\":null,\"faviconMatch\":null,\"faviconNearMatch\":null,\"hasPasswordField\":null,\"hasExternalPasswordForm\":null,\"phishingLanguageMatch\":null,\"reusesOfficialAssets\":null,\"riskModelVersion\":null,\"riskScore\":null,\"mutationTypes\":[]}],\"history\":[{\"checkedAt\":\"2026-07-19T02:00:00.000Z\",\"mode\":\"fast\",\"resultCount\":1,\"conclusiveCount\":0,\"changeCount\":1,\"omittedChanges\":0,\"changes\":[{\"domain\":\"saved.example\",\"field\":\"registrarName\",\"before\":\"Earlier registrar\",\"after\":\"Example Registrar\",\"kind\":\"field_changed\",\"tone\":\"neutral\"}]}],\"domainMetadata\":[{\"domain\":\"saved.example\",\"contexts\":[{\"brandProfileId\":null,\"priority\":\"unassigned\",\"reason\":\"\",\"changedAt\":null,\"reviewDueAt\":null}],\"candidate\":null}]}}",
+     1569
+    ],
+    [
+     "Second",
+     "{\"id\":\"Second\",\"value\":{\"updatedAt\":\"2026-07-19T02:00:00.000Z\",\"results\":[],\"baseline\":[],\"history\":[],\"domainMetadata\":[]}}",
+     124
+    ]
+   ]
+  }
+ ],
+ "newer": {
+  "manifest": {
+   "collection": "watchlists",
+   "schemaVersion": 99,
+   "codec": "json-v1",
+   "revision": 4,
+   "recordCount": 2,
+   "serializedBytes": 243,
+   "digest": "bLoyz3EwRJDds8Dhm7yY9FFJit3JDhXyZL7Lj0jXwE0",
+   "source": "application",
+   "updatedAt": "2026-12-01T09:00:00.000Z",
+   "legacyKey": "whois-rdap-watchlist-v1",
+   "legacyDigest": null
+  },
+  "records": [
+   [
+    "Review",
+    "{\"id\":\"Review\",\"value\":{\"members\":[\"later.example\"],\"cadence\":{\"unit\":\"week\",\"every\":2},\"laterField\":\"only the newer version reads this\"}}",
+    138
+   ],
+   [
+    "Second",
+    "{\"id\":\"Second\",\"value\":{\"members\":[],\"cadence\":null,\"laterField\":\"only the newer version reads this\"}}",
+    102
+   ]
+  ]
+ }
+}

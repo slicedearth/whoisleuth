@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  let side = $state('both');
   let { header, left, right, context, children }: {
     header: Snippet;
     left: Snippet;
@@ -11,7 +12,12 @@
 
 <div class="comparison-frame">
   <header>{@render header()}</header>
-  <div class="comparison-sides">
+  <div class="compare-choice" role="group" aria-label="Observation to display">
+    {#each ['Earlier','Later','Both'] as label}
+      <button type="button" aria-pressed={side===label.toLowerCase()} onclick={()=>side=label.toLowerCase()}>{label}</button>
+    {/each}
+  </div>
+  <div class="comparison-sides" data-side={side}>
     <div>{@render left()}</div>
     <div>{@render right()}</div>
   </div>
@@ -28,4 +34,11 @@
   .comparison-context{min-width:0;margin-top:16px}
   .comparison-result{margin-top:16px}
   @container comparison-frame (max-width:700px){.comparison-sides::before{display:none}.comparison-sides{grid-template-columns:1fr;gap:14px}.comparison-sides>div+div{border-top:1px solid var(--border);padding-top:14px}}
+  .compare-choice{display:none}
+  @container comparison-frame (max-width:700px) {
+    .compare-choice{display:flex;margin-top:10px}
+    button{flex:1;background:none;min-height:44px;font-size:var(--text-sm);border:none;border-bottom:3px solid transparent;color:var(--muted)}
+    button[aria-pressed=true]{color:var(--interface-accent);border-color:currentColor}
+    [data-side=earlier]>div:last-child,[data-side=later]>div:first-child{display:none}
+  }
 </style>

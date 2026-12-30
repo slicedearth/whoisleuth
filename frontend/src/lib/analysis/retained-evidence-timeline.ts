@@ -10,6 +10,7 @@ import { MAX_CASES, MAX_CASE_ASSERTIONS, MAX_CASE_EVIDENCE_PINS, MAX_EVIDENCE_SN
 import { MAX_BULK_SESSIONS, MAX_BULK_SESSION_ROWS, MAX_RELATIONSHIP_OBSERVATIONS, MAX_RELATIONSHIP_OBSERVATION_DOMAINS, MAX_WATCHLISTS, MAX_WATCHLIST_HISTORY_EVENTS, MAX_WATCHLIST_CHANGES_PER_EVENT, MAX_WEBSITE_SNAPSHOTS } from '../../../../packages/contracts/workspace-portability.mts';
 import { MAX_ANALYST_REVIEW_STATE_RECORDS, MAX_ANALYST_REVIEW_HISTORY, MAX_ANALYST_REVIEW_ASSOCIATIONS, MAX_ANALYST_REVIEW_RATIONALE_LENGTH, type AnalystReviewStateStore } from '../../../../packages/contracts/analyst-review-state-contract.mts';
 import { analystReviewDecisionIdentity } from '../../../../packages/monitoring/analyst-review-state.mts';
+import { checkCoverageComplete, omittedCheckDetails, registrationCoverageText, watchlistCheckCoverage, webCoverageText } from '../../../../packages/workspace/watchlist-check-coverage.mts';
 
 export const MAX_RETAINED_TIMELINE_ITEMS = MAX_CASES * (MAX_EVIDENCE_SNAPSHOTS_PER_CASE + MAX_CASE_EVIDENCE_PINS + MAX_CASE_ASSERTIONS)
   + MAX_BULK_SESSIONS + MAX_RELATIONSHIP_OBSERVATIONS + MAX_WATCHLISTS * MAX_WATCHLIST_HISTORY_EVENTS + MAX_WEBSITE_SNAPSHOTS
@@ -325,16 +326,17 @@ function watchlistTimelineItems(watchlists: WatchlistCollection, now: string | n
       const observedAt = timestamp(event.checkedAt);
       const changes = timelineSource(event.changes, MAX_WATCHLIST_CHANGES_PER_EVENT, 'Watchlist changes outside the source bound', omissions);
       const changedEntities = entities(changes.map((change) => change.domain), MAX_WATCHLIST_CHANGES_PER_EVENT);
-      const complete = event.conclusiveCount === event.resultCount && event.omittedChanges === 0;
+      const coverage = watchlistCheckCoverage(event), omitted = omittedCheckDetails(event);
+      const complete = checkCoverageComplete(coverage) && !omitted;
       items.push({
         id: `watchlist:${name}:${observedAt ?? 'undated'}:${index}`,
         kind: 'watchlist_check',
         family: 'combined',
         eventType: event.changeCount > 0 ? 'change' : 'evidence',
         title: event.changeCount > 0
-          ? `${event.changeCount} watchlist change${event.changeCount === 1 ? '' : 's'} retained`
+          ? `${event.changeCount} watchlist change${event.changeCount === 1 ? '' : 's'} ${omitted ? 'reported' : 'retained'}`
           : 'Watchlist check retained',
-        detail: `${event.conclusiveCount} of ${event.resultCount} results were conclusive${event.omittedChanges ? `; ${event.omittedChanges} changes were omitted by the history bound` : ''}.`,
+        detail: `Registration: ${registrationCoverageText(coverage)}. Web comparison: ${webCoverageText(coverage).toLocaleLowerCase('en-AU')}.${omitted ? ` ${omitted} change detail${omitted === 1 ? ' is' : 's are'} missing from this copy.` : ''}`,
         entities: changedEntities,
         caseId: null,
         caseLabel: null,
@@ -346,10 +348,13 @@ function watchlistTimelineItems(watchlists: WatchlistCollection, now: string | n
         observedAt,
         storedAt,
         ...freshnessMetadata('watchlist', observedAt, now),
-        completeness: complete ? 'complete' : event.conclusiveCount > 0 ? 'partial' : 'inconclusive',
+        completeness: complete ? 'complete' : coverage.conclusive > 0 ? 'partial' : 'inconclusive',
         truncated: event.omittedChanges > 0,
         derived: false,
-        limitations: ['A retained check represents this browser-local history only. Missing days do not prove that no monitoring occurred.'],
+        limitations: [
+          'A retained check represents this browser-local history only. Missing days do not prove that no monitoring occurred.',
+          'This is the time of the list check. One of its domains can have been checked earlier, or can have no recorded observation time.',
+        ],
       });
     }
   }

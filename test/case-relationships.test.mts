@@ -22,6 +22,7 @@ import {
   INVESTIGATION_PROJECTION_VERSION,
 } from '../frontend/src/lib/analysis/investigation-projection.ts';
 import { CASE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/case-model.ts';
+import { compareCaseDomains } from '../frontend/src/lib/analysis/related-case-order.ts';
 import { CAMPAIGN_SCHEMA_VERSION } from '../frontend/src/lib/analysis/campaign-model.ts';
 import { buildInvestigationLineage } from '../packages/investigation/investigation-lineage.mts';
 import { buildRelationshipGraphDocument, buildRelationshipGraphExport } from '../packages/relationships/case-relationship-graph-export.mts';
@@ -131,6 +132,14 @@ describe('cross-case relationships', () => {
     assert.equal(requiredValue(result.groups[0]).type, 'nameserver_set');
     assert.equal(requiredValue(result.groups[0]).value, 'ns1.shared.invalid · ns2.shared.invalid');
     assert.deepEqual(requiredValue(result.groups[0]).cases.map((item) => item.domain), ['a.invalid', 'b.invalid']);
+  });
+
+  test('numeric domain order is for display, not the retained relationship', () => {
+    const result = buildCaseRelationships([10, 1, 2].map(n =>
+      caseRecord('case-' + n, 'related-' + n + '.invalid', [snapshot({ nameservers: ['ns.shared.invalid'] })])));
+    const members = requiredValue(result.groups[0]).cases;
+    assert.deepEqual([...members].sort(compareCaseDomains).map(item => item.id), ['case-1', 'case-2', 'case-10']);
+    assert.deepEqual(members.map(item => item.id), ['case-1', 'case-10', 'case-2']);
   });
 
   test('does not group partial or merely overlapping nameserver sets', () => {
@@ -352,6 +361,31 @@ describe('projection-backed cross-case relationships', () => {
     }
   });
 
+  test('does not resolve ambiguous source or entity identities by input order', () => {
+    for (const prepend of [false, true]) {
+      for (const kind of ['entity', 'observation'] as const) {
+        const projection = investigationFixture();
+        const link = requiredValue(projection.relationships.find(item => item.type === 'domain_uses_nameserver_set'));
+        // Restrict this join to a single historical source. An independent
+        // second observation could otherwise support the same group.
+        link.sourceObservationIds.splice(1);
+        assert.ok(buildInvestigationCaseRelationships(projection).groups.some(group => group.type === 'nameserver_set'));
+        if (kind === 'observation') {
+          const source = requiredValue(projection.observations.find(item => item.id === link.sourceObservationIds[0]));
+          const copy = { ...source, recordId: 'other' };
+          projection.observations.splice(prepend ? 0 : projection.observations.length, 0, copy);
+        } else {
+          const entity = requiredValue(projection.entities.find(item => item.id === link.to));
+          projection.entities.splice(prepend ? 0 : projection.entities.length, 0, { ...entity, label: 'other' });
+        }
+        const summary = buildInvestigationCaseRelationships(projection);
+        assert.equal(summary.truncated, true);
+        assert.ok(!summary.groups.some(group => group.type === 'nameserver_set'));
+        assert.ok(summary.groups.some(group => group.type !== 'nameserver_set'));
+      }
+    }
+  });
+
   test('groups retained historical observations with bounded source provenance and campaign scope', () => {
     const projection = investigationFixture();
     const before = structuredClone(projection);
@@ -404,6 +438,17 @@ describe('projection-backed cross-case relationships', () => {
     });
     assert.equal(filterInvestigationCaseRelationships(summary, { source: 'not-retained' }).filters.source, 'all');
     assert.equal(filterInvestigationCaseRelationships(summary, { period: 'bad' }).filters.period, 'all');
+  });
+
+  test('relative periods require two known clocks and include only the closed interval', () => {
+    const summary = buildInvestigationCaseRelationships(investigationFixture());
+    const generatedAt = '2026-03-08T00:00:00.000Z';
+    const groups = [generatedAt, '2026-03-01T00:00:00Z', '2026-03-08T00:00:01Z', '', '2026-02-30T00:00:00Z',
+      '2026-02-28T23:59:59Z'].map((lastObservedAt, i) => ({ ...summary.groups[0]!, entityId: 'group-' + i, lastObservedAt }));
+    const select = (clock: string, period: string) => filterInvestigationCaseRelationships({ ...summary, generatedAt: clock, groups }, { period }).groups;
+    assert.deepEqual(select(generatedAt, '7d').map(group => group.entityId), ['group-0', 'group-1']);
+    assert.deepEqual(select('', '7d'), []);
+    assert.equal(select('', 'all').length, groups.length);
   });
 
   test('normalizes one complete shared query against bounded dynamic options', () => {

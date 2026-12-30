@@ -39,6 +39,36 @@ test('typed version-1 row inputs emit current version-5 fixtures without rewriti
     assert.equal(serializeExternalFindingsDocument(converted), expected.raw);
   }
 });
+test('the portable contracts guide states the versions and the one unversioned form that the readers accept', async () => {
+  const guide = (await readFile(new URL('../docs/portable-domain-contracts.md', import.meta.url), 'utf8'))
+    .split('### External-observation interchange')[1]!.split('\n### ')[0]!.replace(/\s+/gu, ' ');
+  assert.equal(Number(/written as version (\d+)/u.exec(guide)?.[1]), EXTERNAL_FINDINGS_VERSION);
+  const readable = /Versions ([\d and]+) are both readable/u.exec(guide)?.[1]?.match(/\d+/gu)?.map(Number);
+  const pinned = family.fixtures.filter(row => row.schema === EXTERNAL_FINDINGS_SCHEMA);
+  assert.deepEqual(readable, [...new Set(pinned.map(row => row.version))].sort());
+  for (const row of pinned) assert.equal(parseExternalFindingsDocument((await fixture(row.id)).value).schemaVersion, row.version, row.id);
+  const findings = await fixture('external-findings-v5');
+  for (const schemaVersion of [3, EXTERNAL_FINDINGS_VERSION + 1]) {
+    assert.throws(() => parseExternalFindingsDocument({ ...findings.value, schemaVersion }), /schema version 4 or 5/u);
+  }
+
+  // The array exception covers finding rows only, and converts to the same findings as the versioned document.
+  const rows = await fixture('external-finding-rows-v1');
+  const named = convertExternalFindingRows(rows.value), plain = convertExternalFindingRows(rows.value.rows);
+  assert.equal(plain.schemaVersion, EXTERNAL_FINDINGS_VERSION);
+  assert.deepEqual(plain.findings, named.findings);
+  assert.notEqual(named.source.name, plain.source.name);
+  assert.ok(guide.includes(`under the source name \`${plain.source.name}\``));
+  assert.match(guide, /plain JSON array of the rows used by `whoisleuth\.external-finding-rows`/u);
+  assert.throws(() => convertExternalFindingRows({ ...rows.value, schemaVersion: 2 }), /schema version 1/u);
+  assert.match(guide, /three observation-row formats have no array form/u);
+  for (const [id, format] of [['domain-observation-rows-v1', 'domain-observations-v1'],
+    ['dns-observation-rows-v1', 'dns-observations-v1'], ['certificate-observation-rows-v1', 'certificate-observations-v1']] as const) {
+    const input = await fixture(id);
+    assert.throws(() => convertSupportedExternalFindings(input.value.observations, format), /schema version 1 is required/u, id);
+    assert.throws(() => convertSupportedExternalFindings({ ...input.value, schemaVersion: 2 }, format), /schema version 1 is required/u, id);
+  }
+});
 test('standalone snapshots and offline comparison inputs share exact lifecycle readers and bounds', async () => {
   const snapshot = await fixture('infrastructure-observation-v1'), findings = await fixture('external-findings-v5');
   assert.deepEqual(readInfrastructureObservation(snapshot.value), snapshot.value);

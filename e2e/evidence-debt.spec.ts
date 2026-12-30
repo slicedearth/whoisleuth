@@ -6,7 +6,7 @@ import {
   currentBulkSessionBrowserStore,
   expectNoHorizontalOverflow,
   failBrowserLocalCollectionReads,
-  holdBrowserLocalReads,
+  holdBrowserLocalTransaction,
   migrateLegacyBrowserData,
   openNativeLinkInNewTab,
 } from './helpers';
@@ -197,8 +197,17 @@ test('projects exact retained evidence gaps, exposes deliberate actions, and sta
   const deepLookup = rateLimited.getByRole('link', { name: 'Open Deep Lookup' });
   await expect(deepLookup).toHaveAttribute('href', '/lookup?q=login.rate-limited.invalid&depth=deep&case=case-rate-limited');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 768, height: 900 });
   await returnedRegion.locator('.matrix > summary').press('Enter');
+  const table = returnedRegion.getByRole('region', { name: 'Source states table' });
+  await expect(table).toBeVisible();
+  await table.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => table.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => table.evaluate(element => element.scrollLeft)).toBe(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(returnedRegion.locator('.mobile-matrix')).toBeVisible();
   const desktopMatrix = returnedRegion.locator('.desktop-matrix');
   await expect(desktopMatrix).toHaveCount(1);
@@ -258,26 +267,32 @@ test('announces loading without presenting a false zero', async ({ page }) => {
   await page.goto('/bulk');
   await seedEvidenceDebt(page, '/bulk');
   await expect(page.locator('#console-navigation')).toBeVisible();
-  // Keep the fixture pending across navigation and the complete sequence of
-  // accessibility assertions; this is not a product loading deadline.
-  await holdBrowserLocalReads(page, 4_000);
+  // Hold the real reads until every pending check has run. The test, not a
+  // timer, then decides when loading can finish.
+  const release = await holdBrowserLocalTransaction(page);
   const navigation = page.locator('#console-navigation').getByRole('link', { name: /^Review inbox/u }).click();
 
   const region = page.getByRole('region', { name: 'Evidence gaps' });
   const loading = page.locator('.local-collection-state');
-  await expect(loading).toHaveAttribute('aria-busy', 'true');
-  await expect(loading.getByRole('heading')).toBeVisible();
-  await expect(loading.getByRole('heading')).toHaveText(/\S/u);
-  await expect(page.getByRole('tab', { name: /^Inbox/u })).toHaveAccessibleName('Inbox count loading');
-  await expect(region).toHaveCount(0);
-  await expect(page.getByText('No retained review items', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Review inbox evidence unavailable', exact: true })).toHaveCount(0);
   const heading = page.getByRole('heading', { name: 'Review inbox', level: 1, exact: true });
   const tabs = page.getByRole('tablist', { name: 'Monitor views', exact: true });
-  const headingBefore = await heading.boundingBox();
-  const tabsBefore = await tabs.boundingBox();
-  expect(headingBefore).not.toBeNull();
-  expect(tabsBefore).not.toBeNull();
+  let headingBefore: Awaited<ReturnType<typeof heading.boundingBox>>;
+  let tabsBefore: Awaited<ReturnType<typeof tabs.boundingBox>>;
+  try {
+    await expect(loading).toHaveAttribute('aria-busy', 'true');
+    await expect(loading.getByRole('heading')).toBeVisible();
+    await expect(loading.getByRole('heading')).toHaveText(/\S/u);
+    await expect(page.getByRole('tab', { name: /^Inbox/u })).toHaveAccessibleName('Inbox count loading');
+    await expect(region).toHaveCount(0);
+    await expect(page.getByText('No retained review items', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Review inbox evidence unavailable', exact: true })).toHaveCount(0);
+    headingBefore = await heading.boundingBox();
+    tabsBefore = await tabs.boundingBox();
+    expect(headingBefore).not.toBeNull();
+    expect(tabsBefore).not.toBeNull();
+  } finally {
+    await release();
+  }
   await navigation;
   await expect(region).toHaveAttribute('aria-busy', 'false', { timeout: 5_000 });
   await expect(region.locator('.review-heading > strong')).toHaveText('4 evidence gaps to review');

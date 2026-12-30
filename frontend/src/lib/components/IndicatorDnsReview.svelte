@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
+  import { onDisclosureClose } from '#lib/disclosure-close.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import type { ManagedIndicatorSet } from '../../../../packages/interchange/managed-indicator-set.mts';
   import { MAX_INFRASTRUCTURE_OBSERVATION_BYTES } from '../../../../packages/contracts/external-observation-interchange.mts';
@@ -45,7 +46,7 @@
 </script>
 
 <svelte:window onpagehide={clear} />
-<details bind:open ontoggle={event => { if (!event.currentTarget.open) clear(); }}>
+<details bind:open {@attach onDisclosureClose(clear)}>
   <summary>Compare with a saved DNS snapshot</summary>
   {#if open}
     <section aria-label="Exact DNS name comparison" aria-busy={busy}>

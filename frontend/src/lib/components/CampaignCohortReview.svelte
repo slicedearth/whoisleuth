@@ -6,7 +6,9 @@
     type CampaignCohortRationaleKind,
     type CampaignCohortSourceState,
   } from '#lib/analysis/campaign-cohort-review.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
   import type { CaseRecord } from '#lib/cases.ts';
+  import { closedSectionStatus } from '#lib/local-context-load.ts';
   import type { CaseRelationshipSummary } from '#lib/analysis/case-relationships.ts';
   import type { CampaignRecord } from '#lib/campaigns.ts';
   import type { CommonInfrastructureSnapshot } from '#lib/analysis/common-infrastructure.ts';
@@ -116,7 +118,8 @@
   {#if review.sources.cases === 'loading'}
     <p class="source-state" role="status">Case associations are still loading. No cohort count is available yet.</p>
   {:else if review.sources.cases === 'unavailable'}
-    <p class="source-state unavailable" role="alert">Cases could not be read. Cohort membership and counts are unavailable; reload to retry workspace storage.</p>
+    {const closed = $derived(closedBrowserLocalCollection('cases'))}
+    <p class="source-state unavailable" role="alert">Cases could not be read. Cohort membership and counts are unavailable{closed ? `. ${closedSectionStatus([closed])}` : '; reload to retry workspace storage.'}</p>
   {:else if !review.scopeOptions.length}
     <p class="source-state">No campaign member Case has an explicit Brand Profile association. Add associations in Cases before reviewing a Brand scope.</p>
   {:else}

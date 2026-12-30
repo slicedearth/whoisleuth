@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { boundingBox, expandLookupFamilies, expectCentredStatusMarks, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOverviewReviews, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
+import { boundingBox, expandLookupFamilies, expectCentredStatusMarks, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOverviewReviews, openLookupOptionalSources, openLookupOptions, readBrowserLocalCollection, useTheme } from './helpers';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/evidence-export';
@@ -116,6 +116,39 @@ test('long registration comparisons retain complete source values and a usable r
     }
   }
   expect(requests).toBe(1);
+});
+
+test('an open question sits under the fact it concerns and returns there after its evidence is read', async ({ page }) => {
+  const domain = 'question.invalid';
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+    query: domain, type: 'domain', registrableDomain: domain, observedAt: '2026-10-03T10:00:00.000Z',
+    rdap: { parsed: { domain, registrar: { name: 'Example Registrar One' }, createdDate: '2026-10-04', expiryDate: '2027-10-04', nameservers: ['ns1.example.test', 'ns2.example.test'] } },
+    whois: { parsed: { domainName: domain, registrar: 'Example Registrar Two', nameservers: ['ns1.example.test', 'ns2.example.test'], contactsByRole: {} }, chain: [] },
+    availability: { state: 'registered', domain },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'complete' }, availability: { status: 'complete' } },
+  } }));
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/lookup');
+    await page.locator('#query').fill(domain);
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    const facts = page.getByRole('region', { name: 'Key facts', exact: true });
+    const registrar = facts.locator('[data-fact-id="registration.registrar"]');
+    const question = registrar.getByText('Why do Registry RDAP and WHOIS differ?');
+    await expect(question).toBeVisible();
+    // The nameservers agree, so that fact has nothing to ask.
+    await expect(facts.locator('[data-fact-id="registration.nameservers"]')).not.toContainText('differ?');
+    const link = registrar.getByRole('link', { name: 'Compare the sources', exact: true });
+    await link.focus();
+    await link.press('Enter');
+    await expect(page).toHaveURL(/#registry$/u);
+    await expect(page.locator('#registry')).toBeInViewport();
+    const back = page.getByRole('button', { name: 'Back to question', exact: true });
+    await back.click();
+    await expect(link).toBeFocused();
+    await expect(question).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+  }
 });
 
 test('lifecycle explanations preserve supplied values and missing provenance across lookup replacement', async ({ page }, testInfo) => {
@@ -620,10 +653,10 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
 
   await page.locator('#query').fill('registrar-source.example');
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await expect(page.getByRole('button', { name: 'Expand details: Web and DNS evidence' })).toBeVisible();
+  await expect(page.locator('.local-nav a[href="#web-evidence"]')).toBeVisible();
   await expandLookupFamilies(page);
 
-  const registrationSummary = page.locator('.family-summary').filter({ has: page.getByRole('button', { name: 'Collapse details: Registration evidence', exact: true }) });
+  const registrationSummary = page.locator('.family-summary').filter({ has: page.getByRole('button', { name: 'Collapse details: All registration source pairs evidence', exact: true }) });
   await expect(registrationSummary).toHaveCount(1);
   await expect(registrationSummary).toContainText('7 equivalent');
   await expect(registrationSummary).toContainText('1 conflict');
@@ -737,14 +770,17 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
     .getByRole('tab', { name: /^Evidence/ }).click();
   const networkSource = page.getByRole('list', { name: 'Evidence item status' }).locator('a[href="#evidence-network"]');
   await expect(networkSource).toHaveCount(1);
-  await page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' }).click();
-  await expect(page.locator('#evidence-network')).toHaveCount(0);
+  await page.getByRole('group', { name: 'Reading layout' }).getByRole('button', { name: 'One section', exact: true }).click();
+  await expect(page.locator('#evidence-network')).toBeHidden();
+  await page.locator('.local-nav a[href="#relationships-history"]').click();
+  await page.getByRole('tablist', { name: 'Relationship and history view' })
+    .getByRole('tab', { name: /^Evidence/ }).click();
   await networkSource.focus();
   await networkSource.press('Enter');
   await expect(page).toHaveURL(/#evidence-network$/);
   await expect(page.locator('#evidence-network')).toBeInViewport();
-  await page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' }).click();
-  await expect(page.locator('#evidence-network')).toHaveCount(0);
+  await page.locator('.local-nav a[href="#overview"]').click();
+  await expect(page.locator('#evidence-network')).toBeHidden();
   await page.evaluate(() => { window.location.hash = '#evidence-network-context'; });
   await expect(page).toHaveURL(/#evidence-network$/);
   await expect(page.locator('#evidence-network')).toBeInViewport();
@@ -759,6 +795,7 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   await expect(network.getByText(/Shared services and location-dependent DNS mean the address may not be the origin/i)).toBeVisible();
   await network.getByText('IP RDAP source', { exact: true }).click();
   await expect(network.getByText(/deliberately-long-provenance-segment-for-wrapping/)).toBeVisible();
+  await expandLookupFamilies(page);
   const responseRoutes = page.locator('.response');
   await expect(responseRoutes.locator('.response-actions').getByText('Observed endpoint network-registration contact', { exact: true })).toBeVisible();
   await expect(responseRoutes.getByText('abuse@network.example', { exact: true })).toBeVisible();
@@ -849,6 +886,8 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   );
   await expectNoHorizontalOverflow(page);
 
+  await openLookupOptions(page);
+  await page.getByRole('button', { name: 'Analyst question', exact: true }).click();
   await page.getByLabel('Analyst question').selectOption('acquisition');
   await page.getByRole('button', { name: 'Create case' }).click();
   const checkpoint = page.locator('.checkpoint');
@@ -1327,9 +1366,9 @@ test('optional external intelligence searches are explicit, attributed, and mobi
   await expect(section.locator('article').filter({ hasText: 'URLscan archived verdicts' }).locator('.chip')).toHaveClass(/\bgood\b/);
   await expect(section.locator('article').filter({ hasText: 'URLhaus malware-host records' }).locator('.chip')).toHaveClass(/\bwarn\b/);
   await expect(section.locator('article').filter({ hasText: 'ThreatFox malware IOCs' }).locator('.chip')).toHaveClass(/\bunavailable\b/);
-  await expect(section.getByText(/do not decide availability/i)).toBeVisible();
+  await expect(section.getByText(/Risk changes only when at least two publisher families agree/u)).toBeVisible();
   await expect(section.getByText(new RegExp(`2 distinct publisher families contributed \\+18 under model v${RISK_MODEL_VERSION}`, 'i'))).toBeVisible();
-  await expect(section.getByText(/Publisher diversity does not establish independent underlying reports/u)).toBeVisible();
+  await expect(section.getByText(/may share the same underlying report/u)).toBeVisible();
   const riskExplanation = page.locator('.risk-band details.score-detail > summary');
   await riskExplanation.focus();
   await expect(riskExplanation).toBeFocused();
@@ -1432,10 +1471,10 @@ for (const unsupported of ['provider', 'envelope'] as const) {
     const advanced = page.locator('#advanced-evidence');
     await expect(advanced).toContainText('0 external provider results');
     await expect(advanced).toContainText('1 provider record withheld');
-    await page.getByRole('button', { name: 'Expand details: Advanced evidence' }).click();
+    await page.locator('.local-nav a[href="#advanced-evidence"]').click();
     const notice = page.getByRole('region', { name: 'Withheld external-intelligence records' });
     await expect(notice).toBeVisible();
-    await expect(notice).toContainText('This is not evidence of no findings');
+    await expect(notice).toContainText('Some provider results are missing');
     await expect(notice).toContainText(unsupported === 'provider' ? 'Unsupported provider format' : 'unsupported version');
     await expect(notice).not.toContainText('Untrusted private');
     await expect(page.locator('.threat-intelligence article')).toHaveCount(0);
@@ -1565,39 +1604,42 @@ test('only deliberate Case creation and refresh retain the exact submitted hostn
   ]);
 });
 
-test('published response routes can be recorded in a local case with their provenance', async ({ page }) => {
-  await page.route('**/api/lookup?*', async (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      query: 'response-route.invalid',
-      type: 'domain',
-      registrableDomain: 'response-route.invalid',
-      availability: {
-        state: 'registered',
-        confidence: 'high',
-        domain: 'response-route.invalid',
-        deepScanComplete: true,
+/** A Lookup whose only contact comes from the registrar's own answer, which names `answeredDomain`. */
+function registrarContactLookup(domain: string, answeredDomain = domain) {
+  const fetchedAt = '2026-07-14T01:02:03.000Z';
+  const registrarFetchedAt = '2026-07-14T01:02:04.000Z';
+  const rdapParsed = parseRdap('domain', { objectClassName: 'domain', ldhName: domain });
+  const registrarRdapParsed = parseRdap('domain', {
+    objectClassName: 'domain', ldhName: answeredDomain,
+    entities: [{ objectClassName: 'entity', roles: ['abuse'], vcardArray: ['vcard', [
+      ['version', {}, 'text', '4.0'], ['fn', {}, 'text', 'Registrar abuse desk'], ['email', {}, 'text', 'abuse@example.test'],
+    ]] }],
+  });
+  return {
+    query: domain, type: 'domain', registrableDomain: domain,
+    availability: { state: 'registered', confidence: 'high', domain, deepScanComplete: true },
+    rdap: {
+      upstreamStatus: 200, fetchedAt, parsed: rdapParsed,
+      registrarRdap: {
+        status: 'success', upstreamStatus: 200, fetchedAt: registrarFetchedAt, parsed: registrarRdapParsed,
+        endpoint: `https://registrar.example.test/domain/${answeredDomain}`,
       },
-      rdap: { parsed: {} },
-      whois: { parsed: {}, chain: [] },
-      diagnostics: {
-        rdap: { status: 'success' },
-        whois: { status: 'success' },
-        availability: { status: 'complete' },
-      },
-      registryInsights: {
-        version: 1,
-        abuseRouting: [{
-          kind: 'registrar',
-          channel: 'email',
-          contact: 'abuse@example.test',
-          source: 'registrar RDAP entity',
-          limitations: ['Mailbox monitoring is not verified.'],
-        }],
-      },
+    },
+    whois: { parsed: {}, chain: [] },
+    diagnostics: {
+      rdap: { status: 'success', registrar: { status: 'success' } },
+      whois: { status: 'success' }, availability: { status: 'complete' },
+    },
+    registryInsights: buildRegistryInsights({
+      rdapParsed, rdapStatus: 'success', rdapFetchedAt: fetchedAt,
+      registrarRdapParsed, registrarRdapStatus: 'success', registrarRdapFetchedAt: registrarFetchedAt,
     }),
-  }));
+  };
+}
+
+test('published response routes can be recorded in a local case with their provenance', async ({ page }) => {
+  const fixture = registrarContactLookup('response-route.invalid');
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: fixture }));
 
   await page.locator('#query').fill('response-route.invalid');
   await page.getByRole('button', { name: 'Run lookup' }).click();
@@ -1616,7 +1658,8 @@ test('published response routes can be recorded in a local case with their prove
     expect.objectContaining({
       type: 'registrar_report',
       recipient: 'abuse@example.test',
-      contactSource: 'registrar RDAP entity',
+      contactSource: 'Registrar RDAP abuse entity',
+      routeObservedAt: fixture.rdap.registrarRdap.fetchedAt,
       state: 'drafting',
     }),
   ]);
@@ -1636,7 +1679,31 @@ test('published response routes can be recorded in a local case with their prove
   await expect(responseWorkspace.getByRole('region', { name: 'Case response actions', exact: true })).toBeVisible();
 });
 
+test('a registrar contact published for another domain stays visible but offers no route to record', async ({ page }) => {
+  const fixture = registrarContactLookup('response-route.invalid', 'another-route.invalid');
+  expect(fixture.registryInsights.abuseRouting.map(route => route.contact)).toEqual(['abuse@example.test']);
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: fixture }));
+
+  await page.locator('#query').fill('response-route.invalid');
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await expandLookupFamilies(page);
+  const publication = page.locator('details.registrar-rdap');
+  await publication.locator(':scope > summary').press('Enter');
+  await publication.getByText('Published contacts · 1 role').click();
+  await expect(publication.getByText('Email: abuse@example.test')).toBeVisible();
+  await expect(page.getByText('0 published routes', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Create case' }).click();
+  await expect(page.getByText('Case saved', { exact: true })).toBeVisible();
+  await expect(page.locator('section.response')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Record in case' })).toHaveCount(0);
+  const stored = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]?.value;
+  expect(stored?.domain).toBe('response-route.invalid');
+  expect(stored?.actions).toEqual([]);
+});
+
 test('catalogue reporting guidance is not presented as recorded before a Case records the route', async ({ page }, testInfo) => {
+  const domain = 'guidance-route.invalid';
   const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE.find((item) => item.reportingNotes.length > 0);
   expect(entry, 'a catalogue entry with reporting notes').toBeDefined();
   const now = new Date(`${entry!.reviewedAt}T12:00:00.000Z`);
@@ -1646,18 +1713,18 @@ test('catalogue reporting guidance is not presented as recorded before a Case re
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({
-      query: 'guidance-route.invalid',
+      query: domain,
       type: 'domain',
-      registrableDomain: 'guidance-route.invalid',
-      availability: { state: 'registered', confidence: 'high', domain: 'guidance-route.invalid' },
+      registrableDomain: domain,
+      availability: { state: 'registered', confidence: 'high', domain },
       registrarStanding: buildRegistrarStanding({ registrarIanaId: ianaId, now }),
-      rdap: { parsed: { registrarIanaId: ianaId } },
+      rdap: { fetchedAt: now.toISOString(), parsed: { domain, registrarIanaId: ianaId } },
       whois: { parsed: {}, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' }, availability: { status: 'complete' } },
     }),
   }));
 
-  await page.locator('#query').fill('guidance-route.invalid');
+  await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expandLookupFamilies(page);
   const guidance = page.locator('section.response details.route-guidance');
@@ -1759,7 +1826,7 @@ test('a slow browser keeps registry dates when the later WHOIS referral fails', 
   } }));
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await expect(page.locator('[data-fact-id="registration.created"] dd')).toContainText('WHOIS · partial');
+  await expect(page.locator('[data-fact-id="registration.created"]')).toContainText('WHOIS · partial');
   await page.locator('.export-menu > summary').click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download report' }).click();

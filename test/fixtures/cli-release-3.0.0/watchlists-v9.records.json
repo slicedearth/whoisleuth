@@ -1,0 +1,741 @@
+{
+ "Saved": {
+  "updatedAt": "2026-11-03T00:00:00.000Z",
+  "results": [
+   {
+    "domain": "first.example",
+    "scanDepth": "deep",
+    "observedAt": "2026-11-03T00:00:00.000Z",
+    "webCollectionQuality": {
+     "version": 1,
+     "page": "complete",
+     "favicon": "complete",
+     "combined": "complete"
+    },
+    "availability": "registered",
+    "registrarName": "Example Registrar",
+    "nameservers": [
+     "ns1.example.net",
+     "ns2.example.net"
+    ],
+    "createdDate": null,
+    "expiryDate": null,
+    "privacyProtected": null,
+    "registrationSource": "rdap",
+    "hasMx": false,
+    "hasSpf": null,
+    "hasDmarc": null,
+    "activityStatus": "parked",
+    "pageTitle": "Parked",
+    "faviconHash": null,
+    "faviconMatch": null,
+    "faviconNearMatch": null,
+    "hasPasswordField": false,
+    "hasExternalPasswordForm": null,
+    "phishingLanguageMatch": null,
+    "reusesOfficialAssets": null,
+    "riskModelVersion": 9,
+    "riskScore": 6,
+    "mutationTypes": []
+   },
+   {
+    "domain": "second.example",
+    "scanDepth": "deep",
+    "observedAt": "2026-11-03T00:00:00.000Z",
+    "webCollectionQuality": {
+     "version": 1,
+     "page": "complete",
+     "favicon": "complete",
+     "combined": "complete"
+    },
+    "availability": "registered",
+    "registrarName": "Second Registrar",
+    "nameservers": [
+     "ns1.example.net",
+     "ns2.example.net"
+    ],
+    "createdDate": null,
+    "expiryDate": null,
+    "privacyProtected": null,
+    "registrationSource": "rdap",
+    "hasMx": false,
+    "hasSpf": null,
+    "hasDmarc": null,
+    "activityStatus": "parked",
+    "pageTitle": "Parked",
+    "faviconHash": null,
+    "faviconMatch": null,
+    "faviconNearMatch": null,
+    "hasPasswordField": false,
+    "hasExternalPasswordForm": null,
+    "phishingLanguageMatch": null,
+    "reusesOfficialAssets": null,
+    "riskModelVersion": 9,
+    "riskScore": 6,
+    "mutationTypes": []
+   }
+  ],
+  "baseline": [
+   {
+    "domain": "first.example",
+    "scanDepth": "deep",
+    "webCollectionQuality": {
+     "version": 1,
+     "page": "complete",
+     "favicon": "complete",
+     "combined": "complete"
+    },
+    "availability": "registered",
+    "registrarName": "Example Registrar",
+    "nameservers": [
+     "ns1.example.net",
+     "ns2.example.net"
+    ],
+    "createdDate": null,
+    "expiryDate": null,
+    "privacyProtected": null,
+    "hasMx": false,
+    "hasSpf": null,
+    "hasDmarc": null,
+    "activityStatus": "parked",
+    "pageTitle": "Parked",
+    "faviconHash": null,
+    "faviconMatch": null,
+    "faviconNearMatch": null,
+    "hasPasswordField": false,
+    "hasExternalPasswordForm": null,
+    "phishingLanguageMatch": null,
+    "reusesOfficialAssets": null,
+    "riskModelVersion": 9,
+    "riskScore": 6,
+    "mutationTypes": [],
+    "registrationSource": "rdap"
+   },
+   {
+    "domain": "second.example",
+    "scanDepth": "deep",
+    "webCollectionQuality": {
+     "version": 1,
+     "page": "complete",
+     "favicon": "complete",
+     "combined": "complete"
+    },
+    "availability": "registered",
+    "registrarName": "Second Registrar",
+    "nameservers": [
+     "ns1.example.net",
+     "ns2.example.net"
+    ],
+    "createdDate": null,
+    "expiryDate": null,
+    "privacyProtected": null,
+    "hasMx": false,
+    "hasSpf": null,
+    "hasDmarc": null,
+    "activityStatus": "parked",
+    "pageTitle": "Parked",
+    "faviconHash": null,
+    "faviconMatch": null,
+    "faviconNearMatch": null,
+    "hasPasswordField": false,
+    "hasExternalPasswordForm": null,
+    "phishingLanguageMatch": null,
+    "reusesOfficialAssets": null,
+    "riskModelVersion": 9,
+    "riskScore": 6,
+    "mutationTypes": [],
+    "registrationSource": "rdap"
+   }
+  ],
+  "history": [
+   {
+    "checkedAt": "2026-11-01T00:00:00.000Z",
+    "mode": "deep",
+    "resultCount": 2,
+    "conclusiveCount": 2,
+    "changeCount": 0,
+    "omittedChanges": 0,
+    "webComparisonLimitedCount": 0,
+    "changes": []
+   },
+   {
+    "checkedAt": "2026-11-02T00:00:00.000Z",
+    "mode": "deep",
+    "resultCount": 2,
+    "conclusiveCount": 2,
+    "changeCount": 2,
+    "omittedChanges": 0,
+    "webComparisonLimitedCount": 0,
+    "changes": [
+     {
+      "domain": "first.example",
+      "field": "hasMx",
+      "before": false,
+      "after": true,
+      "kind": "mail_activated",
+      "tone": "warn"
+     },
+     {
+      "domain": "second.example",
+      "field": "registrarName",
+      "before": "Example Registrar",
+      "after": "Second Registrar",
+      "kind": "infrastructure_changed",
+      "tone": "warn"
+     }
+    ]
+   },
+   {
+    "checkedAt": "2026-11-03T00:00:00.000Z",
+    "mode": "deep",
+    "resultCount": 2,
+    "conclusiveCount": 2,
+    "changeCount": 1,
+    "omittedChanges": 0,
+    "webComparisonLimitedCount": 0,
+    "changes": [
+     {
+      "domain": "first.example",
+      "field": "hasMx",
+      "before": true,
+      "after": false,
+      "kind": "field_changed",
+      "tone": "neutral"
+     }
+    ]
+   }
+  ],
+  "domainMetadata": [
+   {
+    "domain": "first.example",
+    "contexts": [
+     {
+      "brandProfileId": null,
+      "priority": "p2",
+      "reason": "Parked with no mail server",
+      "changedAt": "2026-11-01T00:00:00.000Z",
+      "reviewDueAt": "2026-12-31T00:00:00.000Z",
+      "conditions": [
+       {
+        "id": "registrar",
+        "confirmedAt": "2026-11-01T00:00:00.000Z",
+        "source": "rdap",
+        "value": "Example Registrar"
+       },
+       {
+        "id": "no_mail",
+        "confirmedAt": "2026-11-01T00:00:00.000Z"
+       }
+      ]
+     }
+    ],
+    "candidate": null
+   },
+   {
+    "domain": "second.example",
+    "contexts": [
+     {
+      "brandProfileId": null,
+      "priority": "unassigned",
+      "reason": "",
+      "changedAt": null,
+      "reviewDueAt": null
+     }
+    ],
+    "candidate": null
+   }
+  ],
+  "outstanding": {
+   "from": "2026-11-01T00:00:00.000Z",
+   "earlier": "known",
+   "members": [
+    {
+     "domain": "first.example",
+     "n": 2,
+     "changes": [
+      {
+       "field": "hasMx",
+       "source": null,
+       "before": false,
+       "steps": [
+        {
+         "n": 1,
+         "at": "2026-11-02T00:00:00.000Z",
+         "mode": "deep",
+         "value": true
+        },
+        {
+         "n": 2,
+         "at": "2026-11-03T00:00:00.000Z",
+         "mode": "deep",
+         "value": false
+        }
+       ]
+      }
+     ],
+     "reviews": []
+    },
+    {
+     "domain": "second.example",
+     "n": 1,
+     "changes": [
+      {
+       "field": "registrarName",
+       "source": "rdap",
+       "before": "Example Registrar",
+       "steps": [
+        {
+         "n": 1,
+         "at": "2026-11-02T00:00:00.000Z",
+         "mode": "deep",
+         "value": "Second Registrar"
+        }
+       ]
+      }
+     ],
+     "reviews": [
+      {
+       "brandProfileId": null,
+       "reviewedAt": "2026-11-04T00:00:00.000Z",
+       "through": 1
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "Every field": {
+  "updatedAt": "2026-11-05T00:00:00.000Z",
+  "results": [
+   {
+    "domain": "first.example",
+    "scanDepth": "deep",
+    "observedAt": "2026-11-05T00:00:00.000Z",
+    "observedAtBasis": "receipt",
+    "webCollectionQuality": {
+     "version": 1,
+     "page": "complete",
+     "favicon": "partial",
+     "combined": "partial"
+    },
+    "availability": "for_sale",
+    "registrarName": "Example Registrar",
+    "nameservers": [
+     "ns1.example.net",
+     "ns2.example.net"
+    ],
+    "createdDate": "2020-02-03",
+    "expiryDate": "2027-02-03",
+    "privacyProtected": true,
+    "registrationSource": "rdap",
+    "registrationFieldSources": {
+     "expiryDate": "whois",
+     "privacyProtected": "not_recorded"
+    },
+    "hasMx": true,
+    "hasNullMx": false,
+    "hasSpf": true,
+    "hasDmarc": false,
+    "activityStatus": "active",
+    "pageTitle": "Example title",
+    "httpSummaryVersion": 1,
+    "httpEvidenceStatus": "success",
+    "httpFinalOrigin": "https://www.first.example",
+    "httpResponseStatus": 200,
+    "httpTransportSecurity": "https",
+    "httpRedirectCount": 1,
+    "httpCrossOriginRedirect": true,
+    "httpHttpsDowngrade": false,
+    "httpContentType": "text/html",
+    "httpSecurityHeaders": [
+     "hsts",
+     "referrer-policy"
+    ],
+    "faviconHash": "0011223344556677",
+    "faviconMatch": false,
+    "faviconNearMatch": true,
+    "hasPasswordField": true,
+    "hasExternalPasswordForm": false,
+    "phishingLanguageMatch": "verify your account",
+    "reusesOfficialAssets": false,
+    "riskModelVersion": 9,
+    "riskScore": 41,
+    "mutationTypes": [
+     "homoglyph",
+     "omission"
+    ]
+   },
+   {
+    "domain": "xn--mnchen-3ya.example",
+    "scanDepth": "fast",
+    "availability": "available",
+    "registrarName": null,
+    "nameservers": [],
+    "createdDate": null,
+    "expiryDate": null,
+    "privacyProtected": null,
+    "hasMx": null,
+    "hasSpf": null,
+    "hasDmarc": null,
+    "activityStatus": null,
+    "pageTitle": null,
+    "faviconHash": null,
+    "faviconMatch": null,
+    "faviconNearMatch": null,
+    "hasPasswordField": null,
+    "hasExternalPasswordForm": null,
+    "phishingLanguageMatch": null,
+    "reusesOfficialAssets": null,
+    "riskModelVersion": null,
+    "riskScore": null,
+    "mutationTypes": []
+   }
+  ],
+  "baseline": [
+   {
+    "domain": "first.example",
+    "scanDepth": "deep",
+    "webCollectionQuality": {
+     "version": 1,
+     "page": "complete",
+     "favicon": "partial",
+     "combined": "partial"
+    },
+    "availability": "for_sale",
+    "registrarName": "Example Registrar",
+    "nameservers": [
+     "ns1.example.net",
+     "ns2.example.net"
+    ],
+    "createdDate": "2020-02-03",
+    "expiryDate": "2027-02-03",
+    "privacyProtected": true,
+    "hasMx": true,
+    "hasNullMx": false,
+    "hasSpf": true,
+    "hasDmarc": false,
+    "activityStatus": "active",
+    "pageTitle": "Example title",
+    "httpSummaryVersion": 1,
+    "httpEvidenceStatus": "success",
+    "httpFinalOrigin": "https://www.first.example",
+    "httpResponseStatus": 200,
+    "httpTransportSecurity": "https",
+    "httpRedirectCount": 1,
+    "httpCrossOriginRedirect": true,
+    "httpHttpsDowngrade": false,
+    "httpContentType": "text/html",
+    "httpSecurityHeaders": [
+     "hsts",
+     "referrer-policy"
+    ],
+    "faviconHash": "0011223344556677",
+    "faviconMatch": false,
+    "faviconNearMatch": true,
+    "hasPasswordField": true,
+    "hasExternalPasswordForm": false,
+    "phishingLanguageMatch": "verify your account",
+    "reusesOfficialAssets": false,
+    "riskModelVersion": 9,
+    "riskScore": 41,
+    "mutationTypes": [
+     "homoglyph",
+     "omission"
+    ],
+    "registrationSource": "rdap",
+    "registrationFieldSources": {
+     "expiryDate": "whois",
+     "privacyProtected": "not_recorded"
+    },
+    "registrationAlternates": {
+     "registrarName": {
+      "source": "whois",
+      "value": "Earlier Registrar"
+     },
+     "nameservers": {
+      "source": "whois",
+      "value": [
+       "ns1.example.net",
+       "ns2.example.net"
+      ]
+     }
+    }
+   },
+   {
+    "domain": "xn--mnchen-3ya.example",
+    "scanDepth": "fast",
+    "availability": "available",
+    "registrarName": null,
+    "nameservers": [],
+    "createdDate": null,
+    "expiryDate": null,
+    "privacyProtected": null,
+    "hasMx": null,
+    "hasSpf": null,
+    "hasDmarc": null,
+    "activityStatus": null,
+    "pageTitle": null,
+    "faviconHash": null,
+    "faviconMatch": null,
+    "faviconNearMatch": null,
+    "hasPasswordField": null,
+    "hasExternalPasswordForm": null,
+    "phishingLanguageMatch": null,
+    "reusesOfficialAssets": null,
+    "riskModelVersion": null,
+    "riskScore": null,
+    "mutationTypes": []
+   }
+  ],
+  "history": [
+   {
+    "checkedAt": "2026-11-04T00:00:00.000Z",
+    "mode": "deep",
+    "resultCount": 2,
+    "conclusiveCount": 2,
+    "changeCount": 4,
+    "omittedChanges": 1,
+    "webComparisonLimitedCount": 1,
+    "changes": [
+     {
+      "domain": "first.example",
+      "field": "riskScore",
+      "before": 20,
+      "after": 41,
+      "kind": "high_risk",
+      "tone": "danger",
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "riskModelVersion": 9
+     },
+     {
+      "domain": "first.example",
+      "field": "nameservers",
+      "before": [
+       "ns1.example.org"
+      ],
+      "after": [
+       "ns1.example.net",
+       "ns2.example.net"
+      ],
+      "kind": "infrastructure_changed",
+      "tone": "warn",
+      "observedAt": null,
+      "source": "whois"
+     },
+     {
+      "domain": "removed.example",
+      "field": "availability",
+      "before": "registered",
+      "after": "available",
+      "kind": "released",
+      "tone": "good"
+     }
+    ]
+   },
+   {
+    "checkedAt": null,
+    "mode": "saved",
+    "resultCount": 0,
+    "conclusiveCount": 0,
+    "changeCount": 0,
+    "omittedChanges": 0,
+    "changes": []
+   }
+  ],
+  "domainMetadata": [
+   {
+    "domain": "first.example",
+    "contexts": [
+     {
+      "brandProfileId": "brand:example-1",
+      "priority": "p1",
+      "reason": "Candidate names the Brand",
+      "changedAt": "2026-11-01T00:00:00.000Z",
+      "reviewDueAt": "2026-12-01T00:00:00.000Z",
+      "conditions": [
+       {
+        "id": "registered",
+        "confirmedAt": "2026-11-01T00:00:00.000Z"
+       },
+       {
+        "id": "nameservers",
+        "confirmedAt": "2026-11-01T00:00:00.000Z",
+        "source": "rdap",
+        "value": [
+         "ns1.example.net",
+         "ns2.example.net"
+        ]
+       },
+       {
+        "id": "no_password",
+        "confirmedAt": "2026-11-01T00:00:00.000Z"
+       }
+      ]
+     },
+     {
+      "brandProfileId": null,
+      "priority": "unassigned",
+      "reason": "",
+      "changedAt": null,
+      "reviewDueAt": null
+     }
+    ],
+    "candidate": {
+     "domain": "first.example",
+     "matches": [
+      {
+       "brandProfileId": "brand:example-1",
+       "ruleKey": "keyword:example",
+       "term": "example",
+       "reason": "Contains the term"
+      }
+     ],
+     "sources": [
+      {
+       "source": "Certificate search",
+       "observedHostname": "www.first.example",
+       "revision": "2026-11-01",
+       "sourceFirstObservedAt": "2026-11-01T00:00:00.000Z",
+       "sourceLastObservedAt": "2026-11-02T00:00:00.000Z",
+       "firstLocalObservedAt": "2026-11-03T00:00:00.000Z",
+       "completeness": "partial",
+       "gap": "The source reported a partial window."
+      }
+     ]
+    }
+   },
+   {
+    "domain": "unobserved.example",
+    "contexts": [
+     {
+      "brandProfileId": null,
+      "priority": "p4",
+      "reason": "Not checked yet",
+      "changedAt": "2026-11-01T00:00:00.000Z",
+      "reviewDueAt": null
+     }
+    ],
+    "candidate": null
+   },
+   {
+    "domain": "xn--mnchen-3ya.example",
+    "contexts": [
+     {
+      "brandProfileId": null,
+      "priority": "unassigned",
+      "reason": "",
+      "changedAt": null,
+      "reviewDueAt": null
+     }
+    ],
+    "candidate": null
+   }
+  ],
+  "outstanding": {
+   "from": "2026-11-01T00:00:00.000Z",
+   "earlier": "unknown",
+   "members": [
+    {
+     "domain": "first.example",
+     "n": 12,
+     "changes": [
+      {
+       "field": "riskScore",
+       "source": null,
+       "riskModelVersion": 9,
+       "before": 12,
+       "steps": [
+        {
+         "n": 3,
+         "at": "2026-11-02T00:00:00.000Z",
+         "mode": "deep",
+         "value": 20
+        },
+        {
+         "n": 9,
+         "at": null,
+         "recordedBy": "2026-11-04T00:00:00.000Z",
+         "mode": "saved",
+         "value": 41,
+         "prior": "0123456789ab",
+         "mayRepeat": true
+        }
+       ],
+       "skipped": [
+        {
+         "n": 7,
+         "count": 4,
+         "ids": [
+          "aaaaaaaaaaaa",
+          "bbbbbbbbbbbb"
+         ],
+         "mark": "cccccccccccc",
+         "firstAt": "2026-11-02T00:00:00.000Z",
+         "lastAt": "2026-11-03T00:00:00.000Z",
+         "undated": true,
+         "mayRepeat": 1
+        }
+       ],
+       "unconfirmed": 2
+      },
+      {
+       "field": "registrarName",
+       "source": "rdap",
+       "before": "Earlier Registrar",
+       "steps": [
+        {
+         "n": 12,
+         "at": "2026-11-05T00:00:00.000Z",
+         "mode": "fast",
+         "value": "Example Registrar"
+        }
+       ]
+      }
+     ],
+     "shortened": [
+      {
+       "n": 2,
+       "count": 2,
+       "ids": [
+        "dddddddddddd"
+       ],
+       "mark": "eeeeeeeeeeee",
+       "firstAt": "2026-11-01T00:00:00.000Z",
+       "lastAt": "2026-11-01T00:00:00.000Z",
+       "fields": [
+        "hasMx",
+        "pageTitle"
+       ]
+      }
+     ],
+     "reviews": [
+      {
+       "brandProfileId": "brand:example-1",
+       "reviewedAt": "2026-11-03T00:00:00.000Z",
+       "through": 3,
+       "mark": "ffffffffffff",
+       "settled": {
+        "count": 3,
+        "ids": [
+         "0a0a0a0a0a0a"
+        ],
+        "mark": "0b0b0b0b0b0b"
+       }
+      }
+     ],
+     "sets": [
+      "3:0c0c0c0c0c0c",
+      "12:0d0d0d0d0d0d"
+     ]
+    }
+   ]
+  }
+ },
+ "Empty": {
+  "updatedAt": null,
+  "results": [],
+  "baseline": [],
+  "history": [],
+  "domainMetadata": []
+ }
+}

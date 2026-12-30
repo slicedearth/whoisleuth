@@ -1,5 +1,6 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { openConsoleView } from './console-navigation';
+import { manageWatchlists, openConsoleView, savedWatchlist } from './console-navigation';
 import {
   currentBrowserLocalDocument,
   currentBulkSessionBrowserStore,
@@ -109,7 +110,7 @@ test('case deletion restores focus after failure, then advances and falls back',
   }, { clearStorage: true });
 
   await page.locator('#case-head-focus-case-first').click();
-  await page.getByText('Case details and options', { exact: true }).click();
+  await page.getByText('Manage Case', { exact: true }).click();
   const firstDelete = page.locator('#case-delete-focus-case-first');
   await expect(firstDelete).toBeVisible();
   await firstDelete.focus();
@@ -130,7 +131,7 @@ test('case deletion restores focus after failure, then advances and falls back',
   await expect(secondHead).toBeFocused();
 
   await secondHead.click();
-  await page.getByText('Case details and options', { exact: true }).click();
+  await page.getByText('Manage Case', { exact: true }).click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#case-delete-focus-case-second').click();
   const newCase = page.locator('#new-case');
@@ -154,7 +155,7 @@ test('case deletion on a sole trailing page focuses the nearest previous case', 
 
   await page.getByRole('navigation', { name: 'Case pages' }).getByRole('button', { name: 'Next' }).click();
   await page.locator('#case-head-page-case-26').click();
-  await page.getByText('Case details and options', { exact: true }).click();
+  await page.getByText('Manage Case', { exact: true }).click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#case-delete-page-case-26').click();
   await expect(page.locator('#case-head-page-case-25')).toBeVisible();
@@ -170,7 +171,7 @@ test('delayed case deletion does not steal focus after leaving the Cases view', 
     },
   }, { clearStorage: true });
   await page.locator('#case-head-delayed-case-focus').click();
-  await page.getByText('Case details and options', { exact: true }).click();
+  await page.getByText('Manage Case', { exact: true }).click();
   const beforeDeletion = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   page.once('dialog', (dialog) => dialog.accept());
   await holdBrowserLocalReads(page, 1_200, '#case-delete-delayed-case-focus');
@@ -318,7 +319,14 @@ test('campaign deletion advances to the next campaign and then the creation fiel
     }),
   }, { clearStorage: true });
 
-  await page.locator('#campaign-head-campaign-focus-first').click();
+  const firstHead = page.locator('#campaign-head-campaign-focus-first');
+  await expect(firstHead).toHaveAttribute('aria-expanded', 'false');
+  await expect(firstHead).not.toHaveAttribute('aria-controls');
+  const controls = await new AxeBuilder({ page }).include('.campaign-list').withRules(['aria-valid-attr-value']).analyze();
+  expect(controls.violations).toEqual([]);
+  await firstHead.click();
+  await expect(firstHead).toHaveAttribute('aria-controls', 'campaign-campaign-focus-first');
+  await expect(page.locator('#campaign-campaign-focus-first')).toBeVisible();
   const firstDelete = page.locator('#campaign-delete-campaign-focus-first');
   await expect(firstDelete).toBeVisible();
   await firstDelete.focus();
@@ -327,7 +335,7 @@ test('campaign deletion advances to the next campaign and then the creation fiel
   await expect(firstDelete).toBeFocused();
 
   page.once('dialog', (dialog) => dialog.accept());
-  await firstDelete.click();
+  await firstDelete.press('Enter');
   const secondHead = page.locator('#campaign-head-campaign-focus-second');
   await expect(secondHead).toBeVisible();
   await expect(secondHead).toBeFocused();
@@ -335,6 +343,7 @@ test('campaign deletion advances to the next campaign and then the creation fiel
   await secondHead.click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#campaign-delete-campaign-focus-second').click();
+  await expect(secondHead).toHaveCount(0);
   const creator = page.locator('#new-campaign');
   await expect(creator).toBeVisible();
   await expect(creator).toBeFocused();
@@ -351,18 +360,22 @@ test('watchlist deletion advances and clear-all falls back to the primary empty 
     }),
   }, { clearStorage: true });
 
-  const firstDelete = page.getByRole('row', { name: /First focus watchlist/u }).getByRole('button', { name: 'Delete' });
-  await expect(firstDelete).toBeVisible();
-  await firstDelete.focus();
-  page.once('dialog', (dialog) => dialog.dismiss());
-  await firstDelete.click();
-  await expect(firstDelete).toBeFocused();
+  const management = await manageWatchlists(page), remove = management.getByRole('button', { name: 'Delete list', exact: true });
+  const chosen = management.getByRole('combobox', { name: 'List to delete', exact: true });
+  await chosen.selectOption('First focus watchlist');
+  await remove.focus();
+  let asked = '';
+  page.once('dialog', (dialog) => { asked = dialog.message(); return dialog.dismiss(); });
+  await remove.click();
+  expect(asked, 'the confirmation names the list').toContain('First focus watchlist');
+  await expect(remove).toBeFocused();
+  await expect(savedWatchlist(page, 'First focus watchlist')).toBeVisible();
 
   page.once('dialog', (dialog) => dialog.accept());
-  await firstDelete.click();
-  const secondDelete = page.getByRole('row', { name: /Second focus watchlist/u }).getByRole('button', { name: 'Delete' });
-  await expect(secondDelete).toBeVisible();
-  await expect(secondDelete).toBeFocused();
+  await remove.click();
+  await expect(savedWatchlist(page, 'First focus watchlist')).toHaveCount(0);
+  await expect(chosen).toHaveValue('Second focus watchlist');
+  await expect(remove).toBeFocused();
 
   const clear = page.getByRole('button', { name: 'Clear all watchlists', exact: true });
   await clear.focus();

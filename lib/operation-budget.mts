@@ -11,6 +11,7 @@
 // synchronously or asynchronously without changing endpoint orchestration.
 
 import { createDistributedOperationBudget as createDistributedOperationBudgetImplementation } from './distributed-operation-budget.mts';
+import { OPERATION_BUDGET_ERROR_CODE } from './operation-budget-error.mts';
 
 const OPERATION_CLASSES = Object.freeze({
   REGISTRY_LIGHT: 'registry_light',
@@ -72,7 +73,6 @@ const DEFAULT_OPERATION_LIMITS = Object.freeze({
   [OPERATION_CLASSES.POSTURE_AUDIT]: Object.freeze({ session: 3, runtime: 8 }),
 });
 
-const OPERATION_BUDGET_ERROR_CODE = 'NETWORK_CONCURRENCY_LIMITED';
 const OPERATION_BUDGET_UNAVAILABLE_ERROR_CODE = 'NETWORK_BUDGET_UNAVAILABLE';
 const OPERATION_USAGE_ERROR_CODE = 'NETWORK_USAGE_LIMITED';
 const OPERATION_USAGE_MODEL_VERSION = 1;

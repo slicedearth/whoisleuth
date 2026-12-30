@@ -390,6 +390,20 @@ export function recordCtHistorySearch(
   const currentDomains = normalizedCurrentDomains.values;
   const existing = store.entries.find((entry) => entry.query === query) || null;
   const hasBaseline = Boolean(existing?.baselineAt);
+  if (existing && [existing.baselineAt, existing.updatedAt, existing.history.at(-1)?.checkedAt]
+    .some(at => at && checkedAt <= at)) {
+    return {
+      store,
+      comparison: {
+        query, hasBaseline, previousCheckedAt: existing.baselineAt, unordered: true,
+        newDomains: [], newCount: 0, firstObservedDomains: [], firstObservedCount: 0,
+        continuingDomains: [], continuingCount: 0, reappearedDomains: [], reappearedCount: 0,
+        historyUnknownDomains: [], historyUnknownCount: 0, classificationComplete: false,
+        everSeenDomainsComplete: existing.everSeenDomainsComplete,
+        baselineUpdated: false, truncated: options.truncated === true || !normalizedCurrentDomains.complete,
+      },
+    };
+  }
   const previousDomains = new Set(existing?.baselineAt ? existing.domains : []);
   const allNewDomains = hasBaseline ? currentDomains.filter((domain) => !previousDomains.has(domain)) : [];
   const truncated = options.truncated === true || !normalizedCurrentDomains.complete;
@@ -469,6 +483,7 @@ export function recordCtHistorySearch(
       query,
       hasBaseline,
       previousCheckedAt: existing?.baselineAt || null,
+      unordered: false,
       newDomains: allNewDomains,
       newCount: allNewDomains.length,
       firstObservedDomains,

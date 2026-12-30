@@ -4,10 +4,9 @@
   import BrowserWorkspaceLock from './BrowserWorkspaceLock.svelte';
   import { unlockedBrowserWorkspaceId } from '#lib/browser-workspace-unlock.ts';
   import { isLocalApplication } from '#lib/local-application-context.ts';
-  let { destination = false, compact = false, layout }: {
+  let { destination = false, layout }: {
     destination?: boolean;
-    compact?: boolean;
-    layout?: Snippet<[identity: Snippet, markerControls: Snippet]>;
+    layout?: Snippet<[identity: Snippet, markerControls: Snippet, markerColour: string, workspaceName: string]>;
   } = $props();
   let name = $state('Loading…');
   // Unlock mounts the console; changing workspaces replaces the document.
@@ -52,7 +51,7 @@
 </script>
 
 {#snippet identityView()}
-<div class={['workspace-scope', { compact }]} role={compact ? 'note' : undefined} aria-label={compact ? 'Active workspace' : undefined}>
+<div class="workspace-scope" role={destination ? undefined : 'note'} aria-label={destination ? undefined : 'Active workspace'}>
     {#if destination}
       Backup and import workspace: <strong>{name}</strong>
     {:else}
@@ -61,13 +60,9 @@
         violet: marker === 'violet',
         amber: marker === 'amber',
       }]} aria-hidden="true"></span>{/if}
-      {#if compact}
-        <a class="workspace-link" href="/dashboard#workspaces"><span class="workspace-label">Workspace<span aria-hidden="true" class="separator">·</span></span><strong>{name}</strong><span class="sr-only"> · {localApplication ? 'Workspace details' : 'Manage workspaces'}</span></a>
-      {:else}
         <span>Workspace ·</span>
         <strong>{name}</strong>
         <a href="/dashboard#workspaces">{localApplication ? 'Workspace details' : 'Manage workspaces'}</a>
-      {/if}
       {#if unlockedId}<BrowserWorkspaceLock id={unlockedId} />{/if}
     {/if}
 </div>
@@ -75,38 +70,30 @@
 
 {#snippet markerControls()}
   {#if !destination}
-    <details class="marker-preview">
-      <summary>Workspace marker</summary>
-      <label>Temporary marker <select bind:value={marker} disabled={name === 'Loading…' || name === 'Unavailable'}><option value="none">None</option><option value="blue">Blue</option><option value="violet">Violet</option><option value="amber">Amber</option></select></label>
-      <p>Reload clears this preview. Colour does not indicate protection, permission or risk.</p>
-    </details>
+    <fieldset class="marker-preview" disabled={name === 'Loading…' || name === 'Unavailable'}>
+      <legend>Tab marker <span>· clears on reload</span></legend>
+      {#each ['none', 'blue', 'violet', 'amber'] as colour}
+        <label><input class="segment-control" type="radio" value={colour} bind:group={marker} name="workspace-marker" />
+          {#if colour !== 'none'}<span class={['workspace-marker',colour]} aria-hidden="true"></span>{/if}
+          {colour}
+        </label>
+      {/each}
+    </fieldset>
   {/if}
 {/snippet}
 
-{#if layout}{@render layout(identityView, markerControls)}{:else}{@render identityView()}{/if}
+{#if layout}{@render layout(identityView, markerControls, marker, name)}{:else}{@render identityView()}{/if}
 
 <style>
   .workspace-scope{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px;margin:0 0 12px;font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere;min-width:0}.workspace-scope strong{color:var(--text);min-width:0}.workspace-scope a{margin-left:auto;color:var(--accent);text-underline-offset:3px}
-  .workspace-scope.compact{margin:0;flex:0 1 auto;gap:0 5px;align-items:center;min-width:0}
-  .workspace-link{display:inline-flex;align-items:center;gap:5px;min-width:0;min-height:36px;color:var(--interface-accent);text-decoration:none}
-  .separator{margin-inline-start:5px}
-  .workspace-label{color:var(--muted);white-space:nowrap}
-  .workspace-scope .workspace-link{margin-left:0}
-  .workspace-scope .workspace-link strong{color:inherit}
-  @media(max-width:720px),(pointer:coarse){.workspace-link{min-height:44px}}
-  .workspace-scope.compact strong{font-weight:600;text-decoration:underline;text-underline-offset:.2em}
-  @media(max-width:720px){
-    .workspace-link{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;line-height:1.4}
-    .workspace-label{font-size:var(--text-2xs)}
-    .separator{display:none}
-  }
   .workspace-marker { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; align-self: center; }
   .workspace-marker.blue { background: #3687c4; } .workspace-marker.violet { background: #926dc9; } .workspace-marker.amber { background: #bc852d; }
-  .marker-preview { min-width: 0; }
-  .marker-preview summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; }
-  .marker-preview[open] { flex-basis: 100%; }
-  .marker-preview label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .marker-preview select { min-height: 44px; width: auto; max-width: 100%; }
-  .marker-preview p { margin: 8px 0; }
+  .marker-preview{min-width:0;margin:0;padding:0;border:none;display:flex;gap:4px;flex-wrap:wrap}
+  .marker-preview legend{padding:0;font-weight:650}
+  .marker-preview legend span{color:var(--muted);font-weight:400}
+  .marker-preview label{position:relative;flex:1;display:flex;align-items:center;justify-content:center;gap:5px;min-height:42px;padding:0 5px;font-size:var(--text-xs);border-radius:var(--radius-sm);border:1px solid transparent;text-transform:capitalize;cursor:pointer}
+  .marker-preview label:has(:checked){color:var(--interface-accent);border-color:var(--quiet-control-border);background:var(--selection-surface)}
+  .marker-preview label:has(:focus-visible){outline:2px solid var(--accent)}
+  @media(max-width:365px){.marker-preview label{flex-basis:44%}}
   @media print { .marker-preview, .workspace-marker { display: none; } }
 </style>

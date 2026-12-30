@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as history from '../frontend/src/lib/analysis/watchlist-history.ts';
+import { watchlistActiveDomains as openedActiveDomains } from '../frontend/src/lib/watchlists.ts';
 import { recordValue, requiredValue, stringValue } from './value-assertions.mts';
 
 function firstBaseline(entry: history.WatchlistEntry) {
@@ -24,6 +25,19 @@ describe('watchlist history', () => {
     }
     assert.ok(history.appendWatchlistScan(null, []).entry.updatedAt);
   });
+  test('only a check that is handed over now can say which of its mail queries settled', () => {
+    const row = { domain: 'example.test', scanDepth: 'deep', hasMx: true, hasNullMx: false, hasSpf: false, hasDmarc: false,
+      sourceCoverage: [{ source: 'dns', state: 'partial' }], qualifiedMailFlags: ['hasMx', 'hasSpf'] };
+    const mail = ({ hasMx, hasNullMx, hasSpf, hasDmarc }: history.WatchlistComparableRecord) => [hasMx, hasNullMx ?? null, hasSpf, hasDmarc];
+    const { entry } = history.appendWatchlistScan(null, [row], { checkedAt: '2026-01-01T00:00:00.000Z' });
+    assert.deepEqual(mail(requiredValue(entry.results[0])), [true, null, false, null]);
+    assert.doesNotMatch(JSON.stringify(entry), /qualifiedMailFlags|sourceCoverage/u);
+    // The same markers in a stored or imported row, and in rows that no check supplied, settle nothing.
+    const imported = history.normalizeWatchlistEntry({ ...entry, results: [row], baseline: [row] });
+    for (const stored of [imported.results[0], imported.baseline[0], history.compactWatchlistResults([row])[0]]) {
+      assert.deepEqual(mail(requiredValue(stored)), [null, null, null, null]);
+    }
+  });
   test('upgrades the old latest-snapshot schema without losing results', () => {
     const oldEntry = {
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -38,7 +52,7 @@ describe('watchlist history', () => {
 
   test('non-Latin registrar names remain distinct even with a shared company suffix', () => {
     for (const suffix of ['', ' Ltd']) {
-      const row = { domain: 'brand.example', registrarName: '示例甲' + suffix };
+      const row = { domain: 'brand.example', registrationSource: 'rdap', registrarName: '示例甲' + suffix };
       const { entry } = history.appendWatchlistScan(null, [row], { checkedAt: '2026-08-01T00:00:00Z' });
       const next = history.appendWatchlistScan(entry, [{ ...row, registrarName: '示例乙' + suffix }],
         { checkedAt: '2026-08-02T00:00:00Z' });
@@ -48,7 +62,7 @@ describe('watchlist history', () => {
 
   test('limited registration answers and placeholder registrars never replace the comparable baseline', () => {
     const domain = 'brand.example';
-    const good = { domain, registrarName: 'First registrar', nameservers: ['a.example', 'b.example'] };
+    const good = { domain, registrationSource: 'rdap', registrarName: 'First registrar', nameservers: ['a.example', 'b.example'] };
     const first = history.appendWatchlistScan(null, [good], { checkedAt: '2026-08-01T00:00:00Z' });
     for (const registrarName of ['—', 'Partial registrar']) {
       const partial = history.appendWatchlistScan(first.entry, [{ domain, registrarName, nameservers: ['a.example'],
@@ -64,7 +78,7 @@ describe('watchlist history', () => {
 
   test('records material registration, infrastructure, and risk-signal changes', () => {
     const first = history.appendWatchlistScan(null, [{
-      domain: 'brand.example', availability: 'available', registrarName: 'Old Registrar',
+      domain: 'brand.example', availability: 'available', registrationSource: 'whois', registrarName: 'Old Registrar',
       nameservers: 'NS1.OLD.EXAMPLE; NS2.OLD.EXAMPLE', scanDepth: 'deep',
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
       hasMx: false, hasSpf: false, hasDmarc: false, activityStatus: 'no_site',
@@ -73,7 +87,7 @@ describe('watchlist history', () => {
     }], { checkedAt: '2026-01-01T00:00:00.000Z', mode: 'deep' }).entry;
 
     const second = history.appendWatchlistScan(first, [{
-      domain: 'brand.example', availability: 'registered', registrarName: 'New Registrar',
+      domain: 'brand.example', availability: 'registered', registrationSource: 'whois', registrarName: 'New Registrar',
       nameservers: 'ns1.new.example;ns2.new.example', scanDepth: 'deep',
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
       hasMx: true, hasSpf: true, hasDmarc: false, activityStatus: 'active',
@@ -134,7 +148,7 @@ describe('watchlist history', () => {
     assert.equal(history.formatWatchlistValue('nameservers', firstEvent(legacy).changes[0]?.after), capped.join(', '));
     let day = 1;
     const scan = (entry: history.WatchlistEntry, nameservers: string[]) => history.appendWatchlistScan(
-      JSON.parse(JSON.stringify(entry)), [{ domain, nameservers }], { mode: 'fast', checkedAt: new Date(Date.UTC(2026, 8, day++)).toISOString() });
+      JSON.parse(JSON.stringify(entry)), [{ domain, nameservers, registrationSource: 'rdap' }], { mode: 'fast', checkedAt: new Date(Date.UTC(2026, 8, day++)).toISOString() });
     const first = scan(legacy, usable);
     assert.deepEqual(first.changes, []);
     const partial = scan(first.entry, capped);
@@ -144,7 +158,7 @@ describe('watchlist history', () => {
     const changed = [...usable.slice(1), 'replacement.example'];
     const last = scan(partial.entry, changed);
     assert.deepEqual(last.changes, [{ domain, field: 'nameservers', before: usable, after: changed,
-      kind: 'infrastructure_changed', tone: 'warn' }]);
+      kind: 'infrastructure_changed', tone: 'warn', observedAt: null, source: 'rdap' }]);
   });
 
   test('fast scans retain the previous deep baseline and do not invent removed signals', () => {
@@ -195,6 +209,13 @@ describe('watchlist history', () => {
     const riskChange = comparable.changes.find((change) => change.field === 'riskScore');
     assert.ok(riskChange);
     assert.equal(riskChange.kind, 'high_risk');
+    // Every view of the saved history can name the model, and an older record says that it is not known.
+    const labels = (entry: unknown) => requiredValue(history.projectWatchlistDomainHistory(entry, 'brand.example')).events
+      .flatMap(event => event.groups.flatMap(group => group.changes)).filter(change => change.field === 'riskScore').map(history.watchlistChangeLabel);
+    assert.deepEqual(labels(comparable.entry), ['Risk score (model v1)']);
+    const older = structuredClone(comparable.entry);
+    for (const change of older.history.flatMap(event => event.changes)) delete change.riskModelVersion;
+    assert.deepEqual(labels(older), ['Risk score (model not recorded)']);
   });
 
   test('stores and compares compact HTTP facts without retaining rich response material', () => {
@@ -418,6 +439,28 @@ describe('watchlist history', () => {
     assert.equal(result.domains.length, history.MAX_WATCHLIST_HISTORY_DOMAIN_OPTIONS);
     assert.equal(result.domains.includes('historical.example'), false);
     assert.equal(result.omittedDomains, 1);
+  });
+
+  test('an entry that storage opened gives the same domains and histories without being read again', () => {
+    const change = (domain: string) => ({ domain, field: 'availability', before: 'available', after: 'registered', kind: 'new_registration', tone: 'danger' });
+    const raw = {
+      updatedAt: '2026-07-03T00:00:00.000Z',
+      results: [{ domain: 'B.EXAMPLE.', availability: 'registered' }, { domain: 'a.example', availability: 'registered', hasMx: true }],
+      domainMetadata: [{ domain: 'planned.example', contexts: [] }, { domain: 'a.example', contexts: [] }],
+      history: [
+        { checkedAt: '2026-07-02T00:00:00.000Z', mode: 'fast', resultCount: 2, conclusiveCount: 2, changeCount: 2, omittedChanges: 0, changes: [change('a.example'), change('former.example')] },
+        { checkedAt: '2026-07-03T00:00:00.000Z', mode: 'deep', resultCount: 2, conclusiveCount: 1, changeCount: 3, omittedChanges: 2, changes: [change('b.example')] },
+      ],
+    };
+    const entry = history.normalizeWatchlistEntry(raw), before = structuredClone(entry), choices = history.openedHistoryDomains(entry);
+    assert.deepEqual(choices, history.watchlistHistoryDomains(raw));
+    assert.deepEqual(choices.domains, ['a.example', 'b.example', 'planned.example', 'former.example']);
+    for (const domain of [...choices.domains, 'A.EXAMPLE.', 'planned.example', 'unknown.example', 'not a domain']) {
+      assert.deepEqual(history.projectOpenedDomainHistory(entry, domain), history.projectWatchlistDomainHistory(raw, domain), domain);
+    }
+    assert.deepEqual(openedActiveDomains(entry), history.watchlistActiveDomains(entry));
+    assert.deepEqual(openedActiveDomains(entry), ['planned.example', 'a.example', 'b.example']);
+    assert.deepEqual(entry, before);
   });
 
   test('rejects an invalid domain history focus', () => {

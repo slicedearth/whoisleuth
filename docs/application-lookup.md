@@ -18,37 +18,44 @@ into Lookup. No collection starts until you choose **Run lookup**.
 2. Choose **Fast** for registration first. A domain may need a DNS fallback.
    Choose **Deep** for detailed evidence. The choices sit beside the target
    or below it on narrower screens.
-3. For extra Deep checks, open **Optional sources**. If you paste a web
-   address, **Collect the selected URL instead of the homepage** sends its
+3. For extra Deep checks, open **Optional sources** if available. If you paste
+   a web address, **Collect the selected URL instead of the homepage** sends its
    path and query to the application server and the website, but not the
    fragment. Leave it off to use the hostname alone.
-4. Review the planned requests under **Collection preflight**, then choose
+4. Open **Request plan** to check the sources and recipients, then choose
    **Run lookup**. The reserved name in the illustration is for practice only.
 
 ### Read the result
 
 Check the host roles before comparing the registration, observations and
-final website. **Focus on findings** brings disagreements and unresolved
+final website. When a fact has an open question, the question appears under
+that fact with links to its sources. Follow one to read the evidence in place,
+then choose **Back to question** to return to it. Under **Review checks and
+questions**, **Focus on findings** brings disagreements and unresolved
 items forward. Step through questions or choose **Show all**. Turn the
 filter off to restore the previous overview. The evidence itself does not
 change. **Export** describes what each download contains and who can
 read it; check the destination and contents before sharing.
 
-Once a result is shown, the preflight, optional sources and intake tools fold
-under **Lookup options**; the query, analyst question and depth stay visible.
+After a result appears, **Lookup options** reopens the analyst question,
+optional sources and request plan. The query and depth stay visible.
 
 In a long result, the navigation bar shows the subject and the current
-section. Use the subject link to return to the overview. When comparing
-two answers, read both values: highlighted parts show where the text
+section. Use the subject link to return to the overview. Choose **Full report**
+to see all sections together or print the report. Choose **One section** to
+return to the tabbed view.
+
+When comparing two answers, read both values: highlighted parts show where the text
 differs. An unavailable answer is not an empty value.
 
-For an unfamiliar abbreviation, open **Terms used here**. Choose **Browse
-the full glossary** to search definitions. Press Escape to return to the
+For an unfamiliar abbreviation, choose **Explain terms** after the key
+facts. Choose **Browse the full glossary** to search definitions. Press Escape to return to the
 same place without leaving the result.
 
 ### Compare or present a few facts
 
-1. Tick a label under **Key facts**. On a narrow or short screen, choose
+1. Choose **Select facts** under **Key facts**, then tick the facts to keep on
+   the shelf. On a narrow or short screen, choose
    **Review** to read the selected facts. **Go to field** focuses that fact
    in the overview. **Return to shelf** brings you back to the same item.
    Use **Remove** for one fact or **Clear shelf** for the whole selection.
@@ -62,9 +69,21 @@ same place without leaving the result.
 4. Stop sharing before choosing **Return to full Lookup**. The shelf clears on
    a new result. It doesn't edit saved evidence or redact an export.
 
-Use **Highlight source** in **Maps and timeline** to follow the same source
+In **History**, use **Highlight source** to follow the same source
 between the map, relationship list and timeline. A matching name alone
 doesn't link records. **Clear highlight** returns to the full view.
+
+### Compare results in this tab
+
+Use **Keep result** on a completed host, IP or ASN Lookup. On a phone, open
+**Workspace → Investigation panel**, choose **Work** and keep the current result.
+Keep up to six results and select up to four to **Compare**. Switch between
+**Values** and **Source coverage**. Select a value to inspect its source, or
+choose **Edit selection → Resume** to reopen a kept Lookup without a new request.
+
+**Add to tray** collects individual facts. The panel, its notes and its brief
+are temporary. Reloading, switching workspaces or leaving the console clears
+them. Use **Keep in Case** to retain evidence in your workspace.
 
 ### Troubleshoot a result
 
@@ -74,7 +93,7 @@ doesn't link records. **Clear highlight** returns to the full view.
 | Sources that disagree | Open **Source quality → Compare source outcomes**. Compare their times and which question each source answered. |
 | An incomplete result | Read that source's **Limitations and scope** before deciding whether a new request is necessary. |
 
-**Collection preflight** lists the sources that will run for the target and this
+**Request plan** lists the sources that will run for the target and this
 deployment, with optional providers shown separately. Each source's **Data and
 recipients** disclosure shows exactly what is sent: the registrable domain, the
 DNS names and record types, and any URL path you chose to collect. Opening the

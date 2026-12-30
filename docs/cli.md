@@ -9,54 +9,41 @@ command. See the [CLI reference](cli-reference.md) for file formats and limits.
 
 ## Installation
 
-With Node.js 24 or later and npm, install the CLI and check the local runtime:
+Use npm and Node.js 24 or later. Every 3.x release installs on Node.js 24; see
+[which Node.js to choose](#choose-a-nodejs-version). Install once:
 
 ```bash
-npm install --global --ignore-scripts @slicedearth/whoisleuth-cli
-whoisleuth doctor
-whoisleuth lookup example.test --plan
+npm install -g --ignore-scripts @slicedearth/whoisleuth-cli
 ```
 
-The install downloads the package. The next two commands run offline.
-Expect a runtime report, then a plan listing sources and limits. If you see
-“command not found”, check `node --version` and `npm --version`, then reopen
-your terminal. To try the help without a global install:
+Open the launcher in an interactive terminal:
 
 ```bash
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
+whoisleuth
 ```
 
-Update and verify an existing installation with:
+Type to filter, then press Enter to choose a task. To exit, type `q` and
+press Enter. If your terminal shows help instead, run a command directly.
+
+**Alternatively**, try the help without a global install:
 
 ```bash
-npm install --global --ignore-scripts @slicedearth/whoisleuth-cli@latest
-whoisleuth --version
-whoisleuth doctor
+npx --ignore-scripts @slicedearth/whoisleuth-cli --help
 ```
 
-The package and application share one semantic version. The package requires no
-dependency lifecycle scripts. From a repository checkout, replace `whoisleuth`
-with `node bin/whoisleuth.mts`; maintainers can verify the exact package closure
-with `npm run cli:package:check`.
+Both installation and npx can download the package. The help itself is offline.
 
-On Windows, if PowerShell blocks a script launcher, use `npm.cmd` or
-`whoisleuth.cmd` without changing execution policy. For example, create
-and reopen a fictional Case offline in PowerShell or Command Prompt:
+## First commands
 
-```powershell
-whoisleuth.cmd case open --domain example.test --output "Review copy.json"
-whoisleuth.cmd case show "Review copy.json"
+Try a Lookup plan after installing the CLI. No domain is queried:
+
+```bash
+whoisleuth example.test --plan
 ```
 
-Use `--output` where supported to write UTF-8 directly. Windows PowerShell
-5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
-and save a separate UTF-8 copy; changing the encoding changes the digest.
-Choose a private output folder on a drive that supports hard links for new
-reports. On Windows, new files inherit the folder's
-access rules; a Unix file mode does not make a shared destination private.
-
-For a failed save, see [recovery options](cli-lookup.md#recover-a-failed-save). To collect
-rendered pages, you need the [separate companion](cli-lookup.md#rendered-pages).
+The plan lists sources and request limits. A bare target **without** `--plan`
+starts collection. For machine-readable output, add `--json`.
+Use `whoisleuth commands --common` for the most common tasks.
 
 ## Before your first command
 
@@ -130,17 +117,6 @@ Your input and the final preview appear on screen; do not type secrets.
   explain what each reader accepts. The installed [Lookup guide](cli-lookup.md)
   includes an offline comparison.
 
-## First commands
-
-Inspect the installed command set and plan one Lookup before collecting:
-
-```bash
-whoisleuth --help
-whoisleuth commands --common
-whoisleuth doctor
-whoisleuth lookup example.test --plan --json
-```
-
 ## Lookup and local tools
 
 ### 1. [Run and compare Lookups](cli-lookup.md)
@@ -181,6 +157,7 @@ whoisleuth commands --group respond --mode offline
 whoisleuth commands --find "compare saved lookups"
 whoisleuth commands --find --browse --mode offline
 whoisleuth commands --find JSONL
+whoisleuth commands --find takedown
 whoisleuth commands --json
 whoisleuth manual | man -l -
 ```
@@ -193,7 +170,9 @@ can contact sources without asking for confirmation when you run it.
 In `lookup --help`, the indented usage lines belong to one command.
 Read **Boundary** for what it sends, what stays local and what it retains.
 Run `whoisleuth commands` for the full list.
-Use **--find** for words in the command descriptions, file formats and options.
+Use **--find** for a task, such as `takedown`, `phishing`, `renewal`, `what
+changed` or `still live`, or for words in the command descriptions, file formats
+and options. A matching task is shown under its command.
 Quote multiple words to require all of them. A term starting with `--` must
 match a complete flag. If the list is empty, remove a word or another filter.
 The text list shows when a request is possible. For example, `doctor` needs
@@ -265,6 +244,118 @@ command's options for the exact boundary: `doctor` runs offline by default.
 - <a name="formats-and-exit-behaviour"></a>[Formats and exit behaviour](cli-automation.md#formats-and-exit-behaviour)
 - <a name="act-on-a-policy-result"></a>[Act on a policy result](cli-automation.md#act-on-a-policy-result)
 - <a name="configure-local-output-and-inspect-source-health"></a>[Configure local output and inspect source health](cli-automation.md#configure-local-output-and-inspect-source-health)
+
+## Troubleshooting and updates
+
+If the command is not found, check `node --version` and `npm --version`, then
+reopen your terminal. Check the local runtime with `whoisleuth doctor`.
+
+Update and verify an existing installation with:
+
+```bash
+npm install -g --ignore-scripts @slicedearth/whoisleuth-cli@latest
+whoisleuth --version
+whoisleuth doctor
+```
+
+The package and application share one semantic version. The package requires no
+dependency lifecycle scripts. From a repository checkout, replace `whoisleuth`
+with `node bin/whoisleuth.mts`; maintainers can verify the exact package closure
+with `npm run cli:package:check`.
+
+On Windows, if PowerShell blocks a script launcher, use `npm.cmd`, `npx.cmd` or
+`whoisleuth.cmd` without changing execution policy. For example, create
+and reopen a fictional Case offline in PowerShell or Command Prompt:
+
+```powershell
+whoisleuth.cmd case open --domain example.test --output "Review copy.json"
+whoisleuth.cmd case show "Review copy.json"
+```
+
+Use `--output` where supported to write UTF-8 directly. Windows PowerShell
+5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
+and save a separate UTF-8 copy; changing the encoding changes the digest.
+Choose a private output folder on a drive that supports hard links for new
+reports. On Windows, new files inherit the folder's
+access rules; a Unix file mode does not make a shared destination private.
+
+For a failed save, see [recovery options](cli-lookup.md#recover-a-failed-save). To collect
+rendered pages, you need the [separate companion](cli-lookup.md#rendered-pages).
+
+### Choose a Node.js version
+
+The package accepts Node.js 24 and later, and no 3.x release will raise that
+minimum. The minimum only says what can run the CLI. It does not promise that the
+Node.js project still fixes security problems in that version.
+
+- **Tested:** each release is tested in full on Node.js 24, a long-term support
+  version. The installed package also gets a shorter check on Node.js 26.
+- **Allowed, but not tested:** npm also installs the CLI on other versions after 24.
+- **Security support:** the Node.js project sets the dates. Look them up in its
+  [release schedule](https://nodejs.org/en/about/previous-releases).
+
+Use the newest update of a long-term support version that still gets security
+fixes, and move to the next one before its support ends. An older Node.js can still
+run the CLI after that date, but nobody fixes new problems in it.
+
+### What stays the same in 3.x
+
+A script that works with 3.0.0 keeps working with later 3.x releases:
+
+- Commands, options, accepted values and number ranges stay. A default does not
+  change, and no earlier command line needs a new option.
+- A command that makes no requests stays offline.
+- JSON keeps its schema, version and fields, and CSV keeps its columns in the same
+  order. Files that 3.0.0 can read stay readable.
+- `--output` still keeps an existing file unless you add `--force`. Exit codes keep
+  their meaning.
+
+A later release can add commands, options, values, JSON fields and CSV columns
+after the last one. A new default or JSON version waits for 4.0, or needs an option
+that you choose. So ignore JSON fields that you do not know, and read `schema` and
+`version` first. Do not match help text or terminal wording, because both can change.
+
+Results can still differ, because sources, bundled data and corrected mistakes change
+what a command finds. A security fix can also refuse input that was accepted before.
+
+Watchlist files are one example. `watchlist-review export`, an approved
+`monitor-tick --json`, browser exports, backups and monitoring plans all write
+version 9 in every 3.x release, even if the browser stores its lists in a newer way.
+If a list ever holds something that version 9 cannot express, the export stops and
+names the field. It does not leave the value out.
+
+### Check scripts after an upgrade
+
+If you have scripts that were written for 2.14.0 or 3.0.0, list what changed since
+that release:
+
+```bash
+whoisleuth doctor --upgrade-from 2.14.0
+whoisleuth doctor --upgrade-from 3.0.0 --json
+```
+
+The report covers every release after the one you name, and each entry says which
+release made the change. Each entry names the commands, new options, output versions
+and exit statuses that changed. It describes the earlier and current behaviour, says
+what to do, and gives an example that makes no requests. If nothing changed, the
+report says so. The entries are in three groups:
+
+- `update`: a script that uses this can break.
+- `check`: the same field, file or exit status can now mean something else.
+- `added`: new, so no earlier script depends on it.
+
+The report is built into the package. It runs none of the examples, makes no
+requests, and does not look for or read your scripts or saved results. The common
+file options still apply: `--config` or `--profile` reads a configuration file, and
+`--output` writes the report to the file you name.
+
+The report lists differences that were confirmed between the releases. It is not
+a comparison of every limit that applies while a command runs, such as file sizes and
+record counts.
+
+Other releases are refused with exit `2`, and so is adding `--network`,
+`--summary-json` or `--quiet`. The JSON has the schema
+`whoisleuth.cli.upgrade-report`, and is the same each time for one installed release.
 
 ## Exit codes
 

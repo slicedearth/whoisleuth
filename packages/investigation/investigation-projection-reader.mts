@@ -20,6 +20,7 @@ export interface BoundedInvestigationProjection {
   entities: unknown[];
   observations: unknown[];
   relationships: unknown[];
+  duplicateRows: { entities: number; observations: number; relationships: number };
   inputCounts: Readonly<{ entities: number; observations: number; relationships: number }> | null;
   limitations: unknown;
   truncated: boolean;
@@ -32,6 +33,11 @@ function record(value: unknown): UnknownRecord | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as UnknownRecord
     : null;
+}
+
+/** Graph references are identifiers, not display text to normalise or clip. */
+export function projectionGraphId(value: unknown): string {
+  return typeof value === 'string' && value.length <= 100 && !/[\s\x00-\x1f\x7f]/u.test(value) ? value : '';
 }
 
 function positiveVersion(value: unknown): number | null {
@@ -53,6 +59,7 @@ function unavailable(
     entities: [],
     observations: [],
     relationships: [],
+    duplicateRows: { entities: 0, observations: 0, relationships: 0 },
     inputCounts: null,
     limitations: [],
     truncated: false,
@@ -86,17 +93,39 @@ export function readBoundedInvestigationProjection(value: unknown): BoundedInves
     || !Array.isArray(projection.relationships)) {
     return unavailable('invalid', version, 'The local investigation projection did not match the current collection contract.');
   }
+  const duplicateRows = { entities: 0, observations: 0, relationships: 0 };
+  // Withhold every occurrence, even when only one of the rows is otherwise valid.
+  function distinct(items: unknown[], collection: keyof typeof duplicateRows) {
+    const seen = new Set<string>(), ambiguous = new Set<string>();
+    for (const item of items) {
+      const id = record(item)?.id;
+      if (typeof id !== 'string' || !id || id.length > 200) continue;
+      if (seen.has(id)) ambiguous.add(id);
+      seen.add(id);
+    }
+    if (!ambiguous.size) return items;
+    const admitted = items.filter(item => {
+      const id = record(item)?.id;
+      return typeof id !== 'string' || !ambiguous.has(id);
+    });
+    duplicateRows[collection] = items.length - admitted.length;
+    return admitted;
+  }
+  const entities = distinct(projection.entities.slice(0, MAX_PROJECTION_ENTITIES), 'entities');
+  const observations = distinct(projection.observations.slice(0, MAX_PROJECTION_OBSERVATIONS), 'observations');
+  const relationships = distinct(projection.relationships.slice(0, MAX_PROJECTION_RELATIONSHIPS), 'relationships');
   return {
     state: 'ready',
+    duplicateRows,
     version,
     generatedAt: projection.generatedAt,
     sources: projection.sources,
-    entities: projection.entities.slice(0, MAX_PROJECTION_ENTITIES),
-    observations: projection.observations.slice(0, MAX_PROJECTION_OBSERVATIONS),
-    relationships: projection.relationships.slice(0, MAX_PROJECTION_RELATIONSHIPS),
+    entities,
+    observations,
+    relationships,
     inputCounts: { entities: projection.entities.length, observations: projection.observations.length, relationships: projection.relationships.length },
     limitations: projection.limitations,
-    truncated: projection.truncated === true
+    truncated: projection.truncated === true || Object.values(duplicateRows).some(count => count > 0)
       || projection.entities.length > MAX_PROJECTION_ENTITIES
       || projection.observations.length > MAX_PROJECTION_OBSERVATIONS
       || projection.relationships.length > MAX_PROJECTION_RELATIONSHIPS,

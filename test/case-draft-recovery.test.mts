@@ -251,7 +251,7 @@ describe('bounded Case recovery drafts', () => {
   });
   test('a failed recovery read neither claims a failed write nor hides a later successful read', async () => {
     const h = harness(); h.failRead = true; await h.controller.refresh();
-    assert.equal(h.state?.status, 'idle'); assert.match(h.state?.readError ?? '', /could not be read/u);
+    assert.equal(h.state?.status, 'idle'); assert.match(h.state?.readError ?? '', /could not be read/u); assert.equal(h.state?.readClosed, false);
     assert.equal(h.writes, 0); assert.equal(h.unprotected, false);
     h.failRead = false; h.store = { ...h.store, records: [draft()] }; await h.controller.refresh();
     assert.equal(h.state?.readError, null); assert.equal(h.state?.candidates.length, 1); h.controller.destroy();

@@ -313,6 +313,13 @@ describe('Lookup case controller', () => {
     assert.equal(edits[0]?.source, undefined);
     assert.equal((edits[0]?.evidence as Record<string, unknown>).source, 'import');
     assert.equal((edits[0]?.evidence as Record<string, unknown>).scanDepth, 'unknown');
+    const withheld = await controller.openReplay('example.test', { ...evidence, availability: 'for sale' });
+    assert.match(withheld.status, /No dated snapshot was added/u);
+    assert.equal(edits.length, 1);
+    records = [];
+    const empty = await controller.openReplay('example.test', { ...evidence, availability: 'unknown' });
+    assert.match(empty.status, /No dated snapshot was added/u);
+    assert.deepEqual(empty.record?.evidenceHistory, []);
   });
 
   test('handles absent create context, bounded pruning, and both open failure forms', async () => {

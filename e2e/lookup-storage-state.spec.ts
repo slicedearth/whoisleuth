@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { DEFAULT_DATABASE } from './browser-workspace-fixtures';
 import { expect, test } from './fixtures';
 import { expandLookupFamilies, readBrowserLocalCollection } from './helpers';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
@@ -39,6 +40,36 @@ test('a registry reply cannot date a website snapshot whose sources postdate the
   await expect(snapshots.getByText(/no usable website observation time/u)).toBeVisible();
   await expect(snapshots.getByRole('button', { name: 'Save current snapshot' })).toBeDisabled();
   await expect(snapshots.getByText(/No website-profile snapshot is retained/u)).toBeVisible();
+});
+
+test('Cases and snapshots that a read-only workspace never had offer no other attempt', async ({ page }) => {
+  const lookups: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/lookup') lookups.push(request.url()); });
+  await page.goto('/dashboard');
+  await expect(page.locator('#main-content')).toBeVisible();
+  await page.goto('/robots.txt');
+  await page.evaluate(async name => {
+    const request = indexedDB.open(name);
+    const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    try {
+      const transaction = database.transaction('manifests', 'readwrite'), manifests = transaction.objectStore('manifests');
+      for (const id of ['cases', 'website_snapshots']) manifests.delete(id);
+      const views = manifests.get('case_views');
+      views.onsuccess = () => { manifests.put({ ...views.result, schemaVersion: 99 }); };
+      await new Promise<void>((resolve, reject) => { transaction.oncomplete = () => resolve(); transaction.onabort = () => reject(transaction.error); });
+    } finally { database.close(); }
+  }, DEFAULT_DATABASE);
+
+  const snapshots = await openWebsiteSnapshot(page, '2026-09-02T00:00:00.000Z');
+  await expect(snapshots.getByRole('alert')).toContainText(/could not be read.*version that saved it/u);
+  await expect(snapshots.getByRole('button', { name: 'Retry snapshot read' })).toHaveCount(0);
+  await expect(snapshots.getByText('No website-profile snapshot is retained for this domain.', { exact: true })).toHaveCount(0);
+  await expect(snapshots.getByRole('button', { name: 'Save current snapshot' })).toBeDisabled();
+  const caseCard = page.locator('.case-card');
+  await expect(caseCard.getByRole('alert')).toContainText(/could not be read.*version that saved it/u);
+  await expect(caseCard.getByRole('button', { name: /^(?:Retry Case read|Create case)$/u })).toHaveCount(0);
+  await expect(caseCard.getByText(`No case for ${domain} yet.`, { exact: true })).toHaveCount(0);
+  expect(lookups).toHaveLength(1);
 });
 
 test('unavailable Case and snapshot reads do not claim absence and retry recovers retained work', async ({ page }) => {

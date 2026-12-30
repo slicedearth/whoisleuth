@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 import { runIndexedDbFeasibilityProbe } from '../frontend/src/lib/local-data-platform-probe';
-import { currentBrowserLocalDocument, openBulkShortlist, openDashboardSecondaryWorkspaces, readBrowserLocalCollection } from './helpers';
+import { convertWorkspace, currentBrowserLocalDocument, openBulkShortlist, openDashboardSecondaryWorkspaces, readBrowserLocalCollection } from './helpers';
 import type {
   BrowserLocalCollectionManifest,
   BrowserLocalStoredRecord,
@@ -92,6 +92,7 @@ test('public browser data migrates once into verified IndexedDB records without 
     value: legacy,
   });
   await page.goto('/bulk');
+  await convertWorkspace(page);
 
   const collection = await readBrowserLocalCollection(page, 'shortlist', { minimumRecords: 1 });
   expect(collection.manifest).toMatchObject({
@@ -170,6 +171,7 @@ test('application writes remain authoritative across reloads while the retained 
     }),
   });
   await page.goto('/bulk');
+  await convertWorkspace(page);
   await openBulkShortlist(page);
 
   page.once('dialog', (dialog) => dialog.accept());
@@ -200,6 +202,7 @@ test('a tampered IndexedDB record stops the console instead of presenting an emp
     value: publicShortlist(),
   });
   await page.goto('/bulk');
+  await convertWorkspace(page);
   await openBulkShortlist(page);
   await expect(page.getByRole('button', { name: 'Clear shortlist' })).toBeVisible();
   await readBrowserLocalCollection(page, 'shortlist', { minimumRecords: 1 });
@@ -246,6 +249,7 @@ test('a retired local-only IndexedDB schema remains preserved and unavailable', 
     value: publicShortlist(),
   });
   await page.goto('/bulk');
+  await convertWorkspace(page);
   await openBulkShortlist(page);
   await expect(page.getByRole('button', { name: 'Clear shortlist' })).toBeVisible();
   await readBrowserLocalCollection(page, 'shortlist', { minimumRecords: 1 });
@@ -341,6 +345,7 @@ for (const scenario of ['records without legacy', 'records with stale legacy', '
       key: SHORTLIST_KEY, value: publicShortlist(),
     });
     await page.goto('/bulk');
+    await convertWorkspace(page);
     await readBrowserLocalCollection(page, 'shortlist', { minimumRecords: 1 });
     await page.evaluate(async ({ scenario, key }) => {
       if (scenario === 'records with stale legacy') {

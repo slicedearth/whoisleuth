@@ -128,7 +128,7 @@ test('session summaries compare eligible website statuses, not mail text, failed
   const earlier = saved('earlier', { activity: 'Active site · MX' });
   const changes = (overrides: Record<string, unknown>) => compareBulkSessions(earlier, saved('later', overrides))!.rows.flatMap(row => row.changes);
   assert.deepEqual(changes({ activity: 'Active site · MX+SPF' }), []);
-  assert.deepEqual(changes({ activity: 'Active site · MX', activityStatus: 'parked' }), ['Website: active → parked']);
+  assert.deepEqual(changes({ activity: 'Active site · MX', activityStatus: 'parked' }), ['Saved Website: active vs parked (observation order unknown).']);
   assert.deepEqual(changes({ activityStatus: 'parked', webCollectionQuality: undefined }), []);
   assert.deepEqual(changes({ status: 'error', registrar: '—', activityStatus: 'parked', risk: 40 }), ['Lookup status: complete → error']);
   assert.deepEqual(changes({ comparisonEvidence: { ...result().comparisonEvidence,
@@ -292,8 +292,14 @@ describe('saved Bulk sessions', () => {
     const current = normalizeBulkSessionStore(store(BULK_SESSION_SCHEMA_VERSION, receipt));
     assert.equal(basis(JSON.parse(serializeBulkSessionStore(current))), 'receipt');
     assert.equal(mergeBulkSessions([], JSON.parse(JSON.stringify(buildBulkSessionExport(current.sessions, LATER)))).sessions[0]?.results[0]?.observedAtBasis, 'receipt');
-    for (const other of [{ observedAt: LATER }, { ...receipt, observedAt: null }, { ...receipt, observedAtBasis: 'server' }]) {
-      assert.equal(basis(store(BULK_SESSION_SCHEMA_VERSION, other)), undefined);
+    const clock = (fields: Record<string, unknown>) => {
+      const row = normalizeBulkSessionStore(store(BULK_SESSION_SCHEMA_VERSION, fields)).sessions[0]!.results[0]!;
+      return [row.observedAt, row.observedAtBasis];
+    };
+    assert.deepEqual(clock({ observedAt: LATER }), [LATER, undefined]);
+    assert.deepEqual(clock({ ...receipt, observedAt: null }), [null, undefined]);
+    for (const observedAtBasis of ['server', '', false, null]) {
+      assert.deepEqual(clock({ ...receipt, observedAtBasis }), [null, undefined]);
     }
     assert.throws(() => normalizeBulkSessionStore(store(7, receipt)), /schema 8/u);
   });
@@ -742,6 +748,13 @@ describe('saved Bulk sessions', () => {
       hasMx: false, hasSpf: false, hasPasswordField: false };
     const first = saved('first', FIRST, FIRST, {});
     const last = saved('last', LATER, LATER, next);
+    for (const hasPasswordField of [undefined, null]) {
+      const sparse = normalizeBulkSession(JSON.parse(JSON.stringify(saved('sparse', LATER, LATER, { hasPasswordField }))));
+      assert.ok(sparse);
+      assert.equal(sparse.results[0]?.hasPasswordField, null);
+      const compared = compareBulkSessions(first, sparse)!;
+      assert.ok(!compared.rows.some(row => row.changes.some(change => change.includes('Password field'))));
+    }
     const comparison = compareBulkSessions(first, last)!;
     assert.equal(comparison.changed, 1);
     assert.equal(comparison.unchanged, 0);

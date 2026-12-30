@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocumentationSearch, documentationSearchDocuments, suggestDocumentation } from '../frontend/src/lib/documentation-search.ts';
 import { findCommands } from '../frontend/src/lib/command-search.ts';
+import { PUBLIC_EXAMPLES_INDEX } from '../frontend/src/lib/generated/public-examples-index.ts';
 import { CLI_COMMAND_REGISTRY } from '../cli/command-reference.mts';
 import { selectCliCommands } from '../cli/command-catalogue.mts';
 import { resolveCommandReferenceHash, commandReferenceSections } from '../frontend/src/lib/public-cli-sections.ts';
@@ -34,6 +35,42 @@ test('every installed option finds precisely the accepting commands in both sear
   assert.equal(suggestDocumentation('/personal/file'), null);
   assert.ok(findCommands('email').some(item => item.id === 'mail-review'));
 });
+
+test('everyday tasks find the same existing commands in the CLI and on the public site', () => {
+  const search = createDocumentationSearch();
+  for (const [query, expected] of [
+    ['takedown', ['registrar-route', 'case', 'case-pack']], ['phishing', ['intake', 'mail-headers', 'discover', 'registrar-route']],
+    ['renewal', ['lookup', 'bulk', 'assurance']], ['what changed', ['monitor-review', 'diff', 'timeline']], ['still live', ['lookup', 'bulk', 'http']],
+    ['compare saved lookups', ['diff']],
+  ] as const) {
+    const found = findCommands(query).map(item => item.id);
+    assert.deepEqual([...found].sort(), [...selectCliCommands(CLI_COMMAND_REGISTRY, { find: query, common: false, group: null, mode: null })].sort(), query);
+    for (const command of expected) assert.ok(found.includes(command), `${query}: ${command}`);
+    assert.ok(query === 'compare saved lookups' || search(query).some(result => expected.some(command => result.href === `/cli/commands#command-${command}`)), query);
+  }
+  // A saved file cannot show that something is still live, so only commands that make a request may be offered.
+  assert.ok(findCommands('still live').every(item => item.networkEffect !== 'offline'));
+  assert.deepEqual(selectCliCommands(CLI_COMMAND_REGISTRY, { find: 'still live', common: false, group: null, mode: 'offline' }), []);
+  // No task suggests that a report is sent, a domain is renewed or a saved result is a new check.
+  for (const { command, help, execution } of CLI_COMMAND_REGISTRY) for (const task of help.tasks) {
+    if (/takedown/iu.test(task)) assert.match(task, /nothing is sent$/u, command);
+    if (/renewal/iu.test(task)) assert.match(task, /nothing is renewed$|no new check is made$/u, command);
+    if (/changed/iu.test(task)) assert.match(task, execution.networkEffect === 'offline' ? /no new check is made$/u : /new requests|after approval/u, command);
+  }
+  assert.deepEqual(findCommands('zebra crossing'), []);
+});
+
+test('an everyday question leads with a task or answer before single commands', () => {
+  const search = createDocumentationSearch();
+  for (const [query, href] of [
+    ['what changed', '/resources#see-what-changed'], ['takedown', '/resources#report-a-harmful-site'], ['phishing', '/resources#review-a-message'],
+    ['renewal', '/resources#question-how-do-i-keep-track-of-a-renewal'], ['still live', '/resources#question-how-do-i-check-whether-a-site-is-still-live'],
+    ['history limit', '/resources#question-how-much-monitoring-history-is-kept'], ['missed checks', '/resources#question-when-do-monitoring-checks-run'],
+    ['mark as reviewed', '/resources#question-what-does-mark-as-reviewed-cover'],
+    ['install local application', '/cli#local-application'], ['upgrade', '/cli#local-application'],
+  ] as const) assert.equal(search(query)[0]?.href, href, query);
+});
+
 function isPublicDocumentationHref(href: string): boolean {
   if (!href.startsWith('/') || href.startsWith('//') || href.includes('?')) return false;
   const url = new URL(href, 'https://docs.example');
@@ -67,6 +104,24 @@ test('documentation search finds commands, concepts and tasks using only public 
     '/cli?target=private', '/link-inspector?input=private', '/resources/../lookup', '/cli/']) {
     assert.equal(isPublicDocumentationHref(href), false, 'Private, external, query-bearing and aliased destinations must remain excluded.');
   }
+});
+
+test('search labels every fictional example by the direction its page shows', () => {
+  const documents = new Map(documentationSearchDocuments().map(item => [item.href, item]));
+  const labels = { input: 'Example input', output: 'Example output' } as const;
+  const directions = new Set<string>();
+  for (const example of PUBLIC_EXAMPLES_INDEX.examples) {
+    const href = `/examples#example-${example.id}`;
+    directions.add(example.direction);
+    assert.equal(documents.get(href)?.category, labels[example.direction], example.id);
+  }
+  assert.deepEqual([...directions].sort(), Object.keys(labels));
+  const search = createDocumentationSearch();
+  for (const id of ['claim-check-package', 'case-handoff']) {
+    const example = PUBLIC_EXAMPLES_INDEX.examples.find(item => item.id === id)!;
+    assert.equal(search(example.title).find(result => result.href === `/examples#example-${id}`)?.category, labels[example.direction], id);
+  }
+  assert.equal([...documents.keys()].filter(href => href.startsWith('/examples#example-')).length, PUBLIC_EXAMPLES_INDEX.examples.length);
 });
 
 test('command subsection links resolve exactly without confusing command names', () => {

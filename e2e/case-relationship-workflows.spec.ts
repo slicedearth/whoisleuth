@@ -865,8 +865,14 @@ test.describe('accessible cross-case relationship table', () => {
       caseRecord({ id: 'long-graph-b', domain: second, evidenceHistory: [snapshot({ nameservers: [nameserver] })] }),
     ]);
     const graph = page.locator('.graph-scroll > svg');
-    await expect(graph.getByRole('button', { name: `Case ${first}`, exact: true })).toBeVisible();
-    const relationship = graph.getByRole('button', { name: `Shared nameserver set: ${nameserver}`, exact: true });
+    const caseButton = graph.getByRole('button', { name: `Case ${first}` });
+    await expect(caseButton).toBeVisible();
+    const relationship = graph.getByRole('button', { name: `Shared nameserver set: ${nameserver}` });
+    for (const node of [caseButton, relationship]) {
+      const visible = await node.locator('text').textContent();
+      expect(visible).toBeTruthy();
+      expect(await node.getAttribute('aria-label')).toContain(visible);
+    }
     await expect(relationship).toBeVisible();
     await relationship.click();
     await expect(page.locator('.relationship-graph .inspector')).toContainText(nameserver);
@@ -1172,9 +1178,13 @@ test.describe('accessible cross-case relationship table', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await openRelationshipTable(page, Array.from({ length: 23 }, (_, index) => caseRecord({
       id: `desktop-rel-${index}`,
-      domain: `long-desktop-relationship-member-${String(index).padStart(2, '0')}-with-extra-context.invalid`,
+      domain: `long-desktop-relationship-member-${index}-with-extra-context.invalid`,
       evidenceHistory: [snapshot({ nameservers: ['an-unusually-long-shared-nameserver-value.invalid'] })],
     })));
+    const split = page.getByRole('region', { name: 'Evidence clusters' }).getByRole('button', { name: /^Split long-desktop-/u });
+    await expect(split).toHaveCount(23);
+    await expect(split.nth(2)).toHaveAccessibleName(/member-2-with-extra-context/u);
+    expect(await split.first().evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(24);
     const box = await page.locator('tbody td[data-label="Observed value"]').first().boundingBox();
     expect(box).not.toBeNull();
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(180);
@@ -1188,7 +1198,9 @@ test.describe('accessible cross-case relationship table', () => {
     ]);
     await expect(page.getByRole('table', { name: 'Cross-case relationships from retained investigation evidence' })).toBeVisible();
     const graph = page.getByRole('region', { name: 'Relationship graph' });
-    await graph.locator('.graph-scroll > svg').getByRole('button', { name: 'Case long-mobile-relationship-member-a.invalid', exact: true }).click();
+    const domain = 'long-mobile-relationship-member-a.invalid';
+    await graph.locator('.graph-scroll > svg').getByRole('button', { name: 'Case ' + domain }).click();
+    await expect(graph.getByRole('heading', { name: domain, exact: true })).toBeVisible();
     await graph.getByRole('button', { name: 'Add to comparison group' }).click();
     await expect(graph.getByRole('region', { name: 'Comparison group' })).toBeVisible();
     await expectNoHorizontalOverflow(page);

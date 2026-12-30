@@ -366,6 +366,8 @@ describe('CLI argument parsing', () => {
       ['--brow', []],
       ['--save-lookup', []],
       ['--claim-pin', ['verify-artifact']],
+      ['takedown', ['case', 'case-pack', 'registrar-route']],
+      ['zebra crossing', []],
     ] as const) {
       const stdout = capture(), stderr = capture();
       const denied = () => { throw new Error('Catalogue search must not read inputs or collect'); };
@@ -377,6 +379,9 @@ describe('CLI argument parsing', () => {
       assert.equal(report.version, 1);
       assert.deepEqual(report.commands.map((item: { command: string }) => item.command).sort(), [...expected].sort(), term);
     }
+    const tasks = capture();
+    assert.equal(await runCli(['commands', '--find', 'takedown', '--group', 'respond'], { stdout: tasks.stream }), EXIT_CODES.SUCCESS);
+    assert.match(tasks.value(), /registrar-route \[offline\]\n {2}Show a registrar reporting route\.\n {2}Find where to send a takedown or phishing report; nothing is sent\./u);
     const stdout = capture();
     assert.equal(await runCli(['commands', '--find', 'JSONL'], { stdout: stdout.stream }), EXIT_CODES.SUCCESS);
     assert.match(stdout.value(), /bulk \[network unless --plan\]/u);
@@ -1168,6 +1173,11 @@ test('terminal deep IP lookup presents separately attributed reverse DNS names',
   assert.match(terminal, /Reverse DNS\s+Partial/);
   assert.match(terminal, /PTR coverage\s+Incomplete · truncated/);
   assert.match(terminal, /PTR names\s+edge\.example\.test, fallback\.example\.test.*\+1 more/);
+  for (const [status, coverage] of [['success', 'Complete'], ['not_found', 'Incomplete']]) {
+    const reverseDns = { version: 1, status: 'success', source: 'reverse_dns', complete: true, truncated: false,
+      diagnostics: { ptr: { status } }, records: { ptr: ['edge.example.test'] } };
+    assert.match(formatTerminalLookup({ ...document, reverseDns }), new RegExp(`PTR coverage\\s+${coverage}\\nPTR names\\s+edge`, 'u'));
+  }
   assert.doesNotMatch(terminal, /must-not-render/);
 });
 
@@ -1497,7 +1507,7 @@ test('terminal deep lookup summarizes current website evidence without exposing 
   assert.match(terminal, /Static page\s+headings 2 · images 2 · blocking candidates 2/);
   assert.match(terminal, /Content cue\s+Account access language observed · static review label/);
   assert.match(terminal, /Primary role\s+Authentication · High indicator strength/);
-  assert.match(terminal, /Scripts\s+6 elements · 3 referenced · 3 inline · 1 modules/);
+  assert.match(terminal, /Scripts\s+6 elements · 3 referenced · 3 inline · 1 module$/m);
   assert.match(terminal, /Credential UI\s+Success · 3 classified inputs/);
   assert.match(terminal, /Form surface\s+2 forms · 4 inputs · 1 external action/);
   assert.match(terminal, /Input purposes\s+password 1 · email 1 · username 1/);
@@ -1681,7 +1691,7 @@ test('terminal page relationships use the registrable collection target and pres
   );
   const output = formatTerminalLookup(document);
   assert.match(output, /Canonical\s+Same target host · query omitted/u);
-  assert.match(output, /Page forms\s+1024 total · 1000 POST · 0 insecure action/u);
+  assert.match(output, /Page forms\s+1024 total · 1000 POST · 0 insecure actions$/mu);
   assert.match(output, /Resources\s+1024 retained · image 1024, script 1000 · truncated/u);
   assert.match(output, /Downloads\s+1001 retained · 1000 review files · truncated/u);
   assert.doesNotMatch(output, /login\.example\.test.*Different host|private=omitted/u);

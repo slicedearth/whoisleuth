@@ -1,6 +1,6 @@
 import { InvalidJsonTextError } from '../packages/analysis/bounded-json.mts';
 import { ArtifactIntegrityError } from '../packages/evidence/artifact-integrity.mts';
-import { UnsupportedOfflineArtifactError } from './artifact-verify.mts';
+import { UnsupportedOfflineArtifactError } from './unsupported-artifact-error.mts';
 import { CliReviewError } from './errors.mts';
 
 const diagnostics = {

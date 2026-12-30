@@ -6,7 +6,7 @@
       "schema": "whoisleuth.capability-manifest",
       "version": 1,
       "capabilityCount": 37,
-      "cliOperationCount": 64,
+      "cliOperationCount": 65,
       "cliVariantCount": 18
     },
     "cliCommandCatalogue": {
@@ -14,10 +14,10 @@
       "version": 1
     },
     "schemaLifecycleRegistry": {
-      "familyCount": 23,
-      "compatibilityCount": 93,
-      "privacyProfileCount": 50,
-      "consumerFlowCount": 154,
+      "familyCount": 24,
+      "compatibilityCount": 94,
+      "privacyProfileCount": 51,
+      "consumerFlowCount": 155,
       "metadataVersions": [
         4
       ]
@@ -2126,6 +2126,7 @@
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
         "The worker retains only the documented compact encrypted projection and is not general evidence custody.",
+        "Recorded changes stay in that projection until they are reviewed or the domain or list is removed. One shared review applies to everyone signed in to the deployment and does not name its author.",
         "Disabling collection does not delete retained ciphertext; deletion remains deliberate.",
         "An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle."
       ]
@@ -2570,7 +2571,8 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Saved monitoring state is not refreshed automatically unless a separately configured worker is used."
+        "Saved monitoring state is not refreshed automatically unless a separately configured worker is used.",
+        "A recorded change, its earlier value and up to four later values stay in the watchlist until they are reviewed or the domain or list is removed. A review states only that someone looked at the change."
       ]
     },
     {
@@ -4357,7 +4359,7 @@
       "scoringEffect": "bounded_risk_and_acquisition_input",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "This command performs network collection. Fast compact lookup is the default; deep mode is capped at 50 candidates. Allowlisting changes review priority only and shared infrastructure remains a lead, not attribution. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. Failure policies evaluate all collected and restored results before output filtering. For danger review, explicitly select --deep and --brand-profile; use --brand-id to select one profile from a multi-profile export. The current canonical Risk model compares collected evidence with that local reference; Fast, missing or ineligible evidence cannot establish a threshold match. The heuristic review threshold is not a maliciousness or safety verdict. The profile is not sent to collectors, retained in checkpoints or copied into output.",
+        "This command performs network collection. Fast compact lookup is the default; deep mode is capped at 50 candidates. --resolver applies only to DNS record and delegation questions, when collection needs them; registry, WHOIS and website endpoint addresses still use the system-default resolver when a request is attempted. Allowlisting changes review priority only and shared infrastructure remains a lead, not attribution. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. Failure policies evaluate all collected and restored results before output filtering. For danger review, explicitly select --deep and --brand-profile; use --brand-id to select one profile from a multi-profile export. The current canonical Risk model compares collected evidence with that local reference; Fast, missing or ineligible evidence cannot establish a threshold match. The heuristic review threshold is not a maliciousness or safety verdict. The profile is not sent to collectors, retained in checkpoints or copied into output.",
         "Only the source families eligible for the selected command and mode receive the bounded target representation.",
         "The plan variant is request-free; collection retains the selected command and mode's evidence and persistence contract."
       ],
@@ -4800,7 +4802,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "The default check is offline. Public DNS, HTTPS and port 43 checks run only with --network. --summary-json omits private context and free-form diagnostic details.",
+        "The default check is offline. Public DNS, HTTPS and port 43 checks run only with --network. --summary-json omits private context and free-form diagnostic details. --upgrade-from prints a fixed report. It runs no checks, makes no requests and does not look for or read your scripts or saved results. The common file options still apply: --config or --profile reads a configuration file, and --output writes the report to the file you name.",
         "Network diagnostics are opt-in and use only fixed public diagnostic destinations."
       ],
       "variants": [
@@ -5022,7 +5024,7 @@
       "command": "domain-feed",
       "capabilityFamilyId": "offline_review",
       "title": "Review a selected local plain-domain feed",
-      "requestPurpose": "Local raw file: 256 MiB, 10 million physical rows, 1,024 bytes per line, ten minutes; 200 retained hosts, 20 positive and 20 negative literal terms, no requests.",
+      "requestPurpose": "Local raw file: 256 MiB, 10 million physical rows, 1,024 bytes per line, ten minutes; 200 retained hosts; at most 78 selectors in one command, with 20 positive and 20 negative literal terms; no requests.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -5083,7 +5085,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Always available offline. Reads one explicit local regular file; never downloads a feed, performs a Lookup, changes scores, retains candidates or enables a schedule. Streams at most 256 MiB and 10 million physical rows with 1,024-byte lines and a ten-minute deadline; retains at most 200 matched hosts. Repeat --select host:<hostname>, term:<literal> or exclude:<literal> for at most 200 exact hosts, 20 positive and 20 negative literal terms of 3–80 characters. A negative match vetoes even an exact host before the match bound; at least one positive term or exact host is required. Matching uses canonical ASCII/punycode substrings, never token boundaries, parent equivalence, typo/confusable expansion or regular expressions. Review emits the full raw-byte digest, separate declared file/local clocks, unknown per-host clocks and omissions. watch-input also requires a candidate-watch-input v1 context file with an empty candidates array, and emits that existing format for a separate watchlist-review plan/export. Inclusion is not a maliciousness, activity, ownership or availability verdict.",
+        "Always available offline. Reads one explicit local regular file; never downloads a feed, performs a Lookup, changes scores, retains candidates or enables a schedule. Streams at most 256 MiB and 10 million physical rows with 1,024-byte lines and a ten-minute deadline; retains at most 200 matched hosts. Repeat --select host:<hostname>, term:<literal> or exclude:<literal>. Literal terms have 3–80 characters, with at most 20 positive and 20 negative. One command has room for at most 78 selectors of all kinds, because it accepts 161 arguments and each selector uses two; a context file and output options use the same allowance. A negative match vetoes even an exact host before the match bound; at least one positive term or exact host is required. Matching uses canonical ASCII/punycode substrings, never token boundaries, parent equivalence, typo/confusable expansion or regular expressions. Review emits the full raw-byte digest, separate declared file/local clocks, unknown per-host clocks and omissions. watch-input also requires a candidate-watch-input v1 context file with an empty candidates array, and emits that existing format for a separate watchlist-review plan/export. Inclusion is not a maliciousness, activity, ownership or availability verdict.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -6565,6 +6567,77 @@
         "This is an operator-scheduled one-shot collection, not a daemon. It caps targets and concurrency, retains normalised observations, and never changes domain configuration.",
         "The one-shot monitor reads selected local control state and performs only the bounded scheduled review collection.",
         "Its checkpoint and review evidence do not calculate Risk or Opportunity scores."
+      ],
+      "variants": []
+    },
+    {
+      "id": "command.cli.monitor-review",
+      "command": "monitor-review",
+      "capabilityFamilyId": "offline_review",
+      "title": "Review what changed in local monitoring",
+      "requestPurpose": "One selected local state file; no requests.",
+      "collectionMode": "offline",
+      "executionPlanes": [
+        "local_cli_offline"
+      ],
+      "trigger": "explicit_cli_command",
+      "networkMode": "none",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "none"
+      ],
+      "dataDeliberatelyNotSent": [
+        "no_network_request",
+        "no_third_party_disclosure",
+        "credentials",
+        "cookies_and_session_data",
+        "local_paths"
+      ],
+      "recipientClasses": [
+        "none"
+      ],
+      "returnedDataCategories": [
+        "bounded_local_derivation"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "offline_processing_no_request"
+      ],
+      "requestBudget": "none",
+      "responseBudget": "bounded_local_input",
+      "concurrency": "none",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "none",
+      "credentialUse": "No operation credential is required.",
+      "cancellation": "bounded_atomic",
+      "partialResults": "all_or_nothing",
+      "outcomes": [
+        "complete"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "not_declared_for_boundary",
+        "blocked": "not_declared_for_boundary",
+        "partial": "not_declared_for_boundary",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "Reads one private state file written by monitor-tick and makes no request. Changes stay listed until they are reviewed, however many checks follow. Each output ends with a review code for exactly the changes it shows; pass it to --acknowledge with the same --select values to record the review in the state file. If anything changed since then, the code no longer matches and nothing is recorded. A review is not a verdict, does not affect later checks and is not sent to a browser workspace or hosted monitoring. The state file is locked and atomically replaced. States from earlier versions can show only the changes that their short history still holds.",
+        "The command reads only selected bounded local input and makes no network request.",
+        "Output remains under the operator's local retention and deletion control."
       ],
       "variants": []
     },
@@ -8116,7 +8189,7 @@
       "command": "timeline",
       "capabilityFamilyId": "offline_review",
       "title": "Build same-domain history from saved lookups",
-      "requestPurpose": "Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total.",
+      "requestPurpose": "Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total. --field also reads Lookup evidence, Case and Bulk session exports, up to 60 copies.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -8177,7 +8250,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "The command is offline, accepts 2 to 20 bounded inputs for one domain, retains no filenames or raw registry payloads, and does not treat changed collection conditions as a domain change.",
+        "The command is offline, accepts 2 to 20 bounded inputs for one domain, retains no filenames or raw registry payloads, and does not treat changed collection conditions as a domain change. With --field it compares one registration field across saved Lookups, Lookup evidence, Case exports and Bulk session exports: the publication each copy used, the values it passed over, and when each was observed or only received. It says when a format does not record the reason for a difference.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -8615,7 +8688,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 7 without creating a scan or baseline. Neither mode enables collection or scheduling.",
+        "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 9 without creating a scan or baseline. Neither mode enables collection or scheduling.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -9018,6 +9091,19 @@
       ],
       "consumerFlowIds": [
         "candidate-watch-review.cli-candidate-watch-input.consumer"
+      ]
+    },
+    {
+      "id": "case-claim-links",
+      "privacyClass": "analyst_authored_sensitive",
+      "compatibilityIds": [
+        "browser.case-claim-links"
+      ],
+      "privacyProfileIds": [
+        "case-claim-links.privacy"
+      ],
+      "consumerFlowIds": [
+        "case-claim-links.browser-case-claim-links.consumer"
       ]
     },
     {
@@ -9586,6 +9672,24 @@
       "retentionControl": "browser_profile_and_user_controlled"
     },
     {
+      "id": "browser.case-claim-links",
+      "familyId": "case-claim-links",
+      "kind": "export",
+      "schema": "whoisleuth.case-claim-links",
+      "lifecycleSchema": "whoisleuth.case-claim-links",
+      "coverageClass": "registered_schema",
+      "currentVersion": 1,
+      "supportedVersions": [
+        1
+      ],
+      "futureVersionBehavior": "reject",
+      "migration": "exact_current_only",
+      "writeSemantics": "read_only",
+      "byteBudget": 8192,
+      "storageClass": "deliberate_local_file",
+      "retentionControl": "operator_controlled_after_export"
+    },
+    {
       "id": "browser.case-drafts",
       "familyId": "case-drafts",
       "kind": "browser_store",
@@ -9788,14 +9892,16 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.browser.watchlist-store",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 7,
+      "currentVersion": 9,
       "supportedVersions": [
         2,
         3,
         4,
         5,
         6,
-        7
+        7,
+        8,
+        9
       ],
       "futureVersionBehavior": "preserve_without_write",
       "migration": "normalize_to_current",
@@ -11029,14 +11135,16 @@
       "schema": "whoisleuth.watchlists",
       "lifecycleSchema": "whoisleuth.watchlists",
       "coverageClass": "registered_schema",
-      "currentVersion": 7,
+      "currentVersion": 9,
       "supportedVersions": [
         2,
         3,
         4,
         5,
         6,
-        7
+        7,
+        8,
+        9
       ],
       "futureVersionBehavior": "reject",
       "migration": "normalize_to_current",
@@ -11151,12 +11259,13 @@
       "schema": "whoisleuth.scheduled-monitor",
       "lifecycleSchema": "whoisleuth.scheduled-monitor",
       "coverageClass": "registered_schema",
-      "currentVersion": 1,
+      "currentVersion": 2,
       "supportedVersions": [
-        1
+        1,
+        2
       ],
       "futureVersionBehavior": "reject",
-      "migration": "exact_current_only",
+      "migration": "normalize_to_current",
       "writeSemantics": "optimistic_replace",
       "byteBudget": 1572864,
       "storageClass": "configured_worker_storage",
@@ -11382,6 +11491,30 @@
       "sharingReview": "not_applicable",
       "consumerFlowIds": [
         "candidate-watch-review.cli-candidate-watch-input.consumer"
+      ]
+    },
+    {
+      "id": "case-claim-links.privacy",
+      "familyId": "case-claim-links",
+      "classification": "analyst_authored_sensitive",
+      "projection": "browser_export",
+      "includedCategories": [
+        "numbered-pin-and-original-selections",
+        "encrypted-handoff-binding"
+      ],
+      "excludedCategories": [
+        "identifiers",
+        "evidence-values",
+        "filenames",
+        "source-bytes",
+        "review-results"
+      ],
+      "notePolicy": "discarded",
+      "retention": "operator_controlled_output",
+      "network": "none",
+      "sharingReview": "required",
+      "consumerFlowIds": [
+        "case-claim-links.browser-case-claim-links.consumer"
       ]
     },
     {
@@ -12371,6 +12504,7 @@
       "projection": "bounded_passive_monitor",
       "includedCategories": [
         "compact-authority-evidence",
+        "changes-awaiting-review",
         "source-health",
         "observation-times",
         "delivery-cursor"
@@ -13222,6 +13356,36 @@
       "retentionEffect": "transient_report",
       "processingClasses": [
         "transient_processing",
+        "offline_processing_no_request"
+      ],
+      "policyState": "current"
+    },
+    {
+      "id": "case-claim-links.browser-case-claim-links.consumer",
+      "familyId": "case-claim-links",
+      "plane": "shared",
+      "operation": "validate-and-produce",
+      "acceptedContracts": [
+        {
+          "schema": "whoisleuth.case-claim-links",
+          "versions": [
+            1
+          ],
+          "mode": "direct",
+          "discriminator": null
+        }
+      ],
+      "emittedContract": {
+        "schema": "whoisleuth.case-claim-links",
+        "version": 1,
+        "discriminator": null
+      },
+      "privacyProfileId": "case-claim-links.privacy",
+      "requestMode": "none",
+      "retentionEffect": "operator_controlled_output",
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
         "offline_processing_no_request"
       ],
       "policyState": "current"
@@ -15762,7 +15926,8 @@
         {
           "schema": "whoisleuth.scheduled-monitor",
           "versions": [
-            1
+            1,
+            2
           ],
           "mode": "direct",
           "discriminator": null
@@ -15770,7 +15935,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.scheduled-monitor",
-        "version": 1,
+        "version": 2,
         "discriminator": null
       },
       "privacyProfileId": "monitoring-portability.privacy",
@@ -16579,7 +16744,9 @@
             4,
             5,
             6,
-            7
+            7,
+            8,
+            9
           ],
           "mode": "direct",
           "discriminator": null
@@ -16587,7 +16754,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.browser.watchlist-store",
-        "version": 7,
+        "version": 9,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.browser-state",
@@ -17028,7 +17195,9 @@
             4,
             5,
             6,
-            7
+            7,
+            8,
+            9
           ],
           "mode": "direct",
           "discriminator": null
@@ -17052,7 +17221,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.watchlists",
-        "version": 7,
+        "version": 9,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.portable-output",

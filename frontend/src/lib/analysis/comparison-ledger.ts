@@ -13,8 +13,10 @@ import {
   type ComparisonLedgerDetails,
   type ComparisonLedgerDetailsRequest,
   type ComparisonLedgerIndex,
+  type ComparisonLedgerIndexItem,
   type ComparisonLedgerInput,
   type ComparisonLedgerRow,
+  type ComparisonLedgerState,
 } from './comparison-ledger-contract.ts';
 import { buildWatchlistComparisonCandidates } from './comparison-ledger-watchlist.ts';
 import { buildWebsiteComparisonCandidates } from './comparison-ledger-website.ts';
@@ -107,6 +109,47 @@ export function buildComparisonLedgerIndex(input: ComparisonLedgerInput): Compar
     omissions,
     truncated: Object.values(omissions).some((count) => count > 0),
   });
+}
+
+const COMPARED_CHANGE_STATES = new Set<unknown>(['added', 'removed', 'different', 'conflict'] satisfies ComparisonLedgerState[]);
+
+export type ComparisonLedgerReviewEntry = Readonly<{
+  item: ComparisonLedgerIndexItem;
+  /** What differs between the two sides. */
+  changed: readonly Readonly<{ field: string; before: unknown; after: unknown }>[];
+  /** Fields that the pair could not compare. */
+  limited: readonly string[];
+  omittedRows: number;
+}>;
+
+/**
+ * The index with what each pair found, so a caller can tell a quiet comparison from a change. Watchlist checks are listed
+ * without their rows because the watchlist keeps its own record of the changes that await review.
+ */
+export function buildComparisonLedgerReview(input: ComparisonLedgerInput): Readonly<{
+  entries: readonly ComparisonLedgerReviewEntry[];
+  omittedItems: number;
+  totalIsLowerBound: boolean;
+}> {
+  const built = buildCandidates(input);
+  const retained = built.candidates.slice(0, MAX_COMPARISON_LEDGER_INDEX_ITEMS);
+  return {
+    omittedItems: built.candidates.length - retained.length,
+    totalIsLowerBound: built.counters.inputScanTruncations > 0,
+    entries: retained.map(({ item, buildDetails }) => {
+      if (item.ownerType === 'watchlist') return { item, changed: [], limited: [], omittedRows: 0 };
+      const { rows, totalRows, sourceOmittedRows } = buildDetails();
+      const limited = rows.filter(row => row.state !== 'equivalent' && !COMPARED_CHANGE_STATES.has(row.state));
+      // The row about collection as a whole only repeats the limit when a field is already named.
+      const named = limited.filter(row => row.family !== 'collection');
+      return {
+        item, omittedRows: totalRows - rows.length + sourceOmittedRows,
+        changed: rows.filter(row => COMPARED_CHANGE_STATES.has(row.state))
+          .map(row => ({ field: String(row.field), before: row.earlier.value, after: row.later.value })),
+        limited: [...new Set((named.length ? named : limited).map(row => String(row.field)))],
+      };
+    }),
+  };
 }
 
 function requestIds(value: unknown): readonly unknown[] {

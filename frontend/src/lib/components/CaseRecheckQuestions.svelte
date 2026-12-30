@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { caseLookupTarget } from '../../../../packages/cases/case-evidence-model.mts';
   import type { CaseRecord } from '../cases.ts';
   import { caseRecheckQuestions, readCaseRecheckContext } from '../../../../packages/cases/case-recheck-model.mts';
@@ -14,6 +15,14 @@
   const draft = createCaseDraft(() => record.id, 'recheck-question', { question: '', targetHostname: '', baselinePinId: '', conditions: '', responseObject: '' });
   const questions = $derived(caseRecheckQuestions(record.assertions));
   let error = $state('');
+  let expanded = $state(false);
+  let list = $state<HTMLUListElement>();
+  export async function showQuestion(id: string): Promise<void> {
+    expanded = true;
+    await tick();
+    const index = questions.findIndex(question => question.id === id);
+    list?.children[index]?.querySelector<HTMLElement>('button')?.focus();
+  }
   async function save() {
     error = '';
     try {
@@ -29,11 +38,11 @@
   }
 </script>
 
-<details class="recheck-questions">
+<details class="recheck-questions" bind:open={expanded}>
   <summary>Recheck questions{#if questions.length} · {questions.length} open{/if}</summary>
   <div class="stack">
     {#if questions.length}
-      <ul class="records" aria-label="Saved recheck questions">
+      <ul class="records" aria-label="Saved recheck questions" bind:this={list}>
         {#each questions as question (question.id)}
           <li>
             <strong>{question.statement}</strong>

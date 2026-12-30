@@ -1,11 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { convertReconJsonl } from '../packages/interchange/recon-jsonl-import.mts';
-import { MAX_EXTERNAL_FINDINGS_IMPORT_BYTES } from '../packages/interchange/external-findings-import.mts';
 import { readBoundedRegularFile } from '../lib/bounded-file.mts';
-import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
-import { encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
-import { writeInvestigationFolder, writePreparedEvidenceFolder } from './investigation-folder.mts';
-import { buildInvestigationBagIt, prepareInvestigationBagIt } from '../packages/investigation/investigation-bagit.mts';
 
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
 import {
@@ -31,30 +25,12 @@ import {
   formatDomainControlResult,
   reviewDomainControlManifest,
 } from '../lib/domain-control-manifest.mts';
-import {
-  CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA,
-  MAX_DOMAIN_CONTROL_REVIEW_JSON_DEPTH,
-  MAX_DOMAIN_CONTROL_REVIEW_JSON_KEYS,
-  MAX_DOMAIN_CONTROL_REVIEW_JSON_VALUES,
-  buildCliDomainControlReview,
-  formatCliDomainControlReview,
-} from './domain-control-observations.mts';
 import { serializeDomainControlManifest } from '../packages/evidence/domain-control-runtime.mts';
 import { MAX_DOMAIN_CONTROL_REVIEW_COMMAND_BYTES } from '../packages/contracts/domain-control-review.mts';
 import type { CliArguments } from './arguments.mts';
-import {
-  MAX_CT_EVENT_INPUT_BYTES,
-  buildCtEventFindings,
-  formatCtEventFindings,
-} from './ct-event-intake.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import {
-  MAX_EXTERNAL_OBSERVATION_MAPPING_BYTES,
-  formatExternalObservationMapping,
-  mapExternalObservations,
-} from './external-observation-mapping.mts';
-import { formatJsonDocument } from './formatters/json.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import {
   MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES,
   MAX_INVESTIGATION_MANIFEST_TOTAL_BYTES,
@@ -63,17 +39,8 @@ import {
   investigationFileMediaType,
   type InvestigationManifestArtifactInput,
 } from './investigation-manifest.mts';
-import {
-  buildOpenAssetModelBridge,
-  formatOpenAssetModelBridge,
-} from './open-asset-model-bridge.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import { ASSURANCE_INLINE_COMMANDS } from './inline-command-families.mts';
-import {
-  MAX_SHARING_REVIEW_BYTES,
-  buildSharingReview,
-  formatSharingReview,
-} from './sharing-review.mts';
 
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
 
@@ -121,11 +88,14 @@ async function runManifestCommand(
   let document;
   try {
     if (args.package) {
-      const built = await (args.bagit ? buildInvestigationBagIt : buildInvestigationPackage)({ workflow: args.workflow, configurationDigestSha256: args.configurationDigestSha256, artifacts }, context.now(), context.packageVersion);
+      const buildPackage = args.bagit
+        ? (await import('../packages/investigation/investigation-bagit.mts')).buildInvestigationBagIt
+        : (await import('../packages/investigation/investigation-package.mts')).buildInvestigationPackage;
+      const built = await buildPackage({ workflow: args.workflow, configurationDigestSha256: args.configurationDigestSha256, artifacts }, context.now(), context.packageVersion);
       dependencies.signal?.throwIfAborted();
       if (!context.writeBinaryOutput) throw new CliUsageError('Package output requires an explicit file destination.');
       const output = args.passphraseSource
-        ? await encryptInvestigationPackage(built.bytes, await context.readPassphraseSource(args.passphraseSource))
+        ? await (await import('../packages/investigation/investigation-package-crypto.mts')).encryptInvestigationPackage(built.bytes, await context.readPassphraseSource(args.passphraseSource))
         : built.bytes;
       dependencies.signal?.throwIfAborted();
       context.writeBinaryOutput(output);
@@ -137,11 +107,13 @@ async function runManifestCommand(
       artifacts,
     };
     if (args.bagit && args.folder) {
+      const { prepareInvestigationBagIt } = await import('../packages/investigation/investigation-bagit.mts');
+      const { writePreparedEvidenceFolder } = await import('./investigation-folder.mts');
       const prepared = await prepareInvestigationBagIt(input, context.now(), context.packageVersion);
       await writePreparedEvidenceFolder(args.folder, prepared.files, 'data', 'tagmanifest-sha512.txt', dependencies.signal);
       document = prepared.manifest;
     } else document = args.folder
-      ? await writeInvestigationFolder(args.folder, input, context.now(), context.packageVersion, dependencies.signal)
+      ? await (await import('./investigation-folder.mts')).writeInvestigationFolder(args.folder, input, context.now(), context.packageVersion, dependencies.signal)
       : await buildInvestigationManifest(input, context.now(), context.packageVersion);
   } catch (error) {
     throw new CliUsageError(boundedCliErrorMessage(error, 'Investigation manifest input is invalid'));
@@ -162,6 +134,11 @@ async function runObservationBridgeCommand(
   const mapping = args.action === 'map-observations';
   const reconFormat = args.action === 'map-observations' && args.inputFormat !== 'mapping' ? args.inputFormat : undefined;
   context.setFailureLabel(mapping ? 'External observation mapping' : 'Open Asset Model export');
+  const { MAX_EXTERNAL_OBSERVATION_MAPPING_BYTES, formatExternalObservationMapping, mapExternalObservations } =
+    await import('./external-observation-mapping.mts');
+  const { buildOpenAssetModelBridge, formatOpenAssetModelBridge } = await import('./open-asset-model-bridge.mts');
+  const { convertReconJsonl } = await import('../packages/interchange/recon-jsonl-import.mts');
+  const { MAX_EXTERNAL_FINDINGS_IMPORT_BYTES } = await import('../packages/interchange/external-findings-import.mts');
   let input: string;
   try {
     input = dependencies.readArtifactInput
@@ -216,6 +193,9 @@ async function runDomainControlCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Domain control review');
+  const { CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, MAX_DOMAIN_CONTROL_REVIEW_JSON_DEPTH, MAX_DOMAIN_CONTROL_REVIEW_JSON_KEYS,
+    MAX_DOMAIN_CONTROL_REVIEW_JSON_VALUES, buildCliDomainControlReview, formatCliDomainControlReview } =
+    await import('./domain-control-observations.mts');
   let input: string;
   try {
     input = dependencies.readArtifactInput
@@ -354,6 +334,7 @@ async function runSharingReviewCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Evidence sharing review');
+  const { MAX_SHARING_REVIEW_BYTES, buildSharingReview, formatSharingReview } = await import('./sharing-review.mts');
   let input: string;
   try {
     input = dependencies.readArtifactInput
@@ -391,6 +372,7 @@ async function runCertificateIntakeCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Certificate event intake');
+  const { MAX_CT_EVENT_INPUT_BYTES, buildCtEventFindings, formatCtEventFindings } = await import('./ct-event-intake.mts');
   let input: string;
   try {
     input = dependencies.readArtifactInput
@@ -422,6 +404,7 @@ async function runCertificateIntakeCommand(
   return EXIT_CODES.SUCCESS;
 }
 
+// Each handler loads its own reader, so one command does not start every assurance module.
 const ASSURANCE_COMMAND_HANDLERS = Object.freeze({
   'manifest': runManifestCommand,
   'map-observations': runObservationBridgeCommand,

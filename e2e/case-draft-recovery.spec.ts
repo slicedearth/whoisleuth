@@ -5,7 +5,7 @@ import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { caseRecord, createCase, openCasesView, openCaseResponseWorkspace, openSeededTimelineCase } from './case-test-fixtures';
 import { addFixtureCasePin, currentActionFixture } from './case-response-fixtures';
 import { openCaseSection } from './console-navigation';
-import { expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, failNextBrowserLocalManifestWrite, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { convertWorkspace, expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, failNextBrowserLocalManifestWrite, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { downloadWorkspaceArchive, workspaceArchiveRegion } from './workspace-backup';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { beginBrowserInteractionReadiness, readBrowserInteractionReadiness } from './performance-sampling';
@@ -168,8 +168,7 @@ test('Case drafts recover after reload, stay out of backups and clear atomically
     return !!sticky && stored > 0 && Math.abs(stored - sticky.getBoundingClientRect().height) < 1;
   })).toBe(true);
   expect((await new AxeBuilder({ page }).include('.case-response-stage').analyze()).violations).toEqual([]);
-  await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main destinations' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
   const backup = await downloadWorkspaceArchive(page);
   expect(backup.content).not.toContain('Private unfinished reasoning');
   expect(backup.content).not.toContain('case_drafts');
@@ -226,6 +225,8 @@ test('draft inventory reads saved copies without restoring forms and recovers fr
   await inventory.getByRole('button', { name: 'Refresh saved drafts', exact: true }).click();
   await expect(inventory.getByRole('status')).toContainText('1 saved draft');
   await inventory.getByRole('link', { name: 'Open Case', exact: true }).click();
+  // The link opens the Case summary. Choosing a section before that navigation ends would be undone by it.
+  await expect(page.getByRole('navigation', { name: 'Case sections', exact: true }).getByRole('link', { name: 'Summary', exact: true })).toHaveAttribute('aria-current', 'page');
   form = await pinForm(page);
   await expect(inventory.getByRole('status')).toContainText('1 saved draft');
   await expect(inventory.locator('pre')).toHaveCount(0);
@@ -445,6 +446,7 @@ test('recovered malformed event times remain drafts instead of becoming current-
       id: 'recovered-event', revision: 'original-draft', caseId: record.id, form: 'action-transition', formVersion: 1, updatedAt: now, fields,
     }] },
   }, { destination: `/cases?case=${record.id}&section=response`, clearStorage: true });
+  await convertWorkspace(page);
   const workspace = await openCaseResponseWorkspace(page, '', 'advanced', 'Response');
   const stage = workspace.getByRole('region', { name: 'Case response actions', exact: true });
   const disclosure = stage.locator(':scope > details');

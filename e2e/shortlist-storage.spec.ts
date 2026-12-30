@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { currentBrowserLocalDocument, failBrowserLocalManifestWrites, openBulkShortlist, readBrowserLocalCollection } from './helpers';
+import { convertWorkspace, currentBrowserLocalDocument, failBrowserLocalManifestWrites, openBulkShortlist, readBrowserLocalCollection } from './helpers';
 
 const SHORTLIST_KEY = 'whois-rdap-shortlist-v1';
 const NOW = '2026-07-14T08:00:00.000Z';
@@ -21,6 +21,7 @@ async function seed(page: import('@playwright/test').Page, value: unknown) {
   const stored = currentBrowserLocalDocument('shortlist', value);
   await page.addInitScript(({ key, stored: fixture }) => localStorage.setItem(key, JSON.stringify(fixture)), { key: SHORTLIST_KEY, stored });
   await page.goto('/bulk');
+  await convertWorkspace(page);
 }
 
 test('a future shortlist schema is never overwritten by an older app', async ({ page }) => {

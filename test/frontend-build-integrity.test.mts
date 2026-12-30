@@ -24,6 +24,7 @@ import {
   cleanFrontendBuildArtifacts,
   FRONTEND_BUILD_INTEGRITY_MARKER,
   FRONTEND_BUILD_INTEGRITY_VERSION,
+  frontendBuildInputPaths,
   frontendProductionChunk,
   parseFrontendBuildIntegritySnapshot,
   recordFrontendBuildIntegrity,
@@ -33,8 +34,10 @@ import {
   createHostedBrowserWorkspace,
   HOSTED_BROWSER_DIAGNOSTIC_LIMITS,
   runHostedBrowserWorkspace,
+  withRehearsalCheckout,
 } from '../tools/hosted-browser-workspace.mts';
 import { playwrightRunArtifacts } from '../tools/playwright-run-artifacts.mts';
+import { RELEASE_IDENTITY_PATHS } from '../tools/release-version-check.mts';
 
 const REVISION = '0123456789abcdef0123456789abcdef01234567';
 const ENVIRONMENT = Object.freeze({ WHOISLEUTH_BUILD_REVISION: REVISION });
@@ -185,6 +188,25 @@ describe('hosted browser workspace diagnostics', () => {
     assert.equal(existsSync(path.join(workspace.root, 'frontend/.svelte-kit')), false);
     workspace.dispose();
     assert.equal(existsSync(path.join(repository, 'frontend/node_modules/@fixture/plugin/index.js')), true);
+  });
+
+  test('upgrade rehearsals resolve packages inside the copy and remove it even after a late refusal', async context => {
+    const repository = fixtureRepository(context);
+    initialiseFixtureCheckout(repository);
+    const location = 'node_modules/fixture/index.js';
+    write(repository, location, 'original');
+    let temporary = '';
+    await assert.rejects(withRehearsalCheckout(repository, async root => {
+      temporary = root;
+      const resolved = createRequire(path.join(root, 'package.json')).resolve('fixture');
+      await Promise.resolve();
+      assert.equal(resolved, path.join(root, location));
+      writeFileSync(resolved, 'changed');
+      throw new Error('fixture refusal');
+    }), /fixture refusal/u);
+    assert.ok(temporary);
+    assert.equal(existsSync(temporary), false);
+    assert.equal(readFileSync(path.join(repository, location), 'utf8'), 'original');
   });
 
   test('rejects dependency directories reached through links or undeclared checkout owners', (context) => {
@@ -522,6 +544,23 @@ describe('frontend build integrity', () => {
     assert.ok(snapshot.source.files.some((file) => file.path === 'tools/nested-helper.mts'));
     write(root, 'tools/nested-helper.mts', 'export const value = 2;\n');
     assert.throws(() => assertFrontendBuildIntegrity(root, ENVIRONMENT), /stale or mixed/u);
+  });
+
+  test('the release check lists every input of the real browser build', (context) => {
+    const unlisted = (files: readonly string[]) => files.filter(file => !RELEASE_IDENTITY_PATHS
+      .some(input => file === input || file.startsWith(`${input}/`)));
+    const inputs = frontendBuildInputPaths(path.resolve(import.meta.dirname, '..'));
+    // An empty or shallow import graph must not pass as complete.
+    for (const helper of ['frontend/build-identity.ts', 'tools/frontend-worker-build.mts', 'tools/third-party-notices.mts']) {
+      assert.ok(inputs.includes(helper), helper);
+    }
+    assert.deepEqual(unlisted(inputs), []);
+
+    const root = fixtureRepository(context);
+    write(root, 'frontend/vite.config.ts', 'import "../tools/new-output-helper.mts";\n');
+    write(root, 'tools/new-output-helper.mts', 'export {};\n');
+    write(root, 'tools/unrelated-helper.mts', 'export {};\n');
+    assert.deepEqual(unlisted(frontendBuildInputPaths(root)), ['tools/new-output-helper.mts']);
   });
 
   test('unrelated maintainer tools do not invalidate an otherwise identical build', (context) => {

@@ -328,6 +328,28 @@ describe('offline Risk calibration report', () => {
     assert.equal(report.modelComparison.thresholdClassificationsChanged, 0);
   });
 
+  test('does not let provider order or a contradictory target choose a review score', () => {
+    const entry = (id: string, day = '2026-07-17') => ({
+      provider: { id }, state: 'success', observation: { observedAt: '2026-07-18T00:00:00Z' },
+      findings: [{ category: 'phishing', lastObservedAt: day + 'T00:00:00Z' }],
+    });
+    const score = (providers: unknown[]) => {
+      const input = dataset([record({ evidence: { availability: 'registered', mutationTypes: ['dictionary'],
+        hasPasswordField: true, phishingLanguageMatch: 'matched', threatIntelligence: { providers } } })]);
+      return buildRiskCalibrationReport(parseRiskCalibrationDataset(JSON.stringify(input)), explainRiskScore, {
+        modelVersion: RISK_MODEL_VERSION, reviewThreshold: RISK_REVIEW_THRESHOLD,
+      }).records[0]!.score;
+    };
+    const recent = entry('urlscan_search'), old = entry('urlscan_search', '2025-06-01'), other = entry('urlhaus_host');
+    const single = score([other]), corroborated = score([recent, other]);
+    assert.notEqual(single, corroborated);
+    assert.equal(score([recent, recent, other]), corroborated);
+    for (const pair of [[recent, old], [old, recent]]) assert.equal(score([...pair, other]), single);
+    const target = { type: 'domain', exposure: 'registrable_domain', value: 'example.test' };
+    assert.equal(score([{ ...recent, target }, other]), corroborated);
+    assert.throws(() => score([{ ...recent, target: { ...target, value: 'other.example' } }, other]), /target must match/);
+  });
+
   test('replays current subdomain records and rejects reader-only version 1', () => {
     const threatIntelligence = {
       providers: ['urlscan_search', 'urlhaus_host'].map((id) => ({

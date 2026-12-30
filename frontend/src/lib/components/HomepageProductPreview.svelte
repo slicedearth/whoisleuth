@@ -127,10 +127,10 @@
 
 <div class="preview-frame">
 <div class="frame-bar"><span class="frame-path">Compare with <strong>{SYNTHETIC_BRAND.officialDomain}</strong></span><span class="frame-chip">Fictional data</span></div>
-<section class="product-preview" aria-label="Synthetic WHOISleuth console preview">
+<section class="product-preview" aria-label="Fictional name comparison">
   <article class="preview-panel discover-panel">
     <header><span><IntelligenceIcon name="discover" size={16} />Choose a name</span><small>Complete sources</small></header>
-    <div class="candidate-list">
+    <div class="candidate-list" role="group" aria-label="Example domains">
       {#each previewCandidates as candidate}
         <button
           type="button"
@@ -157,7 +157,7 @@
         {/each}
       </select>
     </label>
-    <div class="preview-tabs" role="tablist" aria-label="Lookup result layout preview">
+    <div class="preview-tabs" role="tablist" aria-label="Fictional example views">
       {#each previewTabs as tab}
         <button
           id={`homepage-preview-tab-${tab.id}`}
@@ -184,14 +184,14 @@
         <div class="assessment">
           <div><small>Registration</small><strong>{selected.availability}</strong></div>
           <div><small>Direct evidence</small><strong>{completeSourceCount}/{directSourceCount} <span>sources complete</span></strong></div>
-          <ul class="source-segments" aria-label="Direct source status">
+          <ul class="source-segments" aria-label="Fictional source status">
             {#each directSources as source}
               <li class={`state-${source.status}`}><span>{source.label}</span> <b>{source.detail}</b></li>
             {/each}
           </ul>
           <div><small>Next review</small><strong>{compactMonitorAction}</strong><span class="triage-score">Risk triage <b>{selected.risk}</b>/100</span></div>
         </div>
-        <div class="preview-findings" role="group" aria-label="Synthetic lookup summary">
+        <div class="preview-findings" role="group" aria-label="Fictional review cues">
           {#each selected.signals as signal}
             <p><span class="chip finding-state {evidenceStatusChipClass(signal.kind)}">{signal.kind}</span><strong>{signal.label}</strong></p>
           {/each}
@@ -220,7 +220,7 @@
         </ul>
         <p class="mobile-next-action"><strong>Next review action</strong><span>{monitorAction}</span></p>
       {:else}
-        <ol class="lookup-timeline" aria-label="Synthetic lookup timeline">
+        <ol class="lookup-timeline" aria-label="Fictional example timeline">
           {#each timeline as entry,index}
             <li class={{ changed: entry.changes.length > 0 }}>
               <span aria-hidden="true"></span>
@@ -256,7 +256,7 @@
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
   /* One framed surface carries the depth; panels inside stay quieter. */
   .preview-frame{position:relative;isolation:isolate;min-width:0;padding:10px;border:1px solid color-mix(in srgb,var(--interface-accent) 26%,var(--border));border-radius:calc(var(--radius-md) + 8px);background:linear-gradient(180deg,rgb(var(--panel-rgb) / .55),rgb(var(--bg-rgb) / .4));box-shadow:var(--elevation-frame)}
-  .preview-frame::before{content:"";position:absolute;z-index:-1;inset:10% 8%;border-radius:inherit;background:radial-gradient(closest-side,rgb(var(--interface-accent-rgb) / var(--frame-glow-alpha)),transparent);filter:blur(40px);pointer-events:none}
+  .preview-frame::before{content:"";position:absolute;z-index:-1;inset:10% 8%;border-radius:inherit;background:radial-gradient(closest-side,rgb(var(--interface-accent-rgb) / .16),transparent);filter:blur(40px);pointer-events:none}
   .frame-bar{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:0 4px 9px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
   .frame-path{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;font-family:var(--font-sans)}
   .frame-path strong{color:var(--text);font-family:var(--mono);overflow-wrap:anywhere}
@@ -305,6 +305,7 @@
   .source-segments li{display:grid;gap:2px;align-content:start;border-top:4px dashed var(--border-strong);padding-top:4px;overflow-wrap:anywhere;font:600 .75rem/1.35 var(--font-sans)}
   @container homepage-preview (440px <= width <= 640px){.source-segments{grid-template-columns:repeat(4,minmax(0,1fr))}}
   .source-segments b{font-weight:500;color:var(--muted)}
+  .source-segments :is(.state-partial,.state-inconclusive) b{color:var(--amber)}
   .source-segments .state-success{border-top:4px solid var(--interface-accent)}
   .source-segments :is(.state-partial,.state-inconclusive){border-top-color:var(--amber)}
   .assessment div{display:grid;align-content:start;min-width:0;gap:4px;padding-block:12px;overflow-wrap:anywhere}

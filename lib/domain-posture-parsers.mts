@@ -46,9 +46,13 @@ function parseTagList(record: unknown): TagList {
   return { tags, duplicates, malformed };
 }
 
+export function hasSpfVersion(record: string): boolean {
+  return /^v=spf1(?:\s|$)/iu.test(record);
+}
+
 function parseSpfRecords(records: unknown) {
   const allRecords = joinTxtRecords(records);
-  const spfRecords = allRecords.filter((record) => /^v=spf1(?:\s|$)/i.test(record));
+  const spfRecords = allRecords.filter(hasSpfVersion);
   const result: {
     records: string[];
     valid: boolean;
@@ -218,7 +222,7 @@ function parseSpfRecords(records: unknown) {
   return result;
 }
 
-function hasDmarcVersion(record: string): boolean {
+export function hasDmarcVersion(record: string): boolean {
   return /^[vV][ \t]*=[ \t]*DMARC1(?:[ \t]*;|[ \t]*$)/u.test(record);
 }
 

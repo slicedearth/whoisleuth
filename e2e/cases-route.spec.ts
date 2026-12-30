@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { openCaseMetadata, openCaseSection } from './console-navigation';
 import { caseRecord, createCase, populatedCaseSourceJourney, populatedJourneyStore, snapshot } from './case-test-fixtures';
 import { currentActionFixture } from './case-response-fixtures';
-import {
+import { choosePresentation,
   currentBrowserLocalDocument,
   expectNoHorizontalOverflow,
   failBrowserLocalCollectionReads,
@@ -34,10 +34,7 @@ test('Evidence Bench keeps the active Case, earlier evidence and working draft t
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
   const requests: string[] = [];
   page.on('request', request => { if (/\/api\/(lookup|bulk|domain-feed|discover)(?:[/?]|$)/u.test(request.url())) requests.push(request.url()); });
-  const settings = page.getByRole('region', { name: 'Current investigation context', exact: true }).locator('details.context-settings');
-  await settings.locator(':scope > summary').click();
-  await settings.getByRole('combobox', { name: 'Presentation in this tab' }).selectOption('bench');
-  await settings.locator(':scope > summary').click();
+  await choosePresentation(page, 'Evidence Bench');
   const subjects = page.getByRole('navigation', { name: 'Bench subjects' });
   const workpad = page.getByRole('complementary', { name: 'Case workpad' });
   const evidence = page.getByRole('group', { name: 'Case evidence', exact: true });
@@ -242,6 +239,7 @@ test('the command palette includes the direct Cases destination', async ({ page 
   const tools = workspace.getByRole('group', { name: 'Case tools', exact: true });
   await expect(tools.locator('svg[data-sketch="records"]')).toBeVisible();
   await expect(tools.locator('summary').filter({ hasText: /^Draft inventory$/u })).toBeVisible();
+  await page.locator('.file-tools > summary').click();
   await expect(tools.locator('label').filter({ hasText: 'Import Cases JSON' })).toBeVisible();
   await expect(tools.locator('summary').filter({ hasText: 'Import external observations and claims' })).toBeVisible();
   await expect(workspace.getByRole('combobox')).toHaveCount(0);

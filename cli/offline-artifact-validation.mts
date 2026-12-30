@@ -1,4 +1,4 @@
-import { CASE_RESPONSE_PACKET_SCHEMA } from '../packages/cases/case-response-packet.mts';
+import { CASE_RESPONSE_PACKET_SCHEMA } from '../packages/contracts/case-portability.mts';
 import { INVESTIGATION_CAPSULE_SCHEMA } from '../packages/investigation/investigation-capsule.mts';
 import { LOOKUP_EVIDENCE_SCHEMA } from '../lib/evidence-export.mts';
 import { validateCaseResponsePacket } from './artifact-validation/case-response.mts';

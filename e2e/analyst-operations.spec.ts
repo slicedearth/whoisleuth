@@ -531,25 +531,25 @@ test('focused inbox reviews keep separate drafts, exact times and keyboard-safe 
     })) },
   }, { clearStorage: true, destination: '/monitor?view=inbox&queue=all' });
   const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
-  const firstControl = inboxReviewControls(page, 'Complete reviewed handoff for first.inbox.example');
-  const secondControl = inboxReviewControls(page, 'Complete reviewed handoff for second.inbox.example');
-  await expect(inboxReviewControls(page)).toHaveCount(6);
+  const firstControl = inboxReviewControls(page, 'registrar report for first.inbox.example');
+  const secondControl = inboxReviewControls(page, 'registrar report for second.inbox.example');
+  await expect(inboxReviewControls(page), 'one item for each Case and one for its action').toHaveCount(4);
   await expect(inbox.getByRole('form', { name: /^Review decision for /u, includeHidden: true })).toHaveCount(1);
   const first = await openInboxReview(firstControl);
   await expect(inbox.getByRole('form', { name: /^Review decision for /u, includeHidden: true })).toHaveCount(2);
-  await expect(inbox.locator('.items > li > details[open]')).toHaveCount(1);
-  const form = first.getByRole('form', { name: 'Review decision for Complete reviewed handoff for first.inbox.example', exact: true });
+  await expect(inbox.locator('.items > li:not([hidden])')).toHaveCount(1);
+  const form = first.getByRole('form', { name: 'Review decision for registrar report for first.inbox.example', exact: true });
   await first.locator('details.lifecycle-controls > summary').click();
   await form.getByRole('combobox', { name: 'Review outcome', exact: true }).selectOption('open');
   await form.getByLabel('Rationale', { exact: true }).fill('Retained draft for the first independent review.');
   await openInboxReview(secondControl);
-  await expect(first.locator(':scope > details')).not.toHaveAttribute('open', '');
-  await expect(inbox.locator('.items > li > details[open]')).toHaveCount(1);
+  await expect(first).toBeHidden();
+  await expect(inbox.locator('.items > li:not([hidden])')).toHaveCount(1);
   await openInboxReview(firstControl);
   await expect(form.getByLabel('Rationale', { exact: true })).toHaveValue('Retained draft for the first independent review.');
   await expect(form.getByRole('combobox', { name: 'Review outcome', exact: true })).toHaveValue('open');
 
-  const exact = first.getByRole('button', { name: /Copy exact Action updated for Complete reviewed handoff for first\.inbox\.example:/u });
+  const exact = first.getByRole('button', { name: /Copy exact Action updated for registrar report for first\.inbox\.example:/u });
   await expect(exact.locator('time')).toContainText('UTC');
   const timestamp = await exact.getAttribute('title');
   expect(timestamp).toBeTruthy();
@@ -580,27 +580,30 @@ test('focused inbox reviews keep separate drafts, exact times and keyboard-safe 
   const saved = await readBrowserLocalCollection(page, 'analyst_review_state', { minimumRecords: 1 });
   expect(saved.records[0]!.value).toMatchObject({ disposition: 'open', rationale: 'Retained draft for the first independent review.' });
 
-  const next = first.getByRole('button', { name: 'Next item', exact: true });
+  // An item with a saved decision follows the undecided items of the same priority.
+  const previous = first.getByRole('button', { name: 'Previous item', exact: true });
   const detailIds = await inboxReviewControls(page).evaluateAll(controls => controls.map(control => control.getAttribute('aria-controls')));
   const firstIndex = detailIds.indexOf(await firstControl.getAttribute('aria-controls'));
-  expect(firstIndex).toBeGreaterThanOrEqual(0);
-  const nextId = detailIds[firstIndex + 1];
-  expect(nextId).toBeTruthy();
-  const nextItem = inbox.locator(`[id=${JSON.stringify(nextId)}]`);
-  await next.focus(); await page.keyboard.press('Enter');
-  await expect(nextItem.locator(':scope > details > summary')).toBeFocused();
-  await expect(inbox.locator('.items > li > details[open]')).toHaveCount(1);
-  await nextItem.getByRole('button', { name: 'Previous item', exact: true }).press('Enter');
-  await expect(first.locator(':scope > details > summary')).toBeFocused();
+  expect(firstIndex).toBeGreaterThan(0);
+  const previousItem = inbox.locator(`[id=${JSON.stringify(detailIds[firstIndex - 1])}]`);
+  await previous.focus(); await page.keyboard.press('Enter');
+  await expect(previousItem.locator(':scope > article > header > h4')).toBeFocused();
+  await expect(inbox.locator('.items > li:not([hidden])')).toHaveCount(1);
+  await previousItem.getByRole('button', { name: 'Next item', exact: true }).press('Enter');
+  await expect(first.locator(':scope > article > header > h4')).toBeFocused();
 
+  // An undecided item has another one after it, so its form also offers to continue.
+  const second = await openInboxReview(secondControl);
+  await second.locator('details.lifecycle-controls > summary').click();
+  const secondForm = second.getByRole('form', { name: 'Review decision for registrar report for second.inbox.example', exact: true });
   for (const width of [320, 390, 1024, 1280, 2560]) {
     for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width, height: width <= 390 ? 844 : 900 });
       await useTheme(page, theme);
-      await first.locator(':scope > details > summary').focus();
-      await expect(first.locator(':scope > details > summary')).toBeInViewport({ ratio: 1 });
+      await second.locator(':scope > article > header > h4').focus();
+      await expect(second.locator(':scope > article > header > h4')).toBeInViewport({ ratio: 1 });
       await expectNoHorizontalOverflow(page);
-      const geometry = await form.evaluate(element => ({
+      const geometry = await secondForm.evaluate(element => ({
         width: element.getBoundingClientRect().width, scrollWidth: element.scrollWidth,
         controls: [...element.querySelectorAll('input,select,textarea,button')].map(control => ({
           left: control.getBoundingClientRect().left - element.getBoundingClientRect().left,
@@ -608,7 +611,7 @@ test('focused inbox reviews keep separate drafts, exact times and keyboard-safe 
           height: control.getBoundingClientRect().height,
         })),
       }));
-      await expect(form.getByRole('button', { name: 'Save and review next', exact: true })).toBeVisible();
+      await expect(secondForm.getByRole('button', { name: 'Save and review next', exact: true })).toBeVisible();
       expect(geometry.controls).toHaveLength(6);
       expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
       for (const control of geometry.controls) {
@@ -633,17 +636,20 @@ test('multiple adjacent Case comparisons render independently across review queu
       })),
     })] },
   }, { destination: '/monitor?view=inbox&queue=all' });
-  const controls = inboxReviewControls(page, `${domain} · adjacent case snapshots`);
+  // The saved registrar names differ, but neither snapshot names its publisher, so the pairs are limits rather than changes.
+  const title = `${domain}: Registrar could not be compared`, controls = inboxReviewControls(page, title);
   await expect(controls).toHaveCount(3);
   const queues = page.getByRole('group', { name: 'Review queue' });
   await queues.getByRole('button', { name: /^Changed since review/u }).click();
   await expect(queues.getByRole('button', { name: /^Changed since review/u })).toHaveAttribute('aria-pressed', 'true');
+  await expect(controls, 'nothing here was reviewed before').toHaveCount(0);
+  await queues.getByRole('button', { name: /^Needs action/u }).click();
   await expect(controls).toHaveCount(3);
   await queues.getByRole('button', { name: /^Everything/u }).click();
   await expect(controls).toHaveCount(3);
   for (let index = 0; index < 3; index++) {
     const item = await openInboxReview(controls.nth(index));
-    await expect(item.getByRole('heading', { name: `${domain} · adjacent case snapshots`, exact: true })).toBeVisible();
+    await expect(item.getByRole('heading', { name: title, exact: true })).toBeVisible();
   }
   expect(requests.count()).toBe(0);
 });
@@ -664,9 +670,9 @@ test('one canonical Review Item lifecycle persists independently and recurs afte
     },
   }, { destination: '/monitor?view=inbox' });
 
-  const inspect = inboxReviewControls(page, 'Complete reviewed handoff for lifecycle-review.invalid');
+  const inspect = inboxReviewControls(page, 'registrar report for lifecycle-review.invalid');
   const item = await openInboxReview(inspect);
-  await expect(item).toContainText('packet');
+  await expect(item).toContainText('Reserved registrar review route');
   await expect(item).toContainText('open');
 
   const casesBefore = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
@@ -680,7 +686,7 @@ test('one canonical Review Item lifecycle persists independently and recurs afte
   await item.getByLabel('Next review').fill('2029-12-01T00:00');
   await item.getByRole('button', { name: 'Record decision' }).click();
   await expect(page.getByRole('status').filter({
-    hasText: 'Recorded suppressed for Complete reviewed handoff for lifecycle-review.invalid',
+    hasText: 'Recorded suppressed for registrar report for lifecycle-review.invalid',
   })).toBeVisible();
   await expect(item).toHaveCount(0);
   const queues = page.getByRole('group', { name: 'Review queue' });
@@ -707,7 +713,7 @@ test('one canonical Review Item lifecycle persists independently and recurs afte
   expect(reviewStateAfter.records).toHaveLength(1);
   expect(reviewStateAfter.records[0]?.value).toMatchObject({
     disposition: 'suppressed',
-    evidenceFamily: 'packet',
+    evidenceFamily: 'case',
     caseIds: ['case-lifecycle-review'],
   });
   const casesAfterDecision = await readBrowserLocalCollection(page, 'cases', {
@@ -733,7 +739,7 @@ test('one canonical Review Item lifecycle persists independently and recurs afte
   await advancedFilters.locator(':scope > summary').click();
   const filters = advancedFilters.getByRole('group', { name: 'Advanced review filters' });
   await filters.getByLabel('Review state').selectOption('recurred');
-  const recurred = await openInboxReview(inboxReviewControls(page, 'Complete reviewed handoff for lifecycle-review.invalid'));
+  const recurred = await openInboxReview(inboxReviewControls(page, 'registrar report for lifecycle-review.invalid'));
   await expect(recurred.locator('details.lifecycle-controls > summary')).toContainText('invalidated');
   await expect(recurred.locator('details.lifecycle-controls > summary')).toContainText('recurred');
   expect(collectionRequests.count()).toBe(0);
@@ -842,7 +848,7 @@ test('ambiguous and future certificate observations remain reviewable through th
   await expect(page.locator('#case-head-case-certificate-operations')).toBeVisible();
   await expect(page.locator('#case-head-case-certificate-operations')).toBeFocused();
   await page.goto('/monitor?view=inbox');
-  await page.getByRole('group', { name: 'Review queue' }).getByRole('button', { name: /^Changed since review/u }).click();
+  await page.getByRole('group', { name: 'Review queue' }).getByRole('button', { name: /^Needs action/u }).click();
   const review = await openInboxReview(inboxReviewControls(page, 'Review retained TLS issuer context for certificate-operations.example'));
   await expect(review).toContainText('inconclusive');
   expect(collectionRequests.count()).toBe(0);

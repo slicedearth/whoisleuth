@@ -1,8 +1,12 @@
 import { INVESTIGATION_PLAN_RECIPES, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from './investigation-recipes.mts';
 import { positional, OPTIONAL_FILE_POSITIONAL, constraint, commandSeed, integer, BASE_INTEGER_RANGE, file, optionDefinition } from './command-definition.mts';
-import { DOMAIN_FEED_CATALOGUE } from '../packages/monitoring/domain-feed-selection.mts';
-import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
-import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SCHEMA, LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA } from '../packages/contracts/monitoring-plan.mts';
+import { MAX_CLI_ARGUMENTS } from '../packages/contracts/cli-grammar.mts';
+import { DOMAIN_FEED_CATALOGUE, DOMAIN_FEED_LIMITS } from '../packages/monitoring/domain-feed-selection.mts';
+import { WATCHLIST_EXCHANGE_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SCHEMA, LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_REVIEW_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA } from '../packages/contracts/monitoring-plan.mts';
+
+/** A selector is `--select` and its value. The command, operation, feed and source take the first four arguments. */
+export const MAX_DOMAIN_FEED_COMMAND_SELECTORS = Math.floor((MAX_CLI_ARGUMENTS - 4) / 2);
 
 export const WORKFLOW_COMMAND_DEFINITIONS = Object.freeze({
   'monitor-tick': commandSeed({
@@ -21,11 +25,23 @@ export const WORKFLOW_COMMAND_DEFINITIONS = Object.freeze({
     primaryArtefacts: Object.freeze(['Private resumable monitor state', 'Ordinary Watchlist export']), planSupport: true,
     additionalOutputFormats: Object.freeze([]), bootstrapProfile: 'allowed',
   }),
+  'monitor-review': commandSeed({
+    reference: { description: 'Show what changed in local monitoring and record that you reviewed it.',
+      example: 'whoisleuth monitor-review monitor-state.json',
+      boundary: 'Reads one private state file written by monitor-tick and makes no request. Changes stay listed until they are reviewed, however many checks follow. Each output ends with a review code for exactly the changes it shows; pass it to --acknowledge with the same --select values to record the review in the state file. If anything changed since then, the code no longer matches and nothing is recorded. A review is not a verdict, does not affect later checks and is not sent to a browser workspace or hosted monitoring. The state file is locked and atomically replaced. States from earlier versions can show only the changes that their short history still holds.' },
+    collection: { scope: 'One selected local state file; no requests.' },
+    summary: 'Review what changed in local monitoring', options: ['--select', '--acknowledge', '--json', '--quiet', '--no-color'],
+    optionOverrides: { '--select': optionDefinition('text', 'Show or review only this exact domain; repeat for more domains.', { occurrence: 'repeatable' }) },
+    positionals: Object.freeze([positional('state', 'file', 1, 1)]), constraints: Object.freeze([]),
+    handlerOwner: 'workflow', networkEffect: 'offline', common: false,
+    schemaIdentifiers: Object.freeze([LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_REVIEW_SCHEMA]), primaryArtefacts: Object.freeze(['Changes awaiting review', 'Private monitor state with recorded reviews']),
+    planSupport: true, additionalOutputFormats: Object.freeze([]), bootstrapProfile: 'allowed',
+  }),
   'domain-feed': commandSeed({
     reference: { description: 'Review exact hosts or literal terms in a selected local plain-domain feed.',
       example: 'whoisleuth domain-feed review tif-mini feed.txt --select host:candidate.example --json',
-      boundary: 'Always available offline. Reads one explicit local regular file; never downloads a feed, performs a Lookup, changes scores, retains candidates or enables a schedule. Streams at most 256 MiB and 10 million physical rows with 1,024-byte lines and a ten-minute deadline; retains at most 200 matched hosts. Repeat --select host:<hostname>, term:<literal> or exclude:<literal> for at most 200 exact hosts, 20 positive and 20 negative literal terms of 3–80 characters. A negative match vetoes even an exact host before the match bound; at least one positive term or exact host is required. Matching uses canonical ASCII/punycode substrings, never token boundaries, parent equivalence, typo/confusable expansion or regular expressions. Review emits the full raw-byte digest, separate declared file/local clocks, unknown per-host clocks and omissions. watch-input also requires a candidate-watch-input v1 context file with an empty candidates array, and emits that existing format for a separate watchlist-review plan/export. Inclusion is not a maliciousness, activity, ownership or availability verdict.' },
-    collection: { scope: 'Local raw file: 256 MiB, 10 million physical rows, 1,024 bytes per line, ten minutes; 200 retained hosts, 20 positive and 20 negative literal terms, no requests.' },
+      boundary: `Always available offline. Reads one explicit local regular file; never downloads a feed, performs a Lookup, changes scores, retains candidates or enables a schedule. Streams at most 256 MiB and 10 million physical rows with 1,024-byte lines and a ten-minute deadline; retains at most ${DOMAIN_FEED_LIMITS.matches} matched hosts. Repeat --select host:<hostname>, term:<literal> or exclude:<literal>. Literal terms have 3–80 characters, with at most ${DOMAIN_FEED_LIMITS.terms} positive and ${DOMAIN_FEED_LIMITS.terms} negative. One command has room for at most ${MAX_DOMAIN_FEED_COMMAND_SELECTORS} selectors of all kinds, because it accepts ${MAX_CLI_ARGUMENTS} arguments and each selector uses two; a context file and output options use the same allowance. A negative match vetoes even an exact host before the match bound; at least one positive term or exact host is required. Matching uses canonical ASCII/punycode substrings, never token boundaries, parent equivalence, typo/confusable expansion or regular expressions. Review emits the full raw-byte digest, separate declared file/local clocks, unknown per-host clocks and omissions. watch-input also requires a candidate-watch-input v1 context file with an empty candidates array, and emits that existing format for a separate watchlist-review plan/export. Inclusion is not a maliciousness, activity, ownership or availability verdict.` },
+    collection: { scope: `Local raw file: 256 MiB, 10 million physical rows, 1,024 bytes per line, ten minutes; ${DOMAIN_FEED_LIMITS.matches} retained hosts; at most ${MAX_DOMAIN_FEED_COMMAND_SELECTORS} selectors in one command, with ${DOMAIN_FEED_LIMITS.terms} positive and ${DOMAIN_FEED_LIMITS.terms} negative literal terms; no requests.` },
     summary: 'Review a selected local plain-domain feed', options: ['--select', '--json', '--quiet', '--no-color'],
     optionOverrides: { '--select': optionDefinition('text', 'Select host:<exact-hostname>, term:<literal-text> or exclude:<literal-text>; repeat for separate explicit selectors.', { occurrence: 'repeatable', acceptsOptionLikeValue: true }) },
     positionals: Object.freeze([positional('operation', 'enum', 1, 1, ['review', 'watch-input']),
@@ -37,7 +53,7 @@ export const WORKFLOW_COMMAND_DEFINITIONS = Object.freeze({
   }),
   'watchlist-review': commandSeed({
     reference: { description: 'Preview or export an explicit candidate selection to a local watchlist.', example: 'whoisleuth watchlist-review plan selection.json --json',
-      boundary: `Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema ${WATCHLIST_SCHEMA_VERSION} without creating a scan or baseline. Neither mode enables collection or scheduling.` },
+      boundary: `Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema ${WATCHLIST_EXCHANGE_VERSION} without creating a scan or baseline. Neither mode enables collection or scheduling.` },
     collection: { scope: 'At most 2,000 selected candidate domains; no target requests.' },
     summary: 'Review a local candidate watchlist handoff', options: ['--json', '--quiet', '--no-color'],
     positionals: Object.freeze([positional('operation', 'enum', 1, 1, ['plan', 'export']), positional('source', 'file', 0, 1, [], 'argv_or_stdin')]),

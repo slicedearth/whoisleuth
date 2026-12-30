@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
 import { openPacketWizardStep } from './case-response-fixtures';
 import { openCasePacket, openTabFavourites } from './console-navigation';
-import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
+import { openTabReferences, expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
@@ -14,8 +14,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { REGISTRY_AUTHORITY_EDITIONS } from '../packages/investigation/registry-authority-edition.mts';
 
 async function clearTabReferences(page: Page) {
-  const tray = page.getByText('Tab references', { exact: true });
-  if (await tray.locator('..').getAttribute('open') === null) await tray.click();
+  await openTabReferences(page);
   await page.locator('summary').filter({ hasText: /^Navigation trail ·/u }).click();
   await page.getByRole('button', { name: 'Clear all tab references, visits and favourites', exact: true }).click();
 }

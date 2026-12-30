@@ -1,0 +1,213 @@
+/* Keep the original console theme. Only the focussed readers need new layout rules. */
+.shell [hidden] {
+  display: none !important;
+}
+.shell .focusReading .family-summary.expanded .section-toggle,
+.shell .focusReading .family-summary.expanded .description:not(.essential),
+.shell #lookup-setup-extras .intake-tools > details > summary,
+.shell #lookup-setup-extras .payment-review > summary {
+  display: none;
+}
+.shell .focusReading .family-summary.expanded .metrics {
+  margin-top: 0;
+}
+.shell .reading-grid .record-heading {
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.shell .reading-grid .record-heading .evidence-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.shell .reading-grid .record-heading .evidence-summary-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.shell .reading-grid .record-heading .evidence-summary-title {
+  font-weight: 640;
+}
+.shell .reading-grid .record-heading .evidence-summary-detail {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.shell .reading-grid .at-a-glance.compact {
+  padding: 10px var(--space-4);
+}
+.shell .reading-grid .key-facts {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: var(--space-4);
+}
+@media (max-width: 450px) {
+  .shell .reading-grid .at-a-glance.compact,
+  .shell .reading-grid .key-facts {
+    padding: 10px;
+  }
+}
+
+/* Reading rhythm and controls shared by the console views. */
+.shell :is(.eyebrow, .nav-caption, .evidence-label, .quiet-label, .record-heading small) {
+  font: 560 var(--text-xs)/1.45 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--muted);
+}
+.shell :is(.meta, .caption, .subtle, .muted, .note, .reading-note) {
+  color: var(--muted);
+}
+.shell
+  :is(
+    .review-queue,
+    .reading-grid,
+    .attention-count,
+    .metrics,
+    .results-heading,
+    .status-bar,
+    .evidence-body,
+    .resume-list,
+    .progress-line,
+    .case-line
+  ) {
+  font-variant-numeric: tabular-nums;
+}
+.shell :is(.local-nav, .presentation-switch, .compare-choice, .lens) > :is(a, button) {
+  border-radius: 5px;
+  background: none;
+  box-shadow: none;
+  text-decoration: none;
+  color: var(--muted);
+  border-color: transparent;
+}
+.shell
+  :is(.local-nav, .presentation-switch, .compare-choice, .lens)
+  > :is(a, button):is([aria-pressed='true'], [aria-current]:not([aria-current='false'])) {
+  color: var(--interface-accent);
+  background: var(--selection-surface);
+  border-color: transparent;
+  box-shadow: none;
+  font-weight: 630;
+}
+.shell
+  :is(
+    .toolbar,
+    .result-bar,
+    .report-mode,
+    .fact-actions,
+    .panel-actions,
+    .reading-choice,
+    .results-heading,
+    .quick-actions
+  )
+  :is(button, summary, .text-link):not(:hover, :focus-visible) {
+  text-decoration: none;
+}
+.shell
+  :is(
+    .toolbar,
+    .header-actions,
+    .badge,
+    .chip,
+    .btn,
+    .primary,
+    .value-actions,
+    .mobile-row-toggle,
+    .star
+  )
+  svg {
+  flex-shrink: 0;
+  vertical-align: middle;
+  display: inline-block;
+  margin-block: 0;
+}
+.shell :is(.toolbar, .btn, .badge, .chip, .header-actions, .star, .mobile-row-toggle) {
+  align-items: center;
+}
+.shell :is(.http-hash, .evidence-body dd, .mono-value, .reading-choice, .value-dialog bdi) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shell .reading-grid :is(.http-hash, .tls-grid article) .value-actions {
+  vertical-align: middle;
+}
+.shell .results-table .star {
+  justify-content: center;
+  display: inline-flex;
+}
+.shell :is(.record-heading, .fact-group) + .evidence-body {
+  border-top: 0;
+}
+.shell .reading-grid .at-a-glance.compact {
+  padding: 2px 4px;
+}
+.shell .reading-grid .key-facts {
+  margin-top: 6px;
+}
+.shell .reading-grid .family-overview {
+  margin-top: 4px;
+}
+.shell :is(dialog[open], .undo-toast, .study-notice, .menu-popup),
+.reference-shell dialog[open] {
+  box-shadow:
+    0 9px 26px rgb(0 0 0/0.16),
+    0 2px 5px rgb(0 0 0/0.07);
+}
+.shell dialog::backdrop {
+  background: rgb(4 13 22/0.5);
+}
+.shell [aria-busy='true']:not(button) {
+  cursor: progress;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Fade the backdrop, never the text or controls in a newly loaded panel. */
+  :root:not([data-effects='minimal']) .shell [data-deferred-state='ready'] dialog[open]::backdrop {
+    animation: reader-backdrop 0.1s ease-out;
+  }
+  @keyframes reader-backdrop {
+    from {
+      opacity: 0;
+    }
+  }
+}
+@media (max-width: 720px) {
+  .shell .reading-grid .at-a-glance.compact {
+    padding: 2px 0;
+  }
+  .shell .reading-grid .key-facts {
+    margin-top: 4px;
+  }
+  .shell .reading-grid .family-overview {
+    margin-top: 0;
+  }
+  .shell .reading-grid .local-nav-shell {
+    margin-top: 0;
+  }
+}
+@media (min-width: 640px) and (max-width: 980px) {
+  .shell :is(.reading-grid, .case-content) .stat-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .shell .study-notice,
+  .shell .undo-toast {
+    max-width: min(65vw, 28rem);
+  }
+  .shell :is(.value-dialog, .brief) {
+    max-height: 90dvh;
+    overflow: auto;
+  }
+}
+@media (forced-colors: active) {
+  .shell
+    :is(.local-nav, .presentation-switch, .compare-choice, .lens)
+    > :is(a, button):is([aria-pressed='true'], [aria-current]) {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}

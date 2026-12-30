@@ -17,7 +17,7 @@ import { updateDiscoveryObservationSnapshot } from './discovery-observation-snap
 import { generateDiscoveryCandidates } from './discovery-workflow.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { formatJsonDocument } from './formatters/json.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import { createCliProgressEvents } from './progress-events.mts';
 import { buildCollectionPreflight, formatCollectionPreflight } from './collection-preflight.mts';
 import { evaluateCliFailPolicies, reportCliFailPolicies } from './fail-policy.mts';
@@ -177,17 +177,18 @@ async function runDiscoveryScanCommand(
     }
   }
 
+  const generatedAt = context.now();
   const snapshot = args.observationSnapshot
     ? await updateDiscoveryObservationSnapshot(
         args.observationSnapshot,
         candidates,
         items,
         { deep: args.deep, resolverServers },
-        generationMetadata.generatedAt,
+        generatedAt,
       )
     : null;
   const metadata = {
-    generatedAt: generationMetadata.generatedAt,
+    generatedAt,
     seed: generationMetadata.seed,
     preset: generationMetadata.preset,
     keyboardLayout: generationMetadata.keyboardLayout,

@@ -4,6 +4,8 @@ import type { ScanResult } from './bulk-result-model.ts';
 import { bulkSourceName, classifyBulkSourceCoverage, type BulkSourceCoverageClass } from './bulk-source-coverage.ts';
 import { RISK_MODEL_VERSION } from './scoring.ts';
 import { outreachAction } from '../drafts.ts';
+import { bulkCreationDate } from '../../../../packages/workspace/bulk-creation-date.mts';
+import { evidenceDate } from './evidence-time.ts';
 import { webCollectionScoreLimitation } from '../../../../packages/evidence/collection-quality.mts';
 import { certificatePriorRegistrationObservations, reviewPriorRegistration, type PriorRegistrationReview } from '../../../../packages/evidence/prior-registration.mts';
 
@@ -63,7 +65,7 @@ export type BulkResultDisplayRow = Readonly<{
   faviconMatch: boolean;
   faviconNearMatch: boolean;
   reusesOfficialAssets: boolean;
-  hasPasswordField: boolean;
+  hasPasswordField: boolean | null;
   phishingLanguageMatch: string;
   ct: Readonly<{
     firstObservedAt: string | null;
@@ -89,6 +91,8 @@ export type BulkResultDisplayRow = Readonly<{
   opportunity: number | null;
   activity: string;
   registrar: string;
+  /** The day the current registration was created, in UTC, and the source that supplied it. */
+  created: Readonly<{ date: string; readable: string; source: string }> | null;
   mutationLabel: string;
   reviewState: string;
   caseRecord: Readonly<{ id: string; disposition: string }> | null;
@@ -215,8 +219,8 @@ function riskBand(score: number): Readonly<{ band: Exclude<BulkRiskBand, 'inconc
   };
   return {
     band: 'lower',
-    label: 'Lower',
-    summary: 'Lower review priority. A low score doesn’t establish that a domain is safe.',
+    label: 'Low',
+    summary: 'Low review priority.',
   };
 }
 
@@ -354,7 +358,7 @@ export function toBulkRouteTriageRow(
   };
 }
 
-function websiteDisplayLabel(row: ScanResult): string {
+export function websiteDisplayLabel(row: ScanResult): string {
   const activity = row.activity || '—';
   if (activity !== '—' && !activity.startsWith('— · ')) return activity;
   const page = row.saved.webCollectionQuality?.page;
@@ -365,6 +369,13 @@ function websiteDisplayLabel(row: ScanResult): string {
     : 'Website status unknown';
   // Keep observed mail flags alongside a separately qualified website result.
   return label + activity.slice(1);
+}
+
+const CREATION_SOURCE_LABELS = { rdap: 'RDAP', whois: 'WHOIS', dns: 'Source not recorded' } as const;
+
+function createdDisplay(row: ScanResult): BulkResultDisplayRow['created'] {
+  const created = bulkCreationDate(row.saved), day = created && evidenceDate(created.iso.slice(0, 10));
+  return day ? { date: day.datetime, readable: day.readable, source: created.source ? CREATION_SOURCE_LABELS[created.source] : 'Source not recorded' } : null;
 }
 
 export function buildBulkResultDisplayRows(input: {
@@ -421,6 +432,7 @@ export function buildBulkResultDisplayRows(input: {
       opportunity: row.opportunity,
       activity: websiteDisplayLabel(row),
       registrar: row.registrar,
+      created: createdDisplay(row),
       mutationLabel: row.mutationTypes
         .map((value) => input.mutationLabels[value] || value.replaceAll('_', ' '))
         .join(', ') || '—',

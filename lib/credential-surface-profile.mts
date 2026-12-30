@@ -5,7 +5,7 @@
 // never enter this profile.
 
 import { createObservation } from '../packages/evidence/observation.mts';
-import { CREDENTIAL_SURFACE_PROFILE_VERSION } from './lookup-child-profile-contract.mts';
+import { CREDENTIAL_SURFACE_PROFILE_VERSION } from './lookup-child-profile-fields.mts';
 import { attributeCredentialForms } from './credential-form-attribution.mts';
 import type { CredentialFormAttribution } from '../packages/evidence/credential-form-attribution.mts';
 import {

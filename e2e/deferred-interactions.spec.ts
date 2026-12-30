@@ -527,7 +527,7 @@ test('measures request-free local filtering of the public CLI catalogue', async 
 test('measures a deferred large synthetic public example without collection', async ({ page }, testInfo) => {
   const example = page.locator('article[data-example="case-handoff"]');
   const disclosure = example.locator(':scope > button');
-  const output = example.getByRole('textbox', { name: 'Importable public Case handoff synthetic output' });
+  const output = example.getByRole('textbox', { name: 'Importable public Case handoff fictional output' });
 
   await measureDeferredInteraction({
     page,
@@ -546,7 +546,7 @@ test('measures a deferred large synthetic public example without collection', as
     browserReadiness: {
       start: { event: 'click', selector: 'article[data-example="case-handoff"] > button' },
       targets: [
-        { selector: '[aria-label="Importable public Case handoff synthetic output"]' },
+        { selector: '[aria-label="Importable public Case handoff fictional output"]' },
         { selector: 'article[data-example="case-handoff"] .output-actions button', requireEnabled: true },
       ],
     },
@@ -625,7 +625,8 @@ test('measures navigation to a non-default Monitor view', async ({ page }, testI
 
 test('measures a deferred Brand Profile tool with a fictional active profile', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 393, height: 852 });
-  const workbench = page.locator('#brand-workbench');
+  const workbench = page.getByRole('button', { name: 'Compare owned domains', exact: true });
+  const back = page.getByRole('button', { name: 'All profile tools', exact: true });
   const heading = page.getByRole('heading', { name: 'Official-domain settings comparison' });
 
   await measureDeferredInteraction({
@@ -643,20 +644,23 @@ test('measures a deferred Brand Profile tool with a fictional active profile', a
       await expect(heading).toHaveCount(0);
     },
     action: async () => {
-      await workbench.selectOption('portfolio');
+      await workbench.click();
     },
     browserReadiness: {
-      start: { event: 'change', selector: '#brand-workbench' },
+      start: { event: 'click', selector: '.workbench-launcher button' },
       targets: [
         { selector: '#portfolio-posture-matrix-title', exactText: 'Official-domain settings comparison' },
-        { selector: '#brand-workbench', requireEnabled: true },
+        { selector: '.workbench-launcher button', exactText: 'All profile tools', requireEnabled: true },
       ],
     },
     ready: heading,
-    readyControl: workbench,
+    readyControl: back,
   });
   await expect(page).toHaveURL(/\/brands\?workbench=portfolio$/u);
   await expectNoHorizontalOverflow(page);
+  await back.click();
+  await expect(workbench).toBeEnabled();
+  await expect(heading).toHaveCount(0);
 });
 
 test('measures the Bulk Analysis transition and its deferred preload after collection completes', async ({ page }, testInfo) => {
@@ -748,7 +752,8 @@ test('measures a deferred Lookup evidence family from deterministic fixture evid
     contentType: 'application/json',
     body: JSON.stringify(lookupResponse(target)),
   }));
-  const familyToggle = page.locator('#web-evidence > .family-summary > button');
+  const sectionSelector = '.local-nav a[href="#web-evidence"]';
+  const sectionLink = page.locator(sectionSelector);
   const dnsHeading = page.locator('#evidence-dns .dns-card').getByRole('heading', { name: 'DNS evidence' });
 
   await measureDeferredInteraction({
@@ -760,25 +765,26 @@ test('measures a deferred Lookup evidence family from deterministic fixture evid
       await page.goto('/lookup');
       await page.locator('#query').fill(target);
       await page.getByRole('button', { name: 'Run lookup' }).click();
-      await expect(familyToggle).toBeEnabled();
-      await expect(familyToggle).toHaveAttribute('aria-label', 'Expand details: Web and DNS evidence');
+      await expect(sectionLink).toBeVisible();
+      await expect(sectionLink).not.toHaveAttribute('aria-current', 'location');
       await expect(dnsHeading).toHaveCount(0);
     },
     action: async () => {
-      await familyToggle.focus();
+      await sectionLink.focus();
       await page.keyboard.press('Enter');
     },
     browserReadiness: {
-      start: { event: 'click', selector: '#web-evidence > .family-summary > button' },
+      start: { event: 'click', selector: sectionSelector },
       targets: [
-        { selector: '#evidence-dns .dns-card' },
-        { selector: '#evidence-dns .dns-card > summary' },
+        { selector: '#evidence-dns .dns-card .dns-grid' },
+        { selector: `${sectionSelector}[aria-current="location"]` },
       ],
     },
     ready: dnsHeading,
-    readyControl: page.locator('#evidence-dns .dns-card > summary'),
+    readyControl: sectionLink,
   });
-  await expect(familyToggle).toBeFocused();
+  await expect(sectionLink).toBeFocused();
+  await expect(page.locator('#evidence-dns .dns-grid')).toContainText('192.0.2.10');
   await expectNoHorizontalOverflow(page);
 });
 

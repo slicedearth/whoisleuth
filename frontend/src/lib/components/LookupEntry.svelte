@@ -39,4 +39,9 @@
   @container entry (max-width:21rem){
     .entry-row{grid-template-columns:minmax(0,1fr)}
   }
+ @container entry (min-width:44rem){
+   fieldset label{position:relative;min-width:4.25rem;font-weight:550}
+   fieldset input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+   label:has(:focus-visible){outline:2px solid var(--interface-accent);outline-offset:3px}
+ }
 </style>

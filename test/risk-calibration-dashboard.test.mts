@@ -103,6 +103,18 @@ describe('browser-local Risk calibration dashboard', () => {
     assert.equal(parseRiskCalibrationDashboard(JSON.stringify(newer)).modelCompatibility, 'newer');
   });
 
+  test('included threshold counts must fit the bands even when exclusions also have scores', () => {
+    for (const parse of [parseRiskCalibrationSummaryReport, parseRiskCalibrationDashboard]) {
+      for (const [score, wrong] of [[39, '40_69'], [40, '70_100'], [70, '0_39']] as const) {
+        const good = singleScoreSummary(score, 'confirmed_abuse');
+        assert.doesNotThrow(() => parse(JSON.stringify(good)));
+        const scoreBands = { not_scored: 0, '0_39': 0, '40_69': 0, '70_100': 0, [wrong]: 1 };
+        assert.throws(() => parse(JSON.stringify({ ...good, summary: { ...good.summary, scoreBands } })), /score bands/);
+      }
+      for (const score of [null, 70]) assert.doesNotThrow(() => parse(JSON.stringify(singleScoreSummary(score, 'suspicious'))));
+    }
+  });
+
   test('reconciles each dimension with the same global confusion counts', () => {
     for (const disposition of ['confirmed_abuse', 'expected'] as const) {
       const high = singleScoreSummary(100, disposition);

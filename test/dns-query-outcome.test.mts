@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareMxValues, DNS_QUERY_OUTCOMES, dnsAddressFamilyEvidence, dnsMailFlags, dnsMxEvidence, dnsQueryAnswered, dnsQueryFailureOutcome, dnsQueryLimited, dnsQueryState,
-  readDnsQueryOutcome } from '../packages/evidence/dns-query-outcome.mts';
+import { clockQualifiedDns, compareMxValues, datedDnsMailFlags, DNS_QUERY_OUTCOMES, dnsAddressFamilyEvidence, dnsMailFlags, dnsMxEvidence, dnsQueryAnswered,
+  dnsQueryFailureOutcome, dnsQueryLimited, dnsQueryState, dnsTimeWithheld, mailScoreWithheld, readDnsQueryOutcome, settledMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { createObservation, readObservationEnvelope } from '../packages/evidence/observation.mts';
 import { relationshipObservation } from '../packages/comparison/relationship-evidence.mts';
 import { buildAcquisitionDueDiligence } from '../packages/investigation/acquisition-due-diligence.mts';
@@ -28,6 +28,38 @@ test('an omitted or empty MX answer contradicts a retained records outcome', () 
     assert.equal(dnsMxEvidence(dns).complete, false);
     assert.equal(dnsQueryLimited(dns, 'mx'), true);
     assert.equal(dnsMailFlags(dns, { hasMx: false }).hasMx, null);
+  }
+});
+
+test('only structured evidence withholds a time, whatever its notes say', () => {
+  const AT = '2026-10-01T00:00:00.000Z', domain = 'reader.example';
+  const found = { status: 'success', detail: 'records' }, none = { status: 'not_found', detail: 'no_data' };
+  const flags = { hasMx: true, hasNullMx: false, hasSpf: true, hasDmarc: false };
+  const collected = { source: 'dns', status: 'success', observedAt: AT, complete: true, truncated: false,
+    diagnostics: { mx: found, spf: found, dmarc: none },
+    records: { mx: [{ priority: 10, exchange: 'mx.reader.example' }], spf: ['v=spf1 -all'], dmarc: [] } };
+  const wording = 'The observation time could not be verified at collection.';
+  for (const limitations of [undefined, [], [wording], [wording, wording], ['Another wording.']]) {
+    const dns = { ...collected, ...(limitations ? { limitations } : {}) }, availability = { domain, dns, ...flags };
+    assert.deepEqual(datedDnsMailFlags(dns, flags), flags);
+    assert.deepEqual(settledMailFlags(availability, domain), ['hasMx', 'hasNullMx', 'hasSpf', 'hasDmarc']);
+    assert.deepEqual(settledMailFlags(availability, 'www.reader.example'), [], 'an answer for one host settles nothing for another');
+    assert.deepEqual(settledMailFlags({ ...availability, hasSpf: false }, domain), ['hasMx', 'hasNullMx', 'hasDmarc'], 'a flag that denies its records is not settled');
+    const contradicted = { ...dns, diagnostics: { ...dns.diagnostics, spf: none } };
+    assert.deepEqual(settledMailFlags({ ...availability, dns: contradicted }, domain), ['hasMx', 'hasNullMx', 'hasDmarc'], 'a query that reports no records settles none');
+    // A full Lookup names each refused clock. One that belongs to another part leaves these answers alone.
+    assert.deepEqual(clockQualifiedDns(dns, { delegation: { timeStatus: 'rejected' }, http: { timeStatus: 'rejected' } }), dns);
+    const refused = clockQualifiedDns(dns, { dns: { timeStatus: 'rejected' } });
+    // A compact response has no such record. It states that the time is null and that the collection is not complete.
+    for (const undated of [refused, { ...dns, observedAt: null, complete: false }]) {
+      assert.deepEqual(dnsMailFlags(undated, flags), { hasMx: true, hasNullMx: null, hasSpf: true, hasDmarc: null });
+      assert.deepEqual(datedDnsMailFlags(undated, flags), { hasMx: null, hasNullMx: null, hasSpf: null, hasDmarc: null });
+      assert.deepEqual(settledMailFlags({ ...availability, dns: undated }, domain), []);
+    }
+    // An older partial answer that never recorded a time is not a refused one.
+    const { observedAt: _time, ...older } = { ...dns, status: 'partial', complete: false };
+    assert.equal(dnsTimeWithheld(older), false);
+    assert.deepEqual(datedDnsMailFlags(older, flags), flags);
   }
 });
 
@@ -121,9 +153,16 @@ test('every reader of a DNS query withholds its conclusion when the status and d
     assert.equal(build(), settled, label);
     // Evidence saved before the detail was kept is still read.
     assert.equal(build(null), settled, label + ' without a detail');
-    const contradictions = (records ?? answers[family]!).length ? ['timeout', 'name_not_found'] : ['timeout', 'records'];
+    const present = (records ?? answers[family]!).length > 0;
+    const contradictions = present ? ['timeout', 'name_not_found'] : ['timeout', 'records'];
     for (const detail of contradictions) assert.equal(build(detail), withheld, label + ' with ' + detail);
     for (const limit of limits) assert.equal(read(dnsEvidence({ [family]: { ...(records ? { records } : {}), limit } })), limited, label + ' ' + JSON.stringify(limit));
+    // A settled status contradicts the records beside it, or their absence, even when its own detail agrees with it.
+    const opposite = present ? { status: 'not_found', detail: 'no_data' } : { status: 'success', detail: 'records' };
+    const beside = (limit: JsonObject, detail?: null) => read(dnsEvidence({ [family]: { ...(records ? { records } : {}), limit, ...(detail === null ? { detail } : {}) } }));
+    assert.equal(beside(opposite), withheld, label + ' beside a status that contradicts it');
+    // Without a detail, only a reported absence contradicts records. An older success did not say whether it had any.
+    assert.equal(beside({ status: opposite.status }, null), present ? withheld : settled, label + ' beside an older status');
     // Another family's contradiction does not decide this one.
     const unrelated = family === 'spf' ? 'caa' : 'spf';
     if (family !== 'dmarc') assert.equal(read(dnsEvidence({ ...(records ? { [family]: { records } } : {}), [unrelated]: { detail: 'timeout' } })), settled, label + ' beside ' + unrelated);
@@ -150,10 +189,45 @@ test('every reader of a DNS query withholds its conclusion when the status and d
   const pointer = (names: string[], query: JsonObject) => buildLookupDnsDisplay({ availability: {}, dnsEvidence: {}, dnsRecords: {}, reverseDnsRecords: { ptr: names },
     reverseDns: { status: 'success', diagnostics: { ptr: { status: 'success', ...query } } } }).reverseDnsRows[0]?.value;
   assert.deepEqual([pointer(['host.example'], {}), pointer([], {})], ['host.example', 'Not observed']);
+  const unread = 'host.example · ' + DNS_QUERY_OUTCOMES.invalid_response.label;
+  for (const query of [{ status: 'not_found', detail: 'no_data' }, { status: 'not_found' }, { detail: 'timeout' }]) assert.equal(pointer(['host.example'], query), unread);
+  assert.equal(pointer([], { detail: 'records' }), pointer([], { detail: 'timeout' }));
+  assert.notEqual(pointer([], { detail: 'records' }), 'Not observed');
+  for (const [names, query, complete] of [[['host.example'], {}, true], [[], { status: 'not_found', detail: 'no_data' }, true],
+    [['host.example'], { status: 'not_found', detail: 'no_data' }, false], [[], { detail: 'records' }, false]] as const) {
+    const reverseDns = { status: 'success', complete: true, records: { ptr: [...names] }, diagnostics: { ptr: { status: 'success', ...query } } };
+    const lines = buildLookupDnsDisplay({ availability: {}, dnsEvidence: {}, dnsRecords: {}, reverseDnsRecords: reverseDns.records, reverseDns });
+    const page = createLookupViewModel({ type: 'ipv4', reverseDns } as unknown as LookupHttpResponse).reverseDns;
+    assert.deepEqual([page.complete, lines.reverseDnsFailure === ''], [complete, complete], JSON.stringify([names, query]));
+  }
   for (const limit of limits) {
     assert.match(pointer(['host.example'], limit) ?? '', /^host\.example · ./u);
     assert.match(pointer([], limit) ?? '', /^Not established/u);
   }
+});
+
+test('displayed records stay visible beside the limit of their own query', () => {
+  const spf = 'v=spf1 -all', dmarc = 'v=DMARC1; p=none', found = { status: 'success', detail: 'records' }, none = { status: 'not_found', detail: 'no_data' };
+  const unread = DNS_QUERY_OUTCOMES.invalid_response.label;
+  const show = (query: JsonObject | null, records: string[] = [spf]) => {
+    const dnsRecords = { spf: records, dmarc: [dmarc] };
+    const dnsEvidence = { status: 'success', complete: true, records: dnsRecords, ...(query ? { diagnostics: { spf: query, dmarc: found } } : {}) };
+    const { dnsRows, dnsQueryFailures } = buildLookupDnsDisplay({ availability: {}, reverseDns: {}, reverseDnsRecords: {}, dnsEvidence, dnsRecords });
+    const row = (label: string) => dnsRows.find(item => item.label === label);
+    assert.deepEqual([row('DMARC')?.answers, row('DMARC')?.note], [[dmarc], ''], 'another query keeps its own answer');
+    return { answers: row('SPF')?.answers, note: row('SPF')?.note, value: row('SPF')?.value, failed: dnsQueryFailures.startsWith('SPF: ') };
+  };
+  // An older file can hold records without any per-query results, or a result without its detail.
+  for (const query of [null, found, { status: 'success' }]) assert.deepEqual(show(query), { answers: [spf], note: '', value: spf, failed: false });
+  for (const query of [none, { status: 'not_found' }, { status: 'success', detail: 'no_data' }, { status: 'error', detail: 'timeout' }]) {
+    assert.deepEqual(show(query), { answers: [spf], note: unread, value: spf + ' · ' + unread, failed: true }, JSON.stringify(query));
+  }
+  // A cut answer has its own limit, and is not a contradiction.
+  const cut = show({ ...found, truncated: true });
+  assert.deepEqual([cut.answers, cut.note === unread, cut.note === '', cut.failed], [[spf], false, false, false]);
+  // A query that reports records, with none kept, is not an absence.
+  assert.deepEqual([show(none, []).value, show(none, []).failed], ['Not observed', false]);
+  assert.deepEqual([show(found, []).value, show(found, []).failed], ['Not established (partial source)', true]);
 });
 
 test('every summary of the mail flags needs the query of that family before it reports an absence', () => {
@@ -207,8 +281,9 @@ test('every summary of the mail flags needs the query of that family before it r
     }
   };
   const cut = { status: 'success', detail: 'records' };
-  const limited = [cut, { status: 'success', detail: 'timeout' }, { status: 'not_found', detail: 'timeout' }, { status: 'error', detail: 'server_failure' },
-    { ...cut, complete: false }, { ...cut, truncated: true }, { ...cut, discarded: 1 }];
+  const limited = [cut, { status: 'error', detail: 'server_failure' }, { ...cut, complete: false }, { ...cut, truncated: true }, { ...cut, discarded: 1 }];
+  const contradictory = [{ status: 'success', detail: 'timeout' }, { status: 'not_found', detail: 'timeout' }];
+  const negative = [{ status: 'not_found', detail: 'no_data' }, { status: 'not_found', detail: 'name_not_found' }, { status: 'not_found' }];
   for (const [index] of families.entries()) for (const others of [true, false]) {
     const recorded = (own: boolean | null) => families.map((_family, position) => position === index ? own : others);
     for (const query of limited) {
@@ -216,10 +291,25 @@ test('every summary of the mail flags needs the query of that family before it r
       read(recorded(false), index, query, recorded(null));
       read(recorded(true), index, query, recorded(true));
     }
+    // An answer that contradicts itself supports neither, and nor does a negative answer beside a record.
+    for (const query of contradictory) read(recorded(false), index, query, recorded(null));
+    for (const query of [...contradictory, ...negative]) read(recorded(true), index, query, recorded(null));
     // A negative answer supports the absence. Older files can lack its detail, the query, or every query.
-    for (const query of [{ status: 'not_found', detail: 'no_data' }, { status: 'not_found', detail: 'name_not_found' }, { status: 'not_found' }, undefined, null]) {
-      read(recorded(false), index, query, recorded(false));
-    }
+    for (const query of [...negative, undefined, null]) read(recorded(false), index, query, recorded(false));
+    // A record from an older file needs no query beside it.
+    for (const query of [{ status: 'success' }, undefined, null]) read(recorded(true), index, query, recorded(true));
+  }
+  // A refused time limits every answer. A report keeps a found record beside that limit. A Case keeps no limit, so it keeps neither.
+  for (const flags of [[true, true, true], [false, false, false], [true, false, true]]) {
+    const body = response(flags, 0, flags[0] ? cut : { status: 'not_found', detail: 'no_data' });
+    const { dns } = body.availability as unknown as { dns: JsonObject };
+    const undated = { ...body, availability: { ...body.availability, dns: { ...dns, observedAt: null } },
+      diagnostics: { ...body.diagnostics, clockIssues: { dns: { timeStatus: 'rejected' } } } } as unknown as LookupHttpResponse;
+    const { bulk: _compactOnly, case: snapshot, ...reports } = readers;
+    for (const [name, reader] of Object.entries(reports)) assert.deepEqual(reader(undated), flags.map(value => value || null), name);
+    assert.deepEqual(snapshot?.(undated), [null, null, null]);
+    const { availability } = projectLookupForReadableReport(undated, LATER) as { availability: Record<string, unknown> };
+    assert.deepEqual([availability.hasMx, availability.hasSpf, availability.hasDmarc], flags.map(value => value || null));
   }
   // The Lookup mail summary uses the queries that did settle.
   const timeout = { status: 'success', detail: 'timeout' };
@@ -230,11 +320,60 @@ test('every summary of the mail flags needs the query of that family before it r
   for (const hasNullMx of [true, false]) {
     const nullMx = (query?: JsonObject) => dnsMailFlags(query ? {
       diagnostics: { mx: query }, records: { mx: hasNullMx ? [{ priority: 0, exchange: '.' }] : [answers.mx] },
-    } : {}, { hasMx: false, hasNullMx });
-    assert.deepEqual(nullMx({ ...cut, discarded: 1 }), { hasMx: null, hasNullMx: null, hasSpf: null, hasDmarc: null });
-    assert.deepEqual(nullMx(cut), { hasMx: false, hasNullMx, hasSpf: null, hasDmarc: null });
+    } : {}, { hasMx: !hasNullMx, hasNullMx });
+    assert.deepEqual(nullMx({ ...cut, discarded: 1 }), { hasMx: hasNullMx ? null : true, hasNullMx: null, hasSpf: null, hasDmarc: null });
+    assert.deepEqual(nullMx(cut), { hasMx: !hasNullMx, hasNullMx, hasSpf: null, hasDmarc: null });
     assert.deepEqual(nullMx(), nullMx(cut));
   }
+});
+
+test('a mail flag that disagrees with its own settled answer is neither, and leaves no saved score', () => {
+  const found = { status: 'success', detail: 'records' }, none = { status: 'not_found', detail: 'no_data' };
+  const mx = [{ priority: 10, exchange: 'mx.example' }], root = [{ priority: 0, exchange: '.' }];
+  const read = (family: 'mx' | 'spf', values: unknown, query: JsonObject | undefined, recorded: boolean) => {
+    const dns = { records: values === undefined ? {} : { [family]: values }, ...(query ? { diagnostics: { [family]: query } } : {}) };
+    const name = family === 'mx' ? 'hasMx' : 'hasSpf', flags = { [name]: recorded, hasDmarc: true };
+    const mail = dnsMailFlags(dns, flags);
+    assert.equal(mail.hasDmarc, true);
+    return [mail[name], mailScoreWithheld(dns, flags)];
+  };
+  for (const [family, values] of [['mx', mx], ['spf', ['v=spf1 -all']]] as const) {
+    assert.deepEqual([read(family, values, found, true), read(family, [], none, false)], [[true, false], [false, false]], family);
+    for (const [records, query, recorded] of [[values, found, false], [[], none, true], [values, none, true], [[], found, false]] as const) {
+      assert.deepEqual(read(family, records, query, recorded), [null, true], `${family} ${JSON.stringify([records, query, recorded])}`);
+    }
+    // A cut, failed or unrecorded query, and records that an older file left out, keep their existing rules.
+    for (const query of [{ ...found, truncated: true }, { ...found, discarded: 1 }, { status: 'error', detail: 'timeout' }, undefined]) {
+      assert.deepEqual(read(family, values, query, true), [true, false], `${family} ${JSON.stringify(query)}`);
+    }
+    assert.deepEqual(read(family, [], { ...found, discarded: 1 }, false), [null, false], 'an answer with nothing usable left is only cut');
+    assert.deepEqual([read(family, undefined, found, true), read(family, undefined, none, false)], [[true, false], [false, false]], family);
+  }
+  assert.deepEqual([read('mx', root, found, false), read('mx', root, found, true)], [[false, false], [null, true]], 'a null MX names no mail host');
+  // Both MX flags repeat one answer. The one that agrees with it stays, and a flag that was never recorded contradicts nothing.
+  const mxFlags = (values: unknown, query: JsonObject, hasMx: boolean, hasNullMx?: boolean) => {
+    const recorded = { hasMx, ...(hasNullMx === undefined ? {} : { hasNullMx }) }, dns = { records: { mx: values }, diagnostics: { mx: query } };
+    const mail = dnsMailFlags(dns, recorded);
+    return [mail.hasMx, mail.hasNullMx, mailScoreWithheld(dns, recorded)];
+  };
+  for (const [values, query, hasMx, hasNullMx] of [[mx, found, true, false], [root, found, false, true], [[], none, false, false],
+    [[...root, ...mx], found, true, false], [[{ priority: 5, exchange: '.' }], found, false, false],
+    [[{ priority: 5, exchange: '.' }, ...root], found, false, false]] as const) {
+    const label = JSON.stringify(values);
+    assert.deepEqual(mxFlags(values, query, hasMx, hasNullMx), [hasMx, hasNullMx, false], label);
+    assert.deepEqual(mxFlags(values, query, hasMx, !hasNullMx), [hasMx, null, false], label);
+    assert.deepEqual(mxFlags(values, query, !hasMx, hasNullMx), [null, null, true], label);
+    assert.deepEqual(mxFlags(values, query, hasMx), [hasMx, null, false], label);
+  }
+  // A record that cannot be read is neither a mail host nor its absence, whatever the query reports. A readable host beside it still counts.
+  const unread = { priority: 10, exchange: 'not a host' }, tooMany = Array.from({ length: 17 }, () => root[0]);
+  for (const query of [found, { ...found, truncated: true }, { status: 'error', detail: 'timeout' }]) {
+    for (const values of [[unread], [...root, unread], tooMany]) {
+      for (const hasMx of [true, false]) assert.deepEqual(mxFlags(values, query, hasMx, false), [null, null, true], JSON.stringify([values, query, hasMx]));
+    }
+    assert.deepEqual(mxFlags([unread, ...mx], query, true, false), [true, query === found ? false : null, false], JSON.stringify(query));
+  }
+  assert.equal(dnsMailFlags({ records: { mx: [unread] } }, { hasMx: true }).hasMx, true, 'an older file without the query is not judged');
 });
 
 test('DNS outcome identity survives the existing bounded observation envelope', () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import CaseEvidenceSetAsideReview from './CaseEvidenceSetAsideReview.svelte';
+  import CaseCorrectionImpact from './CaseCorrectionImpact.svelte';
   import CasePinDeliveryReview from './CasePinDeliveryReview.svelte';
   import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import {
@@ -20,14 +21,44 @@
   import CaseAssessmentComparison from './CaseAssessmentComparison.svelte';
   import { caseEvidenceChoiceName } from '#lib/analysis/case-evidence-presentation.ts';
 
-  let { record, mode, mutationBusy, persist, onmessage }: {
+  let { record, mode, mutationBusy, persist, onmessage, allowCheckpointPin = false, onpreparecorrection }: {
+    allowCheckpointPin?:boolean;
     record: CaseRecord;
     mode: CaseResponsePresentation;
     mutationBusy: boolean;
     persist: PersistCaseResponse;
     onmessage: (message: string) => void;
+    /** Left out where a Case has no deliveries to correct, as in practice. */
+    onpreparecorrection?: (actionId: string, eventId: string) => void | Promise<void>;
   } = $props();
+  let impact = $state<ReturnType<typeof CaseCorrectionImpact>>();
 
+  let snapshotId = $state('');
+  let fieldLabel = $state('');
+  const checkpoint = $derived(record.evidenceHistory.find(item => item.id === snapshotId));
+  const choices = $derived.by(() => {
+    const c = checkpoint;
+    if (!c) return [];
+    const fields = {
+      Registrar:c.registrar, Created:c.createdDate, Expires:c.expiryDate, Nameservers:c.nameservers.join(', '),
+      Registration:c.availability, 'Mail exchange':c.hasMx, SPF:c.hasSpf, DMARC:c.hasDmarc,
+      'Website status':c.activityStatus, 'Page title':c.pageTitle, 'Final origin':c.httpFinalOrigin,
+      'HTTP status':c.httpResponseStatus, Transport:c.httpTransportSecurity
+    };
+    return Object.entries(fields).filter(([,value]) => value != null && value !== '')
+      .map(([label,value]) => ({ label, value:String(value) }));
+  });
+  const selectedFact = $derived(choices.find(f => f.label === fieldLabel));
+  async function retainCheckpointFact() {
+    const fact = selectedFact, source = checkpoint;
+    if (!fact || !source || mutationBusy) return;
+    const saved = await persist({ evidencePin: {
+      ...fact, source:'Case checkpoint · ' + source.source, observedAt:null, completeness:'unknown',
+      limitations:['Selected from Case snapshot ' + source.id + ' captured ' + source.capturedAt + '.',
+        'The compact copy does not establish the original field time or completeness.']
+    } }, 'Pinned the saved value. Choose it under Evidence considered to cite it.');
+    if (saved && source.id === snapshotId && fact.label === fieldLabel) fieldLabel = '';
+  }
   let expanded = $state(false);
   $effect(() => { expanded = mode === 'quick'; });
 
@@ -156,21 +187,45 @@
         <label class="field">Confidence basis<textarea bind:value={decisionDraft.value.decisionConfidenceBasis} maxlength="2000" rows="2" required={decisionDraft.value.decisionConfidence !== 'unknown'}></textarea></label>
       </div>
       </div>
+      <div class="fact-column">
+        {#if record.evidenceHistory.length && allowCheckpointPin}
+          <div class="retain-fact">
+            <label class="field">Saved checkpoint
+              <select bind:value={snapshotId} onchange={()=>fieldLabel=''}>
+                <option value="">Choose checkpoint</option>
+                {#each record.evidenceHistory as item,i}<option value={item.id}>{i+1} · {item.capturedAt} · {item.source}</option>{/each}
+              </select>
+            </label>
+            {#if checkpoint}
+              <label class="field">Retained fact<select bind:value={fieldLabel}>
+                <option value="">{choices.length?'Choose a fact':'No values available'}</option>
+                {#each choices as fact}<option value={fact.label}>{fact.label}</option>{/each}
+              </select></label>
+              {#if selectedFact}
+                <p>{selectedFact.value}</p>
+                <small>Saved snapshot · original field time and completeness unknown</small>
+                <button type="button" class="btn" disabled={mutationBusy} onclick={retainCheckpointFact}>Pin checkpoint fact</button>
+              {/if}
+            {/if}
+          </div>
+        {/if}
       {#if record.evidencePins.length}
         <fieldset class="pin-references"><legend>Evidence considered</legend>{#each record.evidencePins as pin, index}<label class="choice"><input type="checkbox" aria-label={caseEvidenceChoiceName(pin, index)} checked={decisionDraft.value.decisionPinIds.includes(pin.id)} onchange={(event) => decisionDraft.value.decisionPinIds = event.currentTarget.checked ? [...decisionDraft.value.decisionPinIds, pin.id] : decisionDraft.value.decisionPinIds.filter((id) => id !== pin.id)}><CaseEvidenceFact {pin} /></label>{/each}</fieldset>
       {:else}
         <p class="notice">Pin an observation in Evidence before recording a conclusion. An unsupported hypothesis can be retained separately as an assertion.</p>
       {/if}
       </div>
+      </div>
       <button class="btn" type="submit" disabled={decisionDraft.state.busy || mutationBusy || decisionDraft.value.decisionDisposition === 'unreviewed' || !decisionDraft.value.decisionReviewReason || !decisionDraft.value.decisionSummary.trim() || !decisionDraft.value.decisionRationale.trim() || !decisionDraft.value.decisionPinIds.length || (decisionDraft.value.decisionConfidence !== 'unknown' && !decisionDraft.value.decisionConfidenceBasis.trim())}>{mode === 'quick' ? 'Record conclusion' : 'Record decision'}</button>
       <CaseDraftRecovery draft={decisionDraft} />
     </form>
     {#if record.decisions.length}
-      <ol class="records">{#each [...record.decisions].reverse() as decision}<li><strong>{decision.summary}</strong><p>{decision.rationale}</p><small>Confidence: {decision.confidence}{decision.confidenceBasis ? ` — ${decision.confidenceBasis}` : ''} · {decision.createdAt}</small><CaseLinkedEvidence pins={record.evidencePins} ids={decision.evidencePinIds} /></li>{/each}</ol>
+      <ol class="records">{#each [...record.decisions].reverse() as decision}<li tabindex="-1" data-decision={decision.id}><strong>{decision.summary}</strong><p>{decision.rationale}</p><small>Confidence: {decision.confidence}{decision.confidenceBasis ? ` — ${decision.confidenceBasis}` : ''} · {decision.createdAt}</small><CaseLinkedEvidence pins={record.evidencePins} ids={decision.evidencePinIds} /></li>{/each}</ol>
     {/if}
   </details>
   <CaseEvidenceSetAsideReview {record} />
   {#key record}<CasePinDeliveryReview {record} />{/key}
+  {#if onpreparecorrection}<CaseCorrectionImpact bind:this={impact} {record} disabled={mutationBusy} onprepare={onpreparecorrection} />{/if}
 
   {#if mode === 'advanced'}
     <CaseAssessmentComparison {record} />
@@ -205,6 +260,7 @@
               <small>Updated {assertion.updatedAt}</small>
               <CaseLinkedEvidence pins={record.evidencePins} ids={assertion.evidencePinIds} relations={assertion.evidenceRelations ?? []} />
               {#if assertion.state === 'open'}<button class="btn small" type="button" disabled={mutationBusy} onclick={() => void setAssertionState(assertion.id, 'resolved')}>Mark resolved</button>{/if}
+              {#if impact}<button class="btn small" type="button" aria-label={`Trace impact: ${assertion.statement}`} onclick={() => void impact?.trace(assertion.id)}>Trace impact</button>{/if}
             </li>
           {/each}
         </ol>
@@ -216,6 +272,11 @@
 </section>
 
 <style>
+  .fact-column,.retain-fact{min-width:0;overflow-wrap:anywhere}
+  .retain-fact{display:grid;gap:8px;margin-bottom:12px}
+  .retain-fact select{width:100%;min-width:0}
+  .retain-fact p{margin:0;font-family:var(--mono)}
+  .retain-fact small{color:var(--muted)}
   .assessment-review { display: grid; align-items: start; gap: 24px; min-width: 0; }
   .assessment-draft { display: grid; gap: 14px; min-width: 0; }
   .decision-review-prompts { min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
@@ -223,8 +284,8 @@
   .decision-review-prompts ul { padding-inline-start: 22px; }
   .decision-review-prompts li + li { margin-top: 8px; }
   .decision-review-prompts p { margin: 12px 0 0; }
-  .assessment-review > :global(.pin-references) { border: 0; border-inline-start: 1px solid var(--border); padding: 0 0 0 20px; }
-  .assessment-review > :global(.pin-references legend) { padding: 0 0 12px; font-weight: 650; }
+  .fact-column > :global(.pin-references) { border: 0; border-inline-start: 1px solid var(--border); padding: 0 0 0 20px; }
+  .fact-column > :global(.pin-references legend) { padding: 0 0 12px; font-weight: 650; }
   @container (width >= 48rem) { .assessment-review { grid-template-columns: minmax(0, 1.2fr) minmax(19rem, 1fr); } }
-  @container (width < 48rem) { .assessment-review > :global(.pin-references) { border-inline-start: 0; border-top: 1px solid var(--border); padding: 16px 0 0; } }
+  @container (width < 48rem) { .fact-column > :global(.pin-references) { border-inline-start: 0; border-top: 1px solid var(--border); padding: 16px 0 0; } }
 </style>

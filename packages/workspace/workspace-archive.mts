@@ -3,6 +3,7 @@
 // their portable contracts, verifies integrity, and previews conflicts.
 
 import { buildCaseExport, enforceStoreBudget } from '../cases/case-storage-model.mts';
+import { normalizeCaseBrandProfileIds } from '../cases/case-brand-profile-references.mts';
 import { mergeCases } from '../cases/case-migration-model.mts';
 import type { CaseRecord } from '../cases/case-model.mts';
 import {
@@ -46,10 +47,7 @@ import {
   enforceBulkSessionStoreBudget,
   mergeBulkSessions,
 } from './bulk-session-model.mts';
-import {
-  buildWebsiteSnapshotExport,
-  mergeWebsiteSnapshots,
-} from './website-snapshot-model.mts';
+import { buildWebsiteSnapshotExport, mergeWebsiteSnapshots } from './website-snapshot-store.mts';
 import {
   buildInvestigationTemplateExport,
   mergeInvestigationTemplates,
@@ -61,8 +59,9 @@ import {
 import {
   buildAnalystReviewStateExport,
   emptyAnalystReviewStateStore,
+  mayDecideForBrand,
   mergeAnalystReviewStateStores,
-} from '../monitoring/analyst-review-state.mts';
+} from '../monitoring/analyst-review-state-store.mts';
 import {
   isSupportedWorkspaceArchiveVersion,
   MAX_WORKSPACE_ARCHIVE_BYTES,
@@ -81,7 +80,7 @@ import {
   WORKSPACE_SETTINGS_VERSION,
 } from '../contracts/case-portability.mts';
 import { ANALYST_REVIEW_STATE_COMPATIBILITY } from '../contracts/analyst-review-state.mts';
-import { WORKSPACE_PORTABILITY_ARCHIVE_SECTION_REFERENCES } from '../contracts/workspace-portability.mts';
+import { MAX_PROFILES, WORKSPACE_PORTABILITY_ARCHIVE_SECTION_REFERENCES } from '../contracts/workspace-portability.mts';
 import { CASE_VIEWS_COMPATIBILITY } from '../contracts/case-views.mts';
 import { emptyCaseViewsStore, mergeCaseViews, normalizeCaseViewsStore } from './case-views.mts';
 
@@ -161,14 +160,18 @@ export interface WorkspaceArchiveSectionMap {
   settings: WorkspaceSettingsDocument;
 }
 
-export interface WorkspaceArchiveDocument {
+export interface WorkspaceArchiveDocument<Sections = WorkspaceArchiveSectionMap> {
   schema: typeof WORKSPACE_ARCHIVE_SCHEMA;
   version: typeof WORKSPACE_ARCHIVE_VERSION;
   generatedAt: string;
   manifest: WorkspaceArchiveManifest;
-  sections: WorkspaceArchiveSectionMap;
+  sections: Sections;
   limitations: string[];
 }
+
+/** A section exactly as an earlier version saved it. Its own version names the format, so that version can read it again. */
+export type SavedWorkspaceArchiveSection = Readonly<{ schema?: string; version: number } & Record<string, unknown>>;
+export type SavedWorkspaceArchiveSections = Readonly<Partial<Record<WorkspaceArchiveSectionId, SavedWorkspaceArchiveSection>>>;
 
 export interface WorkspaceArchiveSection extends WorkspaceArchiveManifestEntry {
   label: string;
@@ -378,6 +381,29 @@ function compatibilitySchema(descriptor: Readonly<{ id: string; schema: string |
   return descriptor.schema;
 }
 
+export type OmittedBrandIdentities = readonly Readonly<Pick<BrandProfile, 'id' | 'name'>>[];
+
+/** Identity checks include Brands left out of a record selection. They are never part of the mergeable profile data. */
+export function archivedBrandProfiles(sections: readonly Pick<WorkspaceArchivePreviewSection, 'id' | 'data' | 'status'>[],
+  omitted: OmittedBrandIdentities = []): unknown {
+  const section = sections.find(item => item.id === 'brandProfiles');
+  if (!section) return undefined;
+  const profiles = record(section.data)?.profiles;
+  if (section.status === 'unsupported' || !Array.isArray(profiles)) return null;
+  if (!omitted.length) return section.data;
+  if (profiles.length + omitted.length > MAX_PROFILES) throw new Error('Too many Brand identities for this selection.');
+  return { profiles: [...profiles, ...omitted] };
+}
+
+/** These records refer to a Brand by ID alone, so an ID they share with a saved Brand must be shown to name the same one. */
+function assertSameBrands(local: NormalizedWorkspaceInput, refersTo: (ids: ReadonlySet<string>) => boolean, label: string, collision: string): void {
+  const unconfirmed = conflictingBrandProfileIds(local.brandProfiles, local.archivedBrandProfiles);
+  if (!unconfirmed.size || !refersTo(unconfirmed)) return;
+  throw new TypeError(`${label} were not selected because ${local.archivedBrandProfiles === null
+    ? 'this version cannot read the Brand Profiles in this backup, so a Brand they refer to may not be the saved Brand with the same identifier. Update the app and review the backup again.'
+    : collision}`);
+}
+
 const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
   {
     id: WORKSPACE_ARCHIVE_CASE_SECTION.id,
@@ -387,6 +413,9 @@ const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
     supportedVersions: WORKSPACE_ARCHIVE_CASE_SECTION.supportedVersions,
     count: (data) => arrayCount(data, 'cases'),
     merge: (local, data) => {
+      const cases = record(data)?.cases;
+      assertSameBrands(local, ids => Array.isArray(cases) && cases.some(item => normalizeCaseBrandProfileIds(record(item)?.brandProfileIds).some(id => ids.has(id))),
+        'Cases', 'a Brand Profile identifier collision must be resolved before their opaque references can be imported safely.');
       const result = mergeCases(local.cases, data);
       const bounded = enforceStoreBudget(result.cases);
       return { ...result, document: bounded.cases, pruned: bounded.pruned };
@@ -495,6 +524,8 @@ const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
     count: (data) => arrayCount(data, 'records'),
     merge: (local, data) => {
       const result = mergeAnalystReviewStateStores(local.analystReviewState, data);
+      assertSameBrands(local, () => mayDecideForBrand(data),
+        'Review decisions', 'some may be about a Brand whose identifier names a different saved Brand. Resolve the Brand Profile identifier collision first.');
       return { ...result, document: result.store };
     },
   },
@@ -525,13 +556,13 @@ export function mergeReadyWorkspaceArchiveData(
   localInput: unknown,
   sections: readonly Pick<WorkspaceArchivePreviewSection, 'id' | 'data' | 'status'>[],
   generatedAt: string | null,
-  archivedBrandProfiles: unknown = sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data,
+  archivedBrands: unknown = archivedBrandProfiles(sections),
 ): readonly Readonly<WorkspaceMergeResult & { id: string; document: unknown }>[] {
   if (sections.length > MAX_WORKSPACE_ARCHIVE_SECTIONS || new Set(sections.map(section => section.id)).size !== sections.length) {
     throw new Error('Workspace data sections exceed their count or contain duplicate identities.');
   }
   const local = normalizedInput(localInput);
-  local.archivedBrandProfiles = archivedBrandProfiles;
+  local.archivedBrandProfiles = archivedBrands;
   return sections.map(section => {
     const definition = DEFINITION_BY_ID.get(section.id);
     if (section.status !== 'ready' || !definition?.merge) throw new Error('Only verified, supported workspace data sections can be merged.');
@@ -576,11 +607,40 @@ function ensureArchiveBudget(value: unknown): { serialized: string; bytes: numbe
 }
 
 /** Build one deterministic, unencrypted archive from normalized local stores. */
-export async function buildWorkspaceArchive(input: unknown, options: WorkspaceArchiveOptions = {}) {
+export async function buildWorkspaceArchive(input: unknown, options: WorkspaceArchiveOptions = {}): Promise<WorkspaceArchiveDocument> {
+  const now = generationTime(options);
+  return packSections(workspaceArchiveSections(normalizedInput(input), now), {}, now, options);
+}
+
+/**
+ * The same archive, with some sections kept as an earlier version saved them. Those are never written again in the current
+ * format, so that version can still open them. Every other section comes from `input`.
+ */
+export async function buildSavedWorkspaceArchive(input: unknown, saved: SavedWorkspaceArchiveSections, options: WorkspaceArchiveOptions = {},
+): Promise<WorkspaceArchiveDocument<Readonly<Record<WorkspaceArchiveSectionId, unknown>>>> {
+  const now = generationTime(options), versions: Partial<Record<WorkspaceArchiveSectionId, number>> = {};
+  for (const definition of SECTION_DEFINITIONS) {
+    const section = saved[definition.id];
+    if (!section) continue;
+    // Ordinary Case exports have no schema field; their manifest declares null.
+    if ((Object.hasOwn(section, 'schema') ? section.schema : null) !== definition.schema
+      || !(definition.supportedVersions ?? [definition.version]).includes(section.version)) {
+      throw new Error(`${definition.label} are saved in a format that this backup cannot keep.`);
+    }
+    versions[definition.id] = section.version;
+  }
+  return packSections({ ...workspaceArchiveSections(normalizedInput(input), now), ...saved }, versions, now, options);
+}
+
+function generationTime(options: WorkspaceArchiveOptions): string {
   const now = timestamp(options.generatedAt ?? new Date().toISOString());
   if (!now) throw new Error('Workspace archive generation time must use an explicit timezone.');
-  const source = normalizedInput(input);
-  const sections = workspaceArchiveSections(source, now);
+  return now;
+}
+
+async function packSections<Sections extends Readonly<Record<WorkspaceArchiveSectionId, unknown>>>(
+  sections: Sections, versions: Readonly<Partial<Record<WorkspaceArchiveSectionId, number>>>, now: string, options: WorkspaceArchiveOptions,
+): Promise<WorkspaceArchiveDocument<Sections>> {
   const manifestSections: WorkspaceArchiveManifestEntry[] = [];
   let totalRecords = 0;
 
@@ -594,7 +654,7 @@ export async function buildWorkspaceArchive(input: unknown, options: WorkspaceAr
     manifestSections.push({
       id: definition.id,
       schema: definition.schema,
-      version: definition.version,
+      version: versions[definition.id] ?? definition.version,
       recordCount,
       bytes: sectionBytes,
       checksum: await checksum(data, options.cryptoProvider),
@@ -602,7 +662,7 @@ export async function buildWorkspaceArchive(input: unknown, options: WorkspaceAr
     totalRecords += recordCount;
   }
 
-  const archive: WorkspaceArchiveDocument = {
+  const archive: WorkspaceArchiveDocument<Sections> = {
     schema: WORKSPACE_ARCHIVE_SCHEMA,
     version: WORKSPACE_ARCHIVE_VERSION,
     generatedAt: now,
@@ -782,6 +842,8 @@ function settingsPreview(
   const rawActiveProfileId = value.activeProfileId;
   const intentionalClear = rawActiveProfileId === '';
   const normalizedActiveProfileId = normalizeBrandProfileId(rawActiveProfileId);
+  assertSameBrands(local, ids => ids.has(normalizedActiveProfileId ?? ''),
+    'Workspace settings', 'an active Brand Profile preference could otherwise bind to a different local profile that reuses the same identifier.');
   const validActiveProfileId = typeof rawActiveProfileId === 'string'
     && rawActiveProfileId.length > 0
     && normalizedActiveProfileId === rawActiveProfileId;
@@ -813,9 +875,9 @@ export async function prepareWorkspaceArchive(raw: unknown, options: WorkspaceAr
     read: () => clone(archive),
     preview: (localInput: unknown, selection: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'> = {}) =>
       previewVerifiedWorkspaceArchive(clone(archive), localInput, selection),
-    preparePreview(localInput: unknown) {
+    preparePreview(localInput: unknown, omittedBrands: OmittedBrandIdentities = []) {
       const local = normalizedInput(localInput);
-      local.archivedBrandProfiles = archive.sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data;
+      local.archivedBrandProfiles = archivedBrandProfiles(archive.sections, omittedBrands);
       const estimates = new Map<string, WorkspaceSectionEstimate>();
       for (const section of archive.sections) {
         if (section.status !== 'ready' || section.id === 'settings') continue;
@@ -870,7 +932,7 @@ function previewVerifiedWorkspaceArchive(
   estimates?: ReadonlyMap<string, WorkspaceSectionEstimate>,
 ) {
   const local = normalizedInput(localInput);
-  local.archivedBrandProfiles = archive.sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data;
+  local.archivedBrandProfiles = archivedBrandProfiles(archive.sections);
   const results: WorkspaceArchivePreviewSection[] = [];
   let mergedProfiles = local.brandProfiles;
   const selectedIds = options.selectedSectionIds
@@ -896,6 +958,7 @@ function previewVerifiedWorkspaceArchive(
         skipped: section.recordCount,
         pruned: 0,
         selected: false,
+        normalizedSettings: null,
       });
       continue;
     }
@@ -920,35 +983,6 @@ function previewVerifiedWorkspaceArchive(
       selected,
       normalizedSettings: result.settings || null,
     });
-  }
-
-  const profileCollision = results.find((section) =>
-    section.id === 'brandProfiles'
-    && section.status === 'blocked'
-    && /reuses one exact identifier for different normalised profile names/iu.test(section.reason)
-  );
-  if (profileCollision) {
-    for (const dependentId of ['cases', 'settings'] as const) {
-      const dependentIndex = results.findIndex((section) => section.id === dependentId && section.status === 'ready');
-      const dependentSection = results[dependentIndex];
-      if (dependentIndex < 0 || !dependentSection) continue;
-      results[dependentIndex] = {
-        ...dependentSection,
-        status: 'blocked',
-        reason: dependentId === 'cases'
-          ? 'Cases were not selected because a Brand Profile identifier collision must be resolved before their opaque references can be imported safely.'
-          : 'Workspace settings were not selected because an active Brand Profile preference could otherwise bind to a different local profile that reuses the same identifier.',
-        added: 0,
-        updated: 0,
-        skipped: dependentSection.recordCount,
-        pruned: 0,
-        brandProfileReferencesOmitted: 0,
-        authoredHistoryOmitted: 0,
-        evidenceHistoryOmitted: 0,
-        selected: false,
-        normalizedSettings: dependentId === 'settings' ? null : dependentSection.normalizedSettings ?? null,
-      };
-    }
   }
 
   return {

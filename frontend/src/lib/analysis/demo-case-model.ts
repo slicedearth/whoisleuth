@@ -70,7 +70,7 @@ export function buildSyntheticDemoExport(state: unknown, generatedAt: string) {
     version: SYNTHETIC_DEMO_EXPORT_VERSION,
     synthetic: true,
     generatedAt: new Date(generatedAt).toISOString(),
-    warning: 'Synthetic demonstration data only. This is not a live finding and must not be used as evidence or an abuse report.',
+    warning: 'Synthetic demonstration data only, apart from what you entered in the walkthrough. This is not a live finding and must not be used as evidence or an abuse report.',
     profile: { name: SYNTHETIC_DEMO_PROFILE.name, officialDomain: SYNTHETIC_DEMO_PROFILE.officialDomains[0], products: [...SYNTHETIC_DEMO_PROFILE.productNames] },
     case: { domain: candidate.domain, status: normalized.caseStatus, note: normalized.note || null },
     assessment: { availability: candidate.availability, risk: candidate.risk, mutation: candidate.mutation, signals: [...candidate.signals], riskFactors: candidate.riskFactors.map((factor) => ({ ...factor })) },
@@ -89,6 +89,8 @@ export function buildSyntheticDemoExport(state: unknown, generatedAt: string) {
       observedNetwork: structuredClone(lookupView.network),
     },
     timeline: syntheticDemoTimeline(candidate.id, true),
-    limitations: ['All values are fixed local fixtures using reserved domains and addresses.', 'No registry, DNS, website, certificate, or other investigation request was performed.', 'Synthetic risk values and relationships demonstrate presentation only and are not a live assessment.'],
+    limitations: ['The profile, evidence, assessment and timeline are fixed local fixtures using reserved domains and addresses.',
+      `The case status was set in the walkthrough. ${normalized.note ? 'The note was typed there; it is not a fixture and was not checked.' : 'No note was typed.'} The export time comes from the device that saved this report, not from a fixture.`,
+      'No registry, DNS, website, certificate, or other investigation request was performed.', 'Synthetic risk values and relationships demonstrate presentation only and are not a live assessment.'],
   };
 }

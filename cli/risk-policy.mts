@@ -6,6 +6,7 @@ import { explainRiskScore } from '../packages/analysis/risk-scoring.mts';
 import { BRAND_PROFILE_SCHEMA, MAX_PROFILES, MAX_PROFILE_IMPORT_BYTES } from '../packages/contracts/workspace-portability.mts';
 import { CliUsageError } from './errors.mts';
 import type { UnknownRecord } from './saved-lookup.mts';
+import { clockQualifiedDns, datedDnsMailFlags, dnsCollectionState } from '../packages/evidence/dns-query-outcome.mts';
 
 function record(value: unknown): UnknownRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as UnknownRecord : {};
@@ -57,9 +58,11 @@ export function explainCliLookupRisk(
   const domain = canonicalRegistrableDomain(document.registrableDomain ?? document.domain ?? availability.domain);
   if (!domain || canonicalRegistrableDomain(availability.domain) !== domain) return null;
   const diagnostics = record(document.diagnostics);
+  const dns = clockQualifiedDns(availability.dns, diagnostics.clockIssues);
   const sourceCoverage = [
     ...['rdap', 'whois', 'availability'].map(source => ({ source, state: record(diagnostics[source]).status })),
-    ...['dns', 'http', 'tls', 'pageIdentity'].map(source => ({
+    { source: 'dns', state: dnsCollectionState(dns) },
+    ...['http', 'tls', 'pageIdentity'].map(source => ({
       source: source === 'pageIdentity' ? 'page-identity' : source,
       state: record(availability[source]).status,
     })),
@@ -69,7 +72,7 @@ export function explainCliLookupRisk(
     availability: availability.state,
     ...signals(domain, availability),
     hasActiveBrandProfile: Boolean(profile),
-    idnReferenceMatch: profile ? Boolean(analyzeDomainIdn(domain, profile.officialDomains)?.referenceMatches.length) : null,
+    idnReferenceMatch: profile ? analyzeDomainIdn(domain, profile.officialDomains)?.referenceMatch ?? null : null,
     mutationTypes: document.mutationTypes,
     hasPasswordField: availability.hasPasswordField,
     hasExternalFormAction: availability.hasExternalFormAction,
@@ -78,9 +81,7 @@ export function explainCliLookupRisk(
     webCollectionQuality: availability.webCollectionQuality,
     pageIdentity: availability.pageIdentity,
     activityStatus: availability.activityStatus,
-    hasMx: availability.hasMx,
-    hasSpf: availability.hasSpf,
-    hasDmarc: availability.hasDmarc,
+    ...datedDnsMailFlags(dns, availability),
     domainAgeDays: availability.domainAgeDays,
     privacyProtected: availability.privacyProtected,
     scanDepth: mode,
