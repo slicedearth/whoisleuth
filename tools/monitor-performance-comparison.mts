@@ -47,8 +47,8 @@ const NOISE_SHARE = 0.1;
 /** More than one visit in four. This share is an assumption too. */
 const MISS_SHARE = 0.25;
 
-const USAGE = `Usage: node tools/monitor-performance-comparison.mts --baseline FILE FILE FILE --candidate FILE FILE FILE
-Compares saved reports of the Monitor measurement. Each side needs one complete report of chromium, firefox and webkit, in any order.
+const USAGE = `Usage: node tools/monitor-performance-comparison.mts --baseline FILE FILE [FILE] --candidate FILE FILE [FILE]
+Each side needs one complete report of chromium and firefox, in any order. Include webkit on both sides except on Windows, where it is optional.
 It ends with 0 when no time rose above the noise floor, 1 when something needs a look and 2 when the reports cannot be compared.`;
 
 export function parseMonitorComparisonArguments(args: readonly string[]): Readonly<Record<Side, readonly string[]>> {
@@ -141,17 +141,20 @@ export function readMonitorBenchmarkReport(file: string, label: string, now = Da
   return admitMonitorBenchmarkReport(value, label, now);
 }
 
-/** The settings that have to match in all six reports. The port and the output file are left out. The names are for the reader, and no value is ever shown. */
+/** The settings that have to match across reports. The port and the output file are left out. The names are for the reader, and no value is ever shown. */
 const conditions = ({ method, options: { size, storage, samples, height }, computer, node }: MonitorBenchmarkSavedReport) => ({
   'measurement method': method, 'list size': size, storage, 'counted visits': samples, 'window height': height, computer, 'Node.js version': node,
 });
-type Trio = Readonly<Record<Browser, MonitorBenchmarkSavedReport>>;
 
 /** One report of each engine on each side, with matching measurement settings. All that is wrong is named at once. */
-function pairReports(sides: Readonly<Record<Side, readonly MonitorBenchmarkSavedReport[]>>): Readonly<Record<Side, Trio>> {
+function pairReports(sides: Readonly<Record<Side, readonly MonitorBenchmarkSavedReport[]>>) {
   const problems: string[] = [], all = [...sides.baseline, ...sides.candidate];
+  // Compare the recorded platform, not the computer running this tool. Never discard a supplied report.
+  const windowsPair = all.length > 0 && all.every(({ computer, options }) =>
+    /, win32 \d+\.\d+\.\d+$/u.test(computer) && options.browser !== 'webkit');
+  const browsers = MONITOR_BENCHMARK_BROWSERS.filter(browser => !windowsPair || browser !== 'webkit');
   for (const side of ['baseline', 'candidate'] as const) {
-    for (const browser of MONITOR_BENCHMARK_BROWSERS) {
+    for (const browser of browsers) {
       const count = sides[side].filter(report => report.options.browser === browser).length;
       if (count !== 1) problems.push(count ? `the ${side} has ${count} reports of ${browser}` : `the ${side} has no report of ${browser}`);
     }
@@ -162,7 +165,7 @@ function pairReports(sides: Readonly<Record<Side, readonly MonitorBenchmarkSaved
     if (all.some(report => conditions(report)[name] !== first![name])) problems.push(`the reports differ in ${name}`);
   }
   if (all.some(({ options }) => options.samples < MIN_MONITOR_COMPARISON_SAMPLES)) problems.push(`a comparison needs at least ${MIN_MONITOR_COMPARISON_SAMPLES} counted visits`);
-  for (const browser of MONITOR_BENCHMARK_BROWSERS) {
+  for (const browser of browsers) {
     const runs = all.filter(report => report.options.browser === browser);
     if (new Set(runs.map(report => report.version)).size > 1) problems.push(`the ${browser} reports are of different ${browser} versions`);
     if (runs.some((run, index) => runs.slice(index + 1).some(other => other.started === run.started || isDeepStrictEqual(other.samples, run.samples)))) {
@@ -170,8 +173,11 @@ function pairReports(sides: Readonly<Record<Side, readonly MonitorBenchmarkSaved
     }
   }
   if (problems.length) throw new TypeError(`These reports cannot be compared: ${problems.join('; ')}.`);
-  const trio = (side: Side) => Object.fromEntries(sides[side].map(report => [report.options.browser, report])) as Trio;
-  return { baseline: trio('baseline'), candidate: trio('candidate') };
+  return browsers.map(browser => ({
+    browser,
+    baseline: sides.baseline.find(report => report.options.browser === browser)!,
+    candidate: sides.candidate.find(report => report.options.browser === browser)!,
+  }));
 }
 
 type Verdict = 'higher' | 'lower' | 'within the floor' | 'not judged';
@@ -208,9 +214,10 @@ const timesOf = (samples: readonly MonitorBenchmarkSample[], measure: Measure): 
 
 /** Compare every engine with itself. There is no figure over all engines, because a better one would hide a worse one. */
 export function compareMonitorBenchmarks(baseline: readonly MonitorBenchmarkSavedReport[], candidate: readonly MonitorBenchmarkSavedReport[]) {
-  const sides = pairReports({ baseline, candidate });
-  const rows = MONITOR_BENCHMARK_BROWSERS.flatMap(browser => monitorBenchmarkActions(sides.baseline[browser].options).map((action): MonitorComparisonRow => {
-    const samples = (side: Side) => sides[side][browser].samples.filter(sample => sample.action === action);
+  const pairs = pairReports({ baseline, candidate });
+  const rows = pairs.flatMap(pair => monitorBenchmarkActions(pair.baseline.options).map((action): MonitorComparisonRow => {
+    const { browser } = pair;
+    const samples = (side: Side) => pair[side].samples.filter(sample => sample.action === action);
     const before = samples('baseline'), after = samples('candidate');
     const only = (all: readonly MonitorBenchmarkSample[], visible: boolean): MonitorBenchmarkSummary | undefined => summarizeMonitorBenchmark(visible ? all.filter(sample => !sample.offScreen) : all)[0];
     const count = (all: readonly MonitorBenchmarkSample[], part: 'overTarget' | 'offScreen') => only(all, part === 'overTarget')?.[part] ?? 0;
@@ -239,12 +246,12 @@ export function compareMonitorBenchmarks(baseline: readonly MonitorBenchmarkSave
   // The result has to be judged as a visible one or as one outside the window. A few of the other kind are only counted.
   const unjudged = rows.filter(({ times }) => (['visible result', 'off-screen first draw'] as const).every(measure => times[measure].p50.verdict === 'not judged'))
     .map(({ browser, action }) => ({ browser, action }));
-  return { sides, rows, regressions, unjudged, sameBuild: baseline[0]!.build === candidate[0]!.build };
+  return { pairs, rows, regressions, unjudged, sameBuild: baseline[0]!.build === candidate[0]!.build };
 }
 
 const whole = (value: number | null) => value === null ? '-' : value.toFixed(0);
 
-export function formatMonitorComparison({ sides, rows, regressions, unjudged, sameBuild }: ReturnType<typeof compareMonitorBenchmarks>): string {
+export function formatMonitorComparison({ pairs, rows, regressions, unjudged, sameBuild }: ReturnType<typeof compareMonitorBenchmarks>): string {
   const cell = ({ baseline, candidate, verdict }: Omit<Change, 'floor' | 'verdict'> & { verdict?: Verdict }) =>
     baseline === null && candidate === null ? '-' : `${whole(baseline)} to ${whole(candidate)}${verdict === 'higher' ? ' *' : verdict === 'lower' ? ' -' : verdict === 'not judged' ? ' ?' : ''}`;
   const heading = ['Action', 'visible p50', 'p95', `over ${MONITOR_BENCHMARK_TARGET_MS}`, 'outside', 'outside p50', 'p95', 'first visit', 'saved p50', 'p95', 'settled p50', 'p95', 'ready p50', 'p95'];
@@ -256,12 +263,13 @@ export function formatMonitorComparison({ sides, rows, regressions, unjudged, sa
     const widths = heading.map((_, column) => Math.max(...[heading, ...lines].map(line => line[column]!.length)));
     return [heading, ...lines].map(line => line.map((text, column) => column ? text.padStart(widths[column]!) : text.padEnd(widths[column]!)).join('  '));
   };
-  const { options: { size, storage, height, samples }, method, build } = sides.baseline.chromium, { domains, checks } = MONITOR_BENCHMARK_SIZES[size];
+  const { baseline, candidate } = pairs[0]!;
+  const { options: { size, storage, height, samples }, method, build } = baseline, { domains, checks } = MONITOR_BENCHMARK_SIZES[size];
   return [
-    `Baseline build ${build.slice(0, 12)}, candidate build ${sides.candidate.chromium.build.slice(0, 12)}. Each engine is compared only with itself.`,
+    `Baseline build ${build.slice(0, 12)}, candidate build ${candidate.build.slice(0, 12)}. Each engine is compared only with itself.`,
     `${size} lists, ${storage}, ${domains} domains, ${checks} checks, window height ${height}, ${samples} counted visits, method ${method}. Baseline to candidate, in milliseconds.`,
     ...(sameBuild ? ['Both sides are the same build. This is a useful control, but the load, the browser and the computer can still behave differently in each run, so a difference is not always noise.'] : []),
-    ...MONITOR_BENCHMARK_BROWSERS.flatMap(browser => ['', `${browser} ${sides.baseline[browser].version}, load ${sides.baseline[browser].load.before} to ${sides.candidate[browser].load.before}`, ...table(browser)]),
+    ...pairs.flatMap(({ browser, baseline, candidate }) => ['', `${browser} ${baseline.version}, load ${baseline.load.before} to ${candidate.load.before}`, ...table(browser)]),
     '',
     `"*" rose above the noise floor, "-" fell below it and "?" has too few times to judge. The floor is the largest of two frames (${whole(TWO_FRAMES_MS)} ms), ${NOISE_SHARE * 100}% of the baseline and the middle half of the baseline times.`,
     'These limits are local rules for what to review. They are not a test of significance.',
@@ -270,7 +278,7 @@ export function formatMonitorComparison({ sides, rows, regressions, unjudged, sa
     ...(regressions.length ? [`Rose above the noise floor (${regressions.length}):`, ...regressions.map(({ browser, action, what, baseline, candidate, floor, tail }) =>
       `  ${browser}: ${action}, ${what}, ${whole(baseline)} to ${whole(candidate)}, floor ${whole(floor)}${tail ? '. Only the slowest visits changed, so repeat both runs first' : ''}`)] : []),
     ...(unjudged.length ? ['Could not be judged, because too few results were visible, or outside the window, on both sides:', ...unjudged.map(({ browser, action }) => `  ${browser}: ${action}`)] : []),
-    ...(regressions.length || unjudged.length ? [] : ['No time rose above the noise floor in any of the three engines. A smaller change is not flagged, which does not mean that there was none.']),
+    ...(regressions.length || unjudged.length ? [] : [`No time rose above the noise floor in ${pairs.length === 2 ? 'either of the two engines' : 'any of the three engines'}. A smaller change is not flagged, which does not mean that there was none.`]),
     'These are differences between single runs on one computer. They do not show a cause.', '',
   ].join('\n');
 }

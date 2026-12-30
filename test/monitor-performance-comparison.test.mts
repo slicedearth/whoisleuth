@@ -86,6 +86,21 @@ describe('Monitor comparison', () => {
     assert.match(text, /No time rose above the noise floor in any of the three engines/u);
   });
 
+  test('compares both Windows engines without silently dropping any supplied browser', () => {
+    const windows = (run: number) => MONITOR_BENCHMARK_BROWSERS.map(browser =>
+      admit({ ...report(browser, { run }), computer: 'Private Processor 9, win32 10.0.26100' }));
+    const before = windows(0), after = windows(1);
+    const ordinary = compareMonitorBenchmarks(before.slice(0, 2), after.slice(0, 2).reverse());
+    assert.deepEqual([...new Set(ordinary.rows.map(row => row.browser))], ['chromium', 'firefox']);
+    const text = formatMonitorComparison(ordinary);
+    assert.match(text, /either of the two engines/u);
+    assert.doesNotMatch(text, /webkit|Private Processor/u);
+    assert.throws(() => compareMonitorBenchmarks(before, after.slice(0, 2)), /no report of webkit/u);
+    assert.throws(() => compareMonitorBenchmarks(before.slice(0, 1), after.slice(0, 2)), /no report of firefox/u);
+    assert.throws(() => compareMonitorBenchmarks(before.slice(0, 2), trio({ run: 1 }).slice(0, 2)), /differ in computer/u);
+    assert.ok(compareMonitorBenchmarks(before, after).rows.some(row => row.browser === 'webkit'));
+  });
+
   test('flags a slower action in the one engine that has it, and never averages it away', () => {
     // The other two engines are much faster, so an average over all three would look like an improvement.
     const better: Edit = sample => sample.cold ? {} : { result: 10, settled: sample.saved === null ? 40 : 200, saved: sample.saved === null ? null : 160 };

@@ -432,6 +432,12 @@ replace, the portable accessibility, geometry and workflow tests.
 ### Measure an encrypted investigation
 
 Run one browser at a time against the built app on an otherwise idle computer.
+For both workspace and Monitor timings, start with Chromium on macOS and
+Windows, then check Firefox independently. On macOS also measure WebKit.
+It helps flag changes worth checking in Safari, but is not a substitute for
+a real device. On Windows omit the WebKit timing commands below. Its local
+build can still help diagnose a functional failure. Keep the cross-browser
+functional checks on all their usual platforms.
 The local fixture server blocks external collection. Lookup receives one
 synthetic response with populated registration, DNS, certificate and page data.
 
@@ -499,7 +505,7 @@ exit code.
 
 `npm run benchmark:monitor` times a saved list of 2,000 synthetic domains with
 13 checks in one browser at a time. Build first, close other heavy programs and
-run each engine by itself:
+run each engine by itself (skip the WebKit timing on Windows):
 
 ```sh
 npm run build
@@ -551,7 +557,9 @@ npm run benchmark:monitor -- --browser firefox --output ../monitor-times/before-
 npm run benchmark:monitor -- --browser webkit --output ../monitor-times/before-webkit.json
 ```
 
-Repeat the three runs with `after` in place of `before`, then compare them:
+Repeat with `after` in place of `before`, then compare the two sets. On
+Windows leave out the WebKit run and its filename on **both** sides.
+If you explicitly supply both WebKit reports, they are compared too.
 
 ```sh
 node tools/monitor-performance-comparison.mts \
@@ -564,9 +572,9 @@ refuses a missing or repeated browser, an incomplete report, a report that
 contradicts itself, fewer than 20 counted visits and one run given as both sides.
 It cannot tell whether a consistent report was edited.
 
-All six reports must match in list size, storage, counted visits, window height,
+All reports must match in list size, storage, counted visits, window height,
 computer, Node.js version and measurement method. Both reports of a browser must
-name the same browser version, and the three reports of a side the same build.
+name the same browser version, and all reports on one side the same build.
 The port and the output file are not compared. Each browser is compared only
 with itself, because an average would hide a slower one.
 
@@ -616,8 +624,8 @@ The less common commands below each have one narrow purpose:
 | `npm run frontend:loading-report` | Measure every route and check public/workspace isolation. Use `-- --json` to save measurements and `-- --compare=report.json` to show changes against an earlier report. |
 | `npm run benchmark:workflow` | Exercise the offline synthetic workflow benchmark. |
 | `npm run benchmark:workspace -- --browser chromium` | [Measure an encrypted investigation](#measure-an-encrypted-investigation), including backup import, an edit and saved data readback. |
-| `npm run benchmark:monitor -- --browser webkit` | Time the Monitor page of an existing production build in one local browser, with synthetic lists. See [Measure the Monitor page](#measure-the-monitor-page). |
-| `node tools/monitor-performance-comparison.mts --baseline FILE FILE FILE --candidate FILE FILE FILE` | Compare two saved sets of those reports, one of each browser, offline. See [Compare two Monitor measurements](#compare-two-monitor-measurements). |
+| `npm run benchmark:monitor -- --browser chromium` | Time the Monitor page of an existing production build in one local browser, with synthetic lists. See [Measure the Monitor page](#measure-the-monitor-page). |
+| `node tools/monitor-performance-comparison.mts --baseline FILE FILE [FILE] --candidate FILE FILE [FILE]` | Compare matched browser reports offline. See [Compare two Monitor measurements](#compare-two-monitor-measurements). |
 | `npm run technology:coverage-check` | Verify reviewed technology-signature coverage. |
 | `npm run unicode:confusables` | Audit the local confusable catalogue and labelled corpus. |
 | `npm run sources:health` | Compose retained-dataset and evaluation health offline; add `-- --strict` for maintenance enforcement. |
