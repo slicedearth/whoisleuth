@@ -138,6 +138,12 @@ export class BrowserLocalDataProvider {
   /** Larger packed documents that opened with the workspace and that nobody received yet. */
   #unread = new Map<string, CollectionSnapshot<unknown>>();
   #unreadTimer: ReturnType<typeof setTimeout> | undefined;
+  #readback: {
+    capture: CapturedLocalDataCollection;
+    opened: Promise<{ documents: unknown[] } | { cause: unknown }>;
+    committed: boolean;
+  } | undefined;
+  #readbackTimer: ReturnType<typeof setTimeout> | undefined;
   /** The stored version, and its sizes, of each locked document that a caller received and still holds. */
   #given = new WeakMap<object, Readonly<{ manifest: BrowserLocalCollectionManifest; sizes: unknown }>>();
 
@@ -665,6 +671,7 @@ export class BrowserLocalDataProvider {
   #forgetUnread(): void {
     clearTimeout(this.#unreadTimer);
     this.#unread.clear();
+    this.#dropReadback();
   }
 
   async close(): Promise<void> {
@@ -1038,6 +1045,18 @@ export class BrowserLocalDataProvider {
    * byte is read and checked again, and must be the same as when the document was verified. Otherwise it is decoded again.
    */
   async #firstRead<T>(definition: LocalDataCollectionDefinition<T>, capture: CapturedLocalDataCollection): Promise<MeasuredLocalDataDocument<T> | null> {
+    const next = this.#readback;
+    if (next?.committed && next.capture.manifest.collection === definition.id) {
+      this.#dropReadback();
+      if (!sameCapture(next.capture, capture)) return null;
+      await verifyLocalDataCapture(definition, capture, this.codec);
+      const result = await next.opened;
+      requireUsableCodec(this.codec);
+      if ('cause' in result) throw result.cause;
+      if (result.documents.length !== 1) throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'A browser-local snapshot is incomplete.');
+      const document = result.documents[0] as T;
+      return { document, ...takeLocalDataMeasurement(document) };
+    }
     const known = this.#unread.get(definition.id);
     if (!known) return null;
     this.#unread.delete(definition.id);
@@ -1046,6 +1065,27 @@ export class BrowserLocalDataProvider {
     requireUsableCodec(this.codec);
     const { document, measurement } = known;
     return { document: document as T, ...(measurement === undefined ? {} : { measurement }) };
+  }
+
+  /**
+   * Start decoding the proposed ciphertext while its transaction is in flight. Keep it for one
+   * immediate reread only, never as proof of a write. A decoding failure belongs to the reader.
+   */
+  #verifyDuringWrite(definition: AnyLocalDataCollectionDefinition, stored: CapturedLocalDataCollection) {
+    if (!definition.verifyReadback || !this.codec.sealed || this.codec.signal?.aborted || this.#readback
+      || stored.manifest.source !== 'application' || stored.manifest.serializedBytes < LOCAL_DATA_WORKER_MINIMUM_BYTES) return;
+    // Verification orders its own array, not the one being written.
+    const capture = { manifest: stored.manifest, records: [...stored.records] };
+    const opened = Promise.resolve().then(() => this.#decodeSnapshots([definition], [capture], this.codec))
+      .then(documents => ({ documents }), (cause: unknown) => ({ cause }));
+    const readback = { capture, opened, committed: false };
+    this.#readback = readback;
+    return readback;
+  }
+
+  #dropReadback() {
+    clearTimeout(this.#readbackTimer);
+    this.#readback = undefined;
   }
 
   async #commit(
@@ -1078,8 +1118,20 @@ export class BrowserLocalDataProvider {
     const manifests = new Map(collections.map(item => [item.manifest.collection, item.manifest]));
     try {
       const change = { expected, collections, binaries, createEmpty };
-      if (this.#indexedDb) await this.#indexedDb.commit(change, verified.map(item => item.capture), requireUnchangedSource);
-      else { requireUnchangedSource?.(); await this.#storageAdapter.commit(change); }
+      if (!this.#indexedDb) requireUnchangedSource?.();
+      const readback = collections.length === 1 && verified.length
+        ? this.#verifyDuringWrite(prepared[0]!.definition, collections[0]!) : undefined;
+      try {
+        if (this.#indexedDb) await this.#indexedDb.commit(change, verified.map(item => item.capture), requireUnchangedSource);
+        else await this.#storageAdapter.commit(change);
+        if (readback && this.#readback === readback) {
+          readback.committed = true;
+          this.#readbackTimer = setTimeout(() => this.#dropReadback(), 1_000);
+          (this.#readbackTimer as { unref?: () => void }).unref?.();
+        }
+      } finally {
+        if (readback && !readback.committed && this.#readback === readback) this.#dropReadback();
+      }
       return manifests;
     } catch (cause) {
       if (cause instanceof UnacknowledgedIndexedDbCommit) {

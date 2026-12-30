@@ -129,6 +129,7 @@ function watchlistVersionedRoot(raw: unknown): boolean {
 export const CASES_COLLECTION = Object.freeze({
   ...BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID.cases,
   ...LOCAL_DATA_DOCUMENT_READERS.cases,
+  verifyReadback: true,
   empty: () => [],
   // Recognise the retired unversioned list only so the provider can preserve
   // it and report the explicit retired-schema path; it is never normalised.

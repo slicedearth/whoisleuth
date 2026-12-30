@@ -81,6 +81,8 @@ type LocalDataCollectionMetadata = Readonly<{
   acceptsUnversionedLegacy?: boolean;
   maximumBytes: number;
   maximumRecords: number;
+  /** The view reads this collection immediately after a save. Scheduling hint only. */
+  verifyReadback?: boolean;
   /** About how many times its stored bytes an opened collection takes. It only decides where work runs. */
   openedSizeFactor?: number;
   /** What a saved format that is newer than `schemaVersion` closes. Without it, the whole workspace. */

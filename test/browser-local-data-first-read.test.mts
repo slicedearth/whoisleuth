@@ -9,6 +9,7 @@ import { prepareBrowserLocalDataContent } from '../frontend/src/lib/browser-loca
 import { decodeBrowserLocalDataSnapshots } from '../frontend/src/lib/browser-local-data-worker.ts';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { richBulkSessionStore } from './bulk-session-fixture.mts';
+import { caseStoreAtCapacity } from './workspace-backup-capacity-fixture.mts';
 import { reviewWatchlistStorage } from '../packages/workspace/watchlist-storage-review.mts';
 import type { WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import type { LocalDataCapture } from '../packages/workspace/local-data-storage.mts';
@@ -172,6 +173,92 @@ test('only the lists wait for their first reader, and other large collections ar
   assert.deepEqual(decoded.splice(0), ['cases', 'bulk_sessions']);
   await provider.readMany([...definitions]);
   assert.deepEqual(decoded, definitions.map(definition => definition.id));
+});
+
+const largeCases = () => caseStoreAtCapacity().cases.slice(0, 4);
+
+test('a large encrypted Case save starts verification before acknowledgement, and still rereads every stored record', async () => {
+  const { codec } = await unlock(), storage = new MemoryStorage();
+  let startsDuringCommit = 0;
+  const commit = storage.commit.bind(storage);
+  let pending = false, reads = 0;
+  const provider = new BrowserLocalDataProvider({ storageAdapter: storage, codec, decodeSnapshots: async (definitions, captured, used) => {
+    reads++;
+    if (pending) startsDuringCommit++;
+    return decodeLocalDataSnapshots(definitions, captured, used);
+  } });
+  await provider.initialize([CASES_COLLECTION]);
+  storage.commit = async change => {
+    pending = true;
+    await Promise.resolve();
+    await commit(change);
+    pending = false;
+  };
+  const records = largeCases(), expected = structuredClone(records);
+  assert.equal(await provider.update(CASES_COLLECTION, () => ({ document: records, result: 'saved' })), 'saved');
+  assert.equal(startsDuringCommit, 1);
+  const atCommit = reads;
+  records[0]!.tags.push('changed-by-caller');
+  const reread = await provider.read(CASES_COLLECTION);
+  assert.deepEqual(reread, expected);
+  assert.equal(reads, atCommit);
+  reread[0]!.notes.length = 0;
+  assert.deepEqual(await provider.read(CASES_COLLECTION), expected);
+  assert.equal(reads, atCommit + 1);
+});
+
+test('a newer encrypted Case write wins, and an altered record is not hidden by a matching manifest', async () => {
+  const { codec } = await unlock(), storage = new MemoryStorage();
+  const writer = new BrowserLocalDataProvider({ storageAdapter: storage, codec });
+  const other = new BrowserLocalDataProvider({ storageAdapter: storage, codec });
+  await writer.initialize([CASES_COLLECTION]);
+  await other.initialize([CASES_COLLECTION]);
+  await writer.update(CASES_COLLECTION, () => ({ document: largeCases(), result: null }));
+  await other.update(CASES_COLLECTION, current => {
+    current[1]!.tags = ['from-other-tab'];
+    return { document: current, result: null };
+  });
+  const saved = await writer.read(CASES_COLLECTION);
+  assert.deepEqual(saved[1]!.tags, ['from-other-tab']);
+  const records = storage.held.get('cases')!.records;
+  records[0] = { ...records[0]!, payload: '!' + records[0]!.payload.slice(1) };
+  await assert.rejects(other.read(CASES_COLLECTION), (cause: unknown) =>
+    cause instanceof BrowserLocalDataError && cause.code === 'LOCAL_DATA_INTEGRITY');
+});
+
+test('a failed verification is a read failure, not a failed save or a reason to write the change again', async () => {
+  const { codec } = await unlock(), storage = new MemoryStorage();
+  const failure = new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'Unreadable fixture');
+  let fail = true;
+  const provider = new BrowserLocalDataProvider({ storageAdapter: storage, codec, decodeSnapshots: async (definitions, captured, used) => {
+    if (fail && captured[0]!.records.length) throw failure;
+    return decodeLocalDataSnapshots(definitions, captured, used);
+  } });
+  await provider.initialize([CASES_COLLECTION]);
+  storage.commits = 0;
+  const document = largeCases();
+  assert.equal(await provider.update(CASES_COLLECTION, () => ({ document, result: 'saved' })), 'saved');
+  fail = false;
+  await assert.rejects(provider.read(CASES_COLLECTION), error => error === failure);
+  assert.deepEqual(await provider.read(CASES_COLLECTION), document);
+  assert.equal(storage.commits, 1);
+});
+
+test('a rejected Case write leaves no readback, and locking before acknowledgement clears an in-flight one', async () => {
+  const unlocked = await unlock(), storage = new MemoryStorage();
+  const provider = new BrowserLocalDataProvider({ storageAdapter: storage, codec: unlocked.codec });
+  await provider.initialize([CASES_COLLECTION]);
+  const commit = storage.commit.bind(storage), save = () => provider.update(CASES_COLLECTION, () => ({ document: largeCases(), result: 'saved' }));
+  const refusal = new BrowserLocalDataError('LOCAL_DATA_QUOTA', 'Write refused');
+  storage.commit = async () => { throw refusal; };
+  await assert.rejects(save(), cause => cause === refusal);
+  assert.deepEqual(await provider.read(CASES_COLLECTION), []);
+  storage.commit = async change => { await commit(change); unlocked.lock(); };
+  assert.equal(await save(), 'saved');
+  await assert.rejects(provider.read(CASES_COLLECTION), BrowserLocalDataError);
+  const fresh = new BrowserLocalDataProvider({ storageAdapter: storage, codec: (await unlock()).codec });
+  await fresh.initialize([CASES_COLLECTION]);
+  assert.deepEqual(await fresh.read(CASES_COLLECTION), largeCases());
 });
 
 test('the document that opened with a workspace is dropped by a lock, by closing and after 30 seconds', async context => {
