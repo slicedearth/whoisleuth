@@ -39,6 +39,27 @@ they do not protect an open console. See the
 [browser-local data](browser-local-data.md) for migration, concurrency, quota,
 recovery and deletion.
 
+## Compare two backup files before you restore
+
+Under **Import existing work** on a new Dashboard, or **Back up or move saved work**
+when returning, choose **Compare two backups**. Select
+A and B, enter a passphrase for each encrypted copy, then **Compare files**.
+The order is yours. This does not read the current workspace for comparison,
+merge records or check the bodies of original files.
+
+- **Same** ignores only section export times and object key order. Array
+  order and recorded observation times still matter. Clear **Hide identical
+  sections** to inspect all the counts.
+- **Different** can mean the same number of records with edited values.
+  Check the exact Case IDs and Watchlist names listed below the sections.
+  “Only A” does not mean a record was deleted from B.
+- **Not comparable** means the section was unavailable or unsupported.
+  **Different formats** means the saved versions differ. Neither establishes
+  a change to the underlying evidence.
+
+Check the required originals separately and use **Review backup file** for a
+merge preview or a recovery rehearsal. Close the comparison to clear it.
+
 ## Reports, imports and exports
 
 To import existing reconnaissance results, choose the dnsx or httpx format. The

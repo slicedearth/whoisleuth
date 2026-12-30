@@ -6,6 +6,7 @@
   import BrowserStorageHealth from './BrowserStorageHealth.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import WorkspaceRecovery from './WorkspaceRecovery.svelte';
+  import WorkspaceBackupComparison from './WorkspaceBackupComparison.svelte';
   import WorkspaceBackupFileCheck from './WorkspaceBackupFileCheck.svelte';
   import WorkspaceCaseMergeReview from './WorkspaceCaseMergeReview.svelte';
   import WorkspaceRecordMergeReview from './WorkspaceRecordMergeReview.svelte';
@@ -48,6 +49,7 @@
   let selectedIds=$state<string[]>([]);
   let message=$state('');
   let busy=$state(false);
+  let comparing = $state(false);
   let showEncryptionForm=$state(false);
   let exportPassphrase=$state('');
   let confirmPassphrase=$state('');
@@ -289,9 +291,15 @@
     </div>
     <div class="top-actions toolbar">
       {#if !importOnly}<button class="primary" type="button" onclick={()=>{if(showEncryptionForm)closeEncryptionForm();else showEncryptionForm=true;}} aria-expanded={showEncryptionForm} aria-controls={showEncryptionForm?'workspace-encryption-form':undefined} disabled={busy}>Download encrypted backup</button>{/if}
+      {#if !showEncryptionForm && !preview && !encryptedImportValue}
+        <button type="button" class="btn" aria-expanded={comparing} disabled={busy} onclick={() => comparing = !comparing}>
+          {comparing ? 'Close comparison' : 'Compare two backups'}
+        </button>
+      {/if}
       <label class={['btn file-btn', { disabled: busy }]}>Review backup file<input type="file" accept="application/json,.json" onchange={chooseFile} disabled={busy}></label>
     </div>
   </header>
+  {#if comparing && !showEncryptionForm && !preview && !encryptedImportValue && !busy}<WorkspaceBackupComparison />{/if}
   <BrowserWorkspaceIndicator destination />
   {#if !importOnly && !localApplication}<BrowserStorageHealth {preparedAt} />{/if}
   {#if !importOnly && localApplication}<WorkspaceStorageFootprint />{/if}

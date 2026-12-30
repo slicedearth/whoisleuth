@@ -1,4 +1,5 @@
 import { BROWSER_LOCAL_COLLECTIONS } from './browser-local-data-definitions.ts';
+import type { BackupComparison, BackupPair } from './analysis/workspace-backup-comparison.ts';
 import {
   BrowserLocalDataError,
   MAX_LOCAL_DATA_COLLECTIONS,
@@ -45,6 +46,7 @@ export type LocalDataEditOutcome =
   | Readonly<{ kind: 'packed'; content: PackedLocalDataCollection }>
   | Readonly<{ kind: 'prepared'; content: PreparedLocalDataContent }>;
 export type LocalDataWorkerRequest =
+  | Readonly<{ kind: 'compare-backups'; files: BackupPair }>
   | Readonly<{ kind: 'decode'; input: LocalDataDecodeRequest }>
   | Readonly<{ kind: 'read'; collections: readonly OpenedLocalDataCollection[] }>
   | Readonly<{ kind: 'pack' | 'prepare'; collection: string; input: unknown; update?: boolean }>
@@ -52,6 +54,7 @@ export type LocalDataWorkerRequest =
   | Readonly<{ kind: 'measure'; collection: string; captured: CapturedLocalDataCollection } | { kind: 'measure'; collection: string; opened: OpenedLocalDataCollection }>
   | Readonly<{ kind: 'import-profiles'; current: readonly BrandProfile[]; file: Blob; nowIso: string }>;
 export type LocalDataWorkerResponse = LocalDataDecodeResponse
+  | Readonly<{ kind: 'backups-compared'; result: BackupComparison }>
   | Readonly<{ kind: 'read'; collections: readonly ReadLocalDataCollection[] }>
   | Readonly<{ kind: 'packed'; collection: string; content: PackedLocalDataCollection }>
   | Readonly<{ kind: 'prepared'; collection: string; content: PreparedLocalDataContent }>
@@ -132,6 +135,10 @@ async function measureCollection(request: Extract<LocalDataWorkerRequest, { kind
 export async function runLocalDataWorkerRequest(request: LocalDataWorkerRequest): Promise<LocalDataWorkerResponse> {
   try {
     switch (request?.kind) {
+      case 'compare-backups': {
+        const { compareBackupFiles } = await import('./analysis/workspace-backup-comparison.ts');
+        return { kind: 'backups-compared', result: await compareBackupFiles(request.files) };
+      }
       case 'decode': return await decodeLocalDataWorkerRequest(request.input);
       case 'read': return { kind: 'read', collections: await readOpenedCollections(request.collections) };
       case 'pack': {

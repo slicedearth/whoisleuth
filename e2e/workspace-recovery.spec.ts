@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { currentBrowserLocalDocument, migrateLegacyBrowserData, readBrowserLocalCollection, expectNoHorizontalOverflow, useTheme } from './helpers';
+import { openDashboardSecondaryWorkspaces, currentBrowserLocalDocument, migrateLegacyBrowserData, readBrowserLocalCollection, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { directoryRows, namedDatabase, openManager, SELECTION } from './browser-workspace-fixtures';
 import { downloadWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
 import { openImageReview } from './case-image-fixtures';
@@ -26,6 +26,72 @@ async function review(page: Page, content: string) {
   await expect(panel(page).locator(':scope > summary')).toBeVisible();
   await panel(page).locator(':scope > summary').click();
 }
+test('compare two backups without importing, including a failed replacement and an encrypted copy', async ({page}, testInfo) => {
+  const first = { ...createCase({domain: 'desk.example'}, NOW), id: 'first-record' };
+  const a = await buildWorkspaceArchive({cases: [first]}, {generatedAt: NOW});
+  const b = await buildWorkspaceArchive({cases: [{...first, id: 'second-record'}]}, {generatedAt: NOW});
+  const encrypted = await encryptWorkspaceArchive(b, PASSWORD);
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: /Import existing work/u }).click();
+  const archive = workspaceArchiveRegion(page);
+  const button = archive.getByRole('button', { name: 'Compare two backups' });
+  await button.click();
+  await expect(archive.getByLabel('File A', { exact: true })).toBeVisible();
+
+  const saved = { ...createCase({ domain: 'existing.example' }, NOW), id: 'keep-me' };
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [saved] }),
+  }, { clearStorage: true, destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  await button.press('Enter');
+  const region = archive.getByRole('region', { name: 'Compare two backups' });
+  const choose = (side: string, value: unknown) => region.getByLabel('File ' + side, {exact: true}).setInputFiles({
+    name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)),
+  });
+  await choose('A', a);
+  await choose('B', encrypted);
+  const phrase = region.getByLabel('Passphrase B', {exact: false});
+  await phrase.fill(PASSWORD);
+  const compare = region.getByRole('button', {name: 'Compare files'});
+  await compare.press('Enter');
+  const changes = region.getByRole('list', {name: 'Changed records'});
+  await expect(changes.getByRole('listitem')).toHaveCount(2);
+  await expect(changes).toContainText('first-record');
+  await expect(changes).toContainText('second-record');
+  await expect(region.getByText('Neither backup requires original files.')).toBeVisible();
+  await expect(phrase).toHaveValue('');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({width, height: 844});
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({page}).include('[aria-label="Compare two backups"]').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) {
+      await region.getByLabel('Hide identical sections').evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: testInfo.outputPath(`compare-${width}.png`) });
+    }
+  }
+  await region.getByLabel('Hide identical sections').uncheck();
+  await expect(region.getByRole('list', {name: 'Backup sections compared'}).getByRole('listitem')).toHaveCount(a.manifest.sectionCount);
+  await phrase.fill('different backup passphrase');
+  await compare.click();
+  await expect(region.getByRole('alert')).toContainText('Could not check backup B');
+  await expect(changes).toHaveCount(0);
+  await choose('B', a);
+  await compare.click();
+  await expect(region.getByRole('status')).toContainText(`${a.manifest.sectionCount} of ${a.manifest.sectionCount}`);
+  await region.getByLabel('File A', { exact: true }).setInputFiles([]);
+  await expect(compare).toBeDisabled();
+  await expect(region.getByRole('list', { name: 'Backup sections compared' })).toHaveCount(0);
+  await choose('A', a);
+  await expect(compare).toBeEnabled();
+  await region.getByRole('button', {name: 'Clear files'}).click();
+  await expect(compare).toBeDisabled();
+  await archive.getByRole('button', {name: 'Close comparison'}).click();
+  await expect(region).toHaveCount(0);
+  const { content } = await downloadWorkspaceArchive(page);
+  expect(JSON.parse(content).sections.cases.cases.map(({ id }: { id: string }) => id)).toEqual([saved.id]);
+});
+
 async function start(page: Page, name = 'Recovery fixture', encrypted = false) {
   const recovery = panel(page);
   await recovery.getByLabel('Rehearsal workspace name', { exact: true }).fill(name);

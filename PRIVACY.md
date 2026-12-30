@@ -1420,6 +1420,11 @@ encrypted one. Leaving the workspace unchanged keeps its saved data as it is. Th
 local application offers no download here. Its folder copy is as readable as the
 original folder.
 
+Comparing two workspace backups reads only the two files you choose. A local
+worker checks each file and returns section counts, record differences by
+Case ID or Watchlist name and counts of required originals. Nothing is
+imported, saved or sent. Close the comparison to clear it.
+
 The backup file check reads only selected originals or evidence packages and
 keeps matches by digest and byte length in the open preview. It does not write
 files or create, restore or change a workspace.
