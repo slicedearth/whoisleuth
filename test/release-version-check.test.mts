@@ -622,7 +622,8 @@ describe('CLI records and release tags', () => {
 
       for (const file of [recordFile('2.14.0'), recordFile('3.0.0'), recordFile('3.1.0'), exchange]) {
         const original = await readFile(path.join(directory, file), 'utf8'), named = file.replaceAll('.', '\\.');
-        await writeFile(path.join(directory, file), original.replace('}', ' }'));
+        // Leading whitespace leaves the JSON value intact but changes the released bytes.
+        await writeFile(path.join(directory, file), ' ' + original);
         await refuses(directory, '3.1.2', new RegExp(`^${named} was changed since release v3\\.`, 'u'));
         await rm(path.join(directory, file));
         await refuses(directory, '3.1.2', new RegExp(`^${named} is missing since release v3\\.`, 'u'));
@@ -633,6 +634,7 @@ describe('CLI records and release tags', () => {
         await rm(path.join(directory, file));
         await writeFile(path.join(directory, file), original);
       }
+      assert.equal(inspectPublicCompatibilityVersion(directory, '3.1.2'), '3.1.1');
       // Committing the loss does not hide it.
       await rm(path.join(directory, 'test/fixtures'), { recursive: true });
       commit(directory, 'Lose the fixtures');

@@ -133,7 +133,9 @@ async function play(origin: '2.14' | 'new', steps: readonly Step[], claims: Read
   const tabs: [Tab, Tab] = [{ service: openTab(storage), state: 'closed', review: null }, { service: openTab(storage), state: 'closed', review: null }];
 
   /** What a tab may do with a section now. A closed tab looks at the workspace again each time, as the console does. */
-  const access = (tab: Tab, section: 'watchlists' | 'other'): 'open' | 'review' | 'closed' | 'unconfirmed' => {
+  const access = (tab: Tab, section: 'watchlists' | 'other', firstOperation: 'read' | 'update' = 'read'): 'open' | 'review' | 'closed' | 'unconfirmed' => {
+    // An unconfirmed tab must reload before writing. A separate read can still encounter a newer format first.
+    if (firstOperation === 'update' && tab.state === 'unconfirmed') return 'unconfirmed';
     // An open tab meets the later format when it next uses that section. Everything else is asked in a tab that opened after it.
     if (format === 10 && section === 'other' && tab.state === 'ready') Object.assign(tab, { service: openTab(storage), state: 'closed' });
     if (tab.state === 'closed') {
@@ -199,15 +201,28 @@ async function play(origin: '2.14' | 'new', steps: readonly Step[], claims: Read
         const plan = planWatchlistUpdate(await tab!.service.read('watchlists'), name, [rowOf(domain, source, registrar, hour, step.clock)], 'fast', 'merge');
         return tab!.service.update('watchlists', current => ({ document: applyReviewedWatchlistUpdate(current, plan, at(now)).watchlists, result: null }));
       };
-      // A member keeps its dated evidence: neither an older check nor one without any time takes its place.
-      if (may === 'open' && known && (step.clock === 'undated' || hour < list!.latest || hour <= known.hour)) {
+      // A save dates the history event, not an undated member. Only a member with its own time can lose it.
+      const outOfOrder = known && (step.clock === 'undated'
+        ? known.clock !== 'undated'
+        : hour < list!.latest || hour <= known.hour);
+      const repeated = known && known.clock !== 'undated' && step.clock !== 'undated'
+        && hour === known.hour && registrar === known.registrar;
+      if (may !== 'open') await refused(save(), may, label);
+      else if (repeated && (known.clock === 'receipt' || step.clock === 'observed')) {
+        // Identical evidence is a no-op, so there is no commit to interrupt.
+        await save();
+      } else if (!repeated && outOfOrder) {
         await assert.rejects(save(), /newer check|same check time|time is unavailable/u, label);
         happened.add(step.clock === 'undated' ? 'refused: undated check' : 'refused: older check');
-      } else if (may === 'unconfirmed' || may !== 'open') await refused(save(), may, label);
-      else {
+      } else {
         const other = step.fault === 'same list first' && list ? name : 'Other list', fault = step.fault === 'same list first' && !list ? 'other list first' : step.fault;
         const [otherDomain, otherRegistrar] = [`other-${index}.example`, `Registrar ${++serial}`];
-        await write(tab!, save, fault, () => { recordCheck(name, domain, source, registrar, step.clock === 'undated' ? now : hour, step.clock); slots[step.list] = name; }, label, async () => {
+        await write(tab!, save, fault, () => {
+          // A repeated answer may supply the receipt marker missing from an earlier copy.
+          if (repeated) known.clock = 'receipt';
+          else recordCheck(name, domain, source, registrar, step.clock === 'undated' ? now : hour, step.clock);
+          slots[step.list] = name;
+        }, label, async () => {
           await openTab(storage).update('watchlists', current => ({ result: null, document: applyReviewedWatchlistUpdate(current,
             planWatchlistUpdate(current, other, [rowOf(otherDomain, 'rdap', otherRegistrar, now, 'observed')], 'fast', 'merge'), at(now)).watchlists }));
           recordCheck(other, otherDomain, 'rdap', otherRegistrar, now, 'observed');
@@ -216,12 +231,12 @@ async function play(origin: '2.14' | 'new', steps: readonly Step[], claims: Read
         writes = fault !== 'no space';
       }
     } else if (step.do === 'delete list') {
-      const may = access(tab!, 'watchlists'), name = slots[step.list];
+      const may = access(tab!, 'watchlists', 'update'), name = slots[step.list];
       const remove = () => tab!.service.update('watchlists', ({ [name ?? '']: _removed, ...rest }) => ({ document: rest, result: null }));
       if (may !== 'open') await refused(remove(), may, label);
       else if (name) { await write(tab!, remove, 'none', () => { lists.delete(name); slots[step.list] = null; }, label); writes = true; }
     } else if (step.do === 'add Case' || step.do === 'decide') {
-      const may = access(tab!, 'other'), id = cases.length, next = step.do === 'decide' ? decisionOf(step.disposition, now) : null;
+      const may = access(tab!, 'other', 'update'), id = cases.length, next = step.do === 'decide' ? decisionOf(step.disposition, now) : null;
       const save = (): Promise<unknown> => next ? tab!.service.update('analyst_review_state', document => ({ document: decide(document, next), result: null }))
         : tab!.service.update('cases', current => ({ document: [...current, caseRecord(id)], result: null }));
       if (may !== 'open') await refused(save(), may, label);
@@ -305,7 +320,7 @@ async function play(origin: '2.14' | 'new', steps: readonly Step[], claims: Read
       happened.add(`imported elsewhere${file.withoutHistory ? ' without history' : ''}`);
     } else if (step.do === 'import') {
       if (!file) continue;
-      const may = access(tab!, 'watchlists'), { withoutHistory, lists: held } = file, document = parseWatchlistExport(file.text) as Json;
+      const may = access(tab!, 'watchlists', 'update'), { withoutHistory, lists: held } = file, document = parseWatchlistExport(file.text) as Json;
       const part = withoutHistory || step.part === 'newer file' ? step.part : 'none';
       if (part === 'newer file') document.version += 1;
       else if (part !== 'none') document.capabilities.push({ id: 'colour-groups', version: 1, required: part === 'required', counts: { groups: index } });
@@ -345,6 +360,39 @@ async function play(origin: '2.14' | 'new', steps: readonly Step[], claims: Read
   }
   return happened;
 }
+
+test('a later save cannot date an undated member or replace dated evidence with an undated check', async () => {
+  const check = { do: 'check', tab: 0, list: 0, member: 1, changed: false, clock: 'undated', when: 'later', fault: 'none' } as const;
+  for (const clock of ['observed', 'receipt'] as const) {
+    const events = await play('new', [
+      { do: 'reopen', tab: 0 }, check, check, { do: 'export', tab: 0 },
+      { do: 'reopen', tab: 1 }, { ...check, tab: 1, clock }, { ...check, changed: true },
+      { do: 'reopen', tab: 0 }, { do: 'export', tab: 0 },
+    ]);
+    assert.ok(events.has('refused: undated check'));
+  }
+});
+
+test('after a lost reply a direct write needs a reload, but a preview first meets the newer list format', async () => {
+  const check = { do: 'check', tab: 0, list: 0, member: 0, changed: false, clock: 'observed', when: 'later', fault: 'none' } as const;
+  const events = await play('new', [
+    { do: 'reopen', tab: 0 }, check, { do: 'add Case', tab: 0, fault: 'lost answer' },
+    { do: 'later version saves lists' }, check, { do: 'delete list', tab: 0, list: 0 },
+    { do: 'reopen', tab: 0 }, { do: 'delete list', tab: 0, list: 0 },
+  ]);
+  assert.ok(events.has('refused: unconfirmed'));
+  assert.ok(events.has('refused: closed'));
+});
+
+test('replaying an earlier member adds no event, preserves a receipt and refuses a different answer', async () => {
+  const first = { do: 'check', tab: 0, list: 1, member: 0, changed: false, clock: 'observed', when: 'later', fault: 'none' } as const;
+  const earlier = { ...first, member: 1, when: 'earlier' } as const;
+  await play('new', [
+    { do: 'reopen', tab: 0 }, first, earlier, earlier,
+    { ...earlier, clock: 'receipt' }, earlier, { ...earlier, changed: true },
+    { do: 'export', tab: 0 }, { do: 'reopen', tab: 1 },
+  ]);
+});
 
 const tab = fc.constantFrom<Slot[]>(0, 1);
 const generatedStep: fc.Arbitrary<Step> = fc.oneof(
