@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import type { InvestigationTemplate } from '#lib/investigation-templates.ts';
+  import { closedSectionStatus } from '#lib/local-context-load.ts';
   let { record }: { record: CaseRecord } = $props();
   let selected = $state('');
   let templates = $state<InvestigationTemplate[]>([]);
@@ -34,7 +36,7 @@
   {:else}
     <label class="field">Saved lesson<select bind:value={selected}><option value="">Select one note</option>{#each record.notes as note}<option value={note.id}>{note.createdAt.slice(0, 10)} · {note.body.slice(0, 90)}</option>{/each}</select></label>
     {#if lesson}<blockquote>{lesson.body}</blockquote>{/if}
-    {#if loadState === 'unavailable'}<p role="status">Saved templates could not be loaded.</p><button type="button" class="btn" onclick={load}>Retry loading templates</button>
+    {#if loadState === 'unavailable'}{const closed = $derived(closedBrowserLocalCollection('investigation_templates'))}<p role="status">Saved templates could not be loaded. {closed ? closedSectionStatus([closed]) : ''}</p>{#if !closed}<button type="button" class="btn" onclick={load}>Retry loading templates</button>{/if}
     {:else if loadState === 'loading'}<p role="status">Loading saved templates.</p>
     {:else if lesson && manager}{const Manager = $derived(manager)}<Manager {templates} {loadState} onchange={next => { templates = next; }} lessonSource={{ identity: `${record.id}:${lesson.id}`, body: lesson.body }} />{/if}
   {/if}

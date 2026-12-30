@@ -8,6 +8,7 @@
   import { currentBrowserWorkspaceId } from '#lib/browser-workspace-context.ts';
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '#lib/appearance.ts';
 import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { registerAnalystUndo } from '#lib/analyst-undo.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import { CalibrationExportWorkspace } from '#lib/controllers/calibration-export-workspace.ts';
@@ -889,7 +890,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {:else}
     <LocalCollectionState state={casesSourceState}
       loadingTitle="Opening saved cases" loadingDetail="Reading case records from this workspace."
-      title="Cases unavailable" detail="Saved cases could not be read, so the count, empty state, imports, and mutations remain unavailable. Reload to retry without overwriting unknown saved work." />
+      title="Cases unavailable" detail={`Saved cases could not be read, so the count, empty state, imports, and mutations remain unavailable. ${unavailableNextStep(['cases'], () => 'Reload to retry without overwriting unknown saved work.')}`} />
   {/if}
 </section>
 

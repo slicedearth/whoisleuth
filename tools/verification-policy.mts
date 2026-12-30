@@ -594,6 +594,7 @@ export function createVerificationRules(
         'test/browser-local-data-provider.test.mts',
         'test/browser-local-data-service.test.mts',
         'test/workspace-import-failure.test.mts',
+        'test/workspace-newer-section.test.mts',
         'test/workspace-rollback.test.mts',
         'test/workspace-upgrade.test.mts',
       ),

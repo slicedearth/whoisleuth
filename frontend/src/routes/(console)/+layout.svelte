@@ -644,6 +644,10 @@
     <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} {@attach node => keepFocusBelow(node, () => consoleHeader, () => mobileBar).destroy} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
       <div class="console-top">
         <p class="sr-only" role="note" aria-label="Current task">{currentTask}</p>
+        {#if localData.state === 'ready' && localData.initialization.readOnly}
+          <DeferredSurface load={() => import('#lib/components/WorkspaceReadOnlyNotice.svelte')} props={{ access: localData.initialization.readOnly }}
+            loadingLabel="This workspace is open read-only." unavailableLabel="This workspace is open read-only, because a newer version saved a part of it. The details could not be loaded." />
+        {/if}
         {#if showCaseContext && selectedCaseId}
           <section inert={comparing} class="console-context" aria-label="Current investigation context">
             <DeferredSurface load={() => import('#lib/components/SelectedCaseContext.svelte')} props={{caseId:selectedCaseId,compact:true}} loadingLabel="Reading selected case…" unavailableLabel="Selected case context could not be loaded." />

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { INVESTIGATION_ENTITY_LABELS as typeLabels } from '../../../../packages/investigation/investigation-entity.mts';
   import { onMount, tick } from 'svelte';
   import Pagination from './Pagination.svelte';
@@ -20,6 +22,7 @@
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
 
   let { query }: { query: string } = $props();
+  const sources = ['cases', 'campaigns', 'brand_profiles', 'relationship_observations'] as const;
   let loadState = $state<'loading' | 'ready' | 'unavailable'>('loading');
   let session = $state.raw<InvestigationSearchSession | null>(null);
   let pageSelection = $state({ query: '', page: 1 });
@@ -115,9 +118,9 @@
   <p class="state" role="status">Reading bounded saved context from this browser…</p>
 {:else if loadState === 'unavailable'}
   <div class="state unavailable" role="alert">
-    <p>{moduleUnavailable ? 'The saved-context module is unavailable.' : 'Saved context could not be prepared. No saved records were changed. Reload the page to retry.'}</p>
+    <p>{moduleUnavailable ? 'The saved-context module is unavailable.' : `Saved context could not be prepared. No saved records were changed. ${unavailableNextStep(sources, () => 'Reload the page to retry.')}`}</p>
     {#if moduleUnavailable}<small>{DEFERRED_MODULE_RECOVERY_DETAIL}</small>{/if}
-    <button class="btn" type="button" onclick={reloadDeferredModulePage}>Reload page</button>
+    {#if moduleUnavailable || !sources.every(closedBrowserLocalCollection)}<button class="btn" type="button" onclick={reloadDeferredModulePage}>Reload page</button>{/if}
   </div>
 {:else if queryError}
   <p class="state unavailable" role="alert">{queryError}</p>

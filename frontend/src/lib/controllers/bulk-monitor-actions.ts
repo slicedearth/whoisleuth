@@ -1,4 +1,5 @@
 import { bulkMonitorRecord, type ScanMode, type ScanResult } from '../analysis/bulk-result-model.ts';
+import { unavailableNextStep } from '../local-context-load.ts';
 import { shortenedText, type ReviewedWatchlistUpdate } from '../../../../packages/workspace/watchlist-storage-review.mts';
 
 export type BulkMonitorScope = 'all' | 'selected' | 'row';
@@ -38,7 +39,7 @@ export class BulkMonitorActions {
     const rejected = (status: string) => ({ status, clearName: false });
     if (scope === 'row' && rows.length !== 1) return rejected('The current review row is no longer available.');
     if (!name) return rejected('Enter a watchlist name.');
-    if (!profileReady) return rejected('Brand Profile context is unavailable, so trusted and allowlisted exclusions are inconclusive. Reload before saving these results to Monitor.');
+    if (!profileReady) return rejected(`Brand Profile context is unavailable, so trusted and allowlisted exclusions are inconclusive. ${unavailableNextStep(['brand_profiles'], () => 'Reload before saving these results to Monitor.')}`);
     const blocked = rows.filter(row => row.saved.profileContext.sourceState !== 'ready').length;
     if (blocked) return rejected(`Nothing was saved. ${blocked} ${scope === 'selected' ? 'selected' : 'target'} row${blocked === 1 ? ' has' : 's have'} unevaluated Brand Profile context, so this Monitor update was blocked atomically until every target is rescanned.`);
     const findings = rows.filter(row => !row.trusted);

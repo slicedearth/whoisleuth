@@ -18,7 +18,7 @@
   import { investigationStoreLabels } from '#lib/analysis/investigation-search-labels.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
 
-  let { session, loadError = '', compact = false, refreshing = false, selectedFile = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; compact?: boolean; refreshing?: boolean; selectedFile?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
+  let { session, loadError = '', canReload = true, compact = false, refreshing = false, selectedFile = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; canReload?: boolean; compact?: boolean; refreshing?: boolean; selectedFile?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
   let queryInput = $state<HTMLInputElement>();
   const instanceId = $props.id();
   onMount(() => { if (compact) queryInput?.focus(); });
@@ -176,7 +176,7 @@
     <summary aria-live="polite">{loadError || (index && index.state !== 'ready') ? 'Search unavailable' : sourceWarnings.length || index?.truncated ? 'Search incomplete' : 'Search details'}</summary>
   {#if loadError}
     <p class="state-row error" role="alert">{loadError}</p>
-    <button class="btn" type="button" onclick={reloadDeferredModulePage}>Reload page</button>
+    {#if canReload}<button class="btn" type="button" onclick={reloadDeferredModulePage}>Reload page</button>{/if}
   {:else if !index}
     <p class="state-row" role="status">Preparing saved-work search.</p>
   {:else if index.state !== 'ready'}
@@ -228,7 +228,7 @@
     {#if !index && !loadError}
       <p class="result-status" role="status">Preparing saved-work search.</p>
     {:else if loadError || index?.state !== 'ready'}
-      <p class="result-status error" role="alert">Search is unavailable. Open search details to review the error and retry.</p>
+      <p class="result-status error" role="alert">Search is unavailable. Open search details to review the error{canReload ? ' and retry' : ''}.</p>
     {:else if queryError}
       <p class="result-status error" role="alert">{queryError}</p>
       <button class="btn" type="button" onclick={reloadDeferredModulePage}>Reload page</button>

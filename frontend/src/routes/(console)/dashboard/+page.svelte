@@ -17,7 +17,8 @@
   import DashboardAttentionSummary from '#lib/components/DashboardAttentionSummary.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import type { SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
-  import { readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { closedBrowserLocalCollection, readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import type { BrowserLocalCollectionDocumentMap } from '#lib/browser-local-data-definitions.ts';
   import { caseFollowUps } from '../../../../../packages/cases/case-follow-ups.mts';
   import { reviewClock } from '#lib/review-clock.ts';
@@ -78,7 +79,7 @@
   let counts = $state<LocalCounts>({ cases: null, watchlists: null, profiles: null });
   let summaryPending = $state(true);
   let summaryError = $state('');
-  let summaryRecovery = $state<'read' | 'reload'>('read');
+  let summaryRecovery = $state<'read' | 'reload' | null>('read');
   let secondaryOpen = $state(false);
   let firstUseTool = $state<'guide' | 'import' | ''>('');
   let savedFileOpenRequest = $state.raw<SavedFileOpenRequest>();
@@ -138,14 +139,17 @@
       profiles: documents.has('brand_profiles') ? profiles.length : null,
     };
     let nextError = '';
-    let nextRecovery: 'read' | 'reload' = 'read';
+    let nextRecovery: 'read' | 'reload' | null = 'read';
     let nextAttention: DashboardAttentionSummaryModel | null = null;
     let nextAttentionUnavailable = false;
     let nextTime: number | null = null;
-    if (sourceStates.some(state => state.status === 'unavailable')) {
-      nextError = nextWorkspaceState === 'unavailable'
+    const unavailable = DASHBOARD_REQUIRED_COLLECTION_IDS.filter(collection => !retainedCounts.has(collection));
+    if (unavailable.length) {
+      // Reading a closed section again cannot open it, so only a failed read is offered another attempt.
+      nextRecovery = unavailable.every(closedBrowserLocalCollection) ? null : 'read';
+      nextError = unavailableNextStep(unavailable, () => nextWorkspaceState === 'unavailable'
         ? 'One or more required saved collections are unavailable. WHOISleuth cannot classify this workspace as empty.'
-        : 'Some saved collections are unavailable. Available saved work is still shown below.';
+        : 'Some saved collections are unavailable. Available saved work is still shown below.');
     }
     if (nextWorkspaceState === 'returning') {
       if (ANALYST_REVIEW_REQUIRED_COLLECTION_IDS.some((source) => !documents.has(source))) {
@@ -358,7 +362,7 @@
   </div>
 </form>
 {#if workspaceMutationStatus}<p class="workspace-mutation-status" role="status" aria-live="polite" aria-atomic="true">{workspaceMutationStatus}</p>{/if}
-{#if summaryError}<div class="summary-error"><p role="status">{summaryError}</p>{#if summaryRecovery === 'reload'}<p>Reloading clears unsaved form edits.</p>{/if}<button id="refresh-dashboard-summary" class="btn" type="button" disabled={summaryPending} onclick={retryLocalSummary}>{summaryRecovery === 'reload' ? 'Reload review tools' : 'Refresh saved-work summary'}</button></div>{/if}
+{#if summaryError}<div class="summary-error"><p role="status">{summaryError}</p>{#if summaryRecovery === 'reload'}<p>Reloading clears unsaved form edits.</p>{/if}{#if summaryRecovery}<button id="refresh-dashboard-summary" class="btn" type="button" disabled={summaryPending} onclick={retryLocalSummary}>{summaryRecovery === 'reload' ? 'Reload review tools' : 'Refresh saved-work summary'}</button>{/if}</div>{/if}
 
 {#if summaryPending && workspaceState !== 'loading'}<p role="status">Refreshing the saved-work summary…</p>{/if}
 {#if summaryPending && workspaceState === 'loading'}

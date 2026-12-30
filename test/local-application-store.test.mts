@@ -14,6 +14,7 @@ import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_DRAFTS_COLLECTION, SHORT
 import { encodeLocalApplicationCommit, decodeLocalApplicationCommit, LOCAL_APPLICATION_MAX_TRANSFER_BYTES } from '../packages/workspace/local-application-protocol.mts';
 import { localDataRecordContent, type LocalDataManifest, type LocalDataStorage, type LocalDataStorageCommit } from '../packages/workspace/local-data-storage.mts';
 import { CURRENT_CASE_TIME, currentCaseFixture } from './support/current-case.mts';
+import { frozenRows, PLAIN, writeFrozenDatabase } from './support/frozen-workspace.mts';
 import { caseStoreAtCapacity } from './workspace-backup-capacity-fixture.mts';
 import { MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
 import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
@@ -596,6 +597,33 @@ test('a damaged database fails the contents check, and opening it says what to d
   await writeFile(file, unreadable);
   await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_DAMAGED', message: /Keep this folder as it is/u });
   assert.deepEqual(await readFile(file), unreadable);
+}));
+
+test('a newer Watchlist section stays closed on its own, and the contents check still verifies everything else', async () => withWorkspace(async directory => {
+  const file = path.join(directory, LOCAL_WORKSPACE_FILE), rows = frozenRows(PLAIN, { newer: true });
+  writeFrozenDatabase(file, rows);
+  await chmod(file, 0o600);
+  const before = await readFile(file);
+  for (let opening = 0; opening < 2; opening++) {
+    const provider = providerFor(await LocalApplicationStore.open(directory));
+    try {
+      const { readOnly } = await provider.initialize(FILESYSTEM_COLLECTIONS);
+      assert.deepEqual([readOnly?.newer.map(({ id, records, savedVersion }) => [id, records, savedVersion]), readOnly?.absent], [[['watchlists', 2, 99]], []]);
+      assert.equal((await provider.read(CASES_COLLECTION))[0]?.domain, 'response-history.example');
+      await assert.rejects(provider.read(WATCHLISTS_COLLECTION), { code: 'LOCAL_DATA_FUTURE_SCHEMA' });
+      await assert.rejects(provider.update(SHORTLIST_COLLECTION, document => ({ document, result: null })), { code: 'LOCAL_DATA_READ_ONLY' });
+    } finally { await provider.close(); }
+  }
+  await assert.rejects(checkLocalApplicationContents(directory), (cause: unknown) => cause instanceof LocalWorkspaceError && cause.code === 'LOCAL_DATA_FUTURE_SCHEMA'
+    && /^Watchlists: .*newer application.*Every other saved collection was verified.*read-only/su.test(cause.message) && cause.message.length < 500);
+  assert.deepEqual(await readFile(file), before);
+
+  // Damage elsewhere is reported as damage, not as a newer format.
+  const database = new DatabaseSync(file);
+  try { database.prepare("DELETE FROM records WHERE collection='cases'").run(); } finally { database.close(); }
+  await assert.rejects(checkLocalApplicationContents(directory), { code: 'LOCAL_DATA_INTEGRITY', message: /^Cases: /u });
+  const damaged = providerFor(await LocalApplicationStore.open(directory));
+  try { await assert.rejects(damaged.initialize(FILESYSTEM_COLLECTIONS), { code: 'LOCAL_DATA_INTEGRITY' }); } finally { await damaged.close(); }
 }));
 
 test('a collection saved by a newer application is named and left unchanged', async () => withWorkspace(async directory => {

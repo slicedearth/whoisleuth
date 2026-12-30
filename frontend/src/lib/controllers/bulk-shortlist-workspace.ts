@@ -2,6 +2,7 @@ import { parseBoundedJson } from '../bounded-json.ts';
 import type { ScanResult } from '../analysis/bulk-result-model.ts';
 import type { ShortlistRecord } from '../shortlist.ts';
 import type { BrowserLocalCollectionLoadState } from '../browser-local-data-service.ts';
+import { unavailableNextStep } from '../local-context-load.ts';
 import type { registerAnalystUndo } from '../analyst-undo.ts';
 import { MAX_SHORTLIST_INPUTS, normalizeShortlistRecord } from '../analysis/shortlist-model.ts';
 
@@ -79,7 +80,7 @@ export class BulkShortlistWorkspace {
     await this.ensureLoaded();
     if (this.#disposed) return null;
     if (this.#state.sourceState === 'ready' && this.#storage) return this.#storage;
-    this.#update({ status: `The shortlist is unavailable. Reload before ${action}.` });
+    this.#update({ status: `The shortlist is unavailable. ${unavailableNextStep(['shortlist'], () => `Reload before ${action}.`)}` });
     return null;
   }
   async toggle(row: ScanResult): Promise<void> {

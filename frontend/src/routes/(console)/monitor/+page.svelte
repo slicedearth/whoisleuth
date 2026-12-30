@@ -37,6 +37,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     type MonitorFocus,
     type MonitorView,
   } from '#lib/controllers/monitor-route-controller.ts';
+  import { closedSectionStatus, isClosedSection, unavailableNextStep } from '#lib/local-context-load.ts';
   import { buildInvestigationProjection } from '#lib/analysis/investigation-projection.ts';
   import type { ParentDomainCampaignSourceState } from '#lib/analysis/parent-domain-campaign-review.ts';
   import { deleteWatchlist, exportWatchlists, importWatchlists, loadMeasuredWatchlists, MAX_WATCHLIST_PORTABLE_BYTES, parseWatchlistExport, restoreHostedWatchlist as restoreHostedWatchlistAtomically, watchlistHistoryDomains, clearWatchlists, type MeasuredWatchlists, type WatchlistEntry, type Watchlists } from '#lib/watchlists.ts';
@@ -126,6 +127,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   let linkedComparison=$state('');
   let watchlistsSourceState=$state<'loading'|'ready'|'unavailable'>('loading');
   let watchlistsRefreshing=$state(false);
+  /** A newer version saved the lists, so reading them again cannot help. */
+  let watchlistsNewer=$state(false);
   // The sizes belong to exactly these lists, so both change together.
   let watchlistStorage=$state.raw<MeasuredWatchlists['storage']>(null);
   function showWatchlists(next:MeasuredWatchlists){watchlists=next.watchlists;watchlistStorage=next.storage;}
@@ -137,7 +140,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     conclusiveCount:event.conclusiveCount,
   }))));
   function selectWatchlist(name: string, linked = false) { selected = name; focusedDomain = ''; watchlistLinked = linked; linkedComparison = ''; missingList = false; }
-  async function refresh(){const hadSnapshot=watchlistsSourceState==='ready';watchlistsRefreshing=true;try{showWatchlists(await loadMeasuredWatchlists());watchlistsSourceState='ready';if(selected&&!Object.hasOwn(watchlists,selected))selectWatchlist('');}catch(cause){if(!hadSnapshot)watchlistsSourceState='unavailable';throw cause;}finally{watchlistsRefreshing=false;}}
+  async function refresh(){const hadSnapshot=watchlistsSourceState==='ready';watchlistsRefreshing=true;try{showWatchlists(await loadMeasuredWatchlists());watchlistsSourceState='ready';if(selected&&!Object.hasOwn(watchlists,selected))selectWatchlist('');}catch(cause){watchlistsNewer=cause instanceof BrowserLocalDataError&&cause.code==='LOCAL_DATA_FUTURE_SCHEMA';if(!hadSnapshot)watchlistsSourceState='unavailable';throw cause;}finally{watchlistsRefreshing=false;}}
   function date(value:string|null){return evidenceTime(value)?.readable ?? 'Time unknown';}
   async function reconcileCommittedWatchlists(committed:Watchlists,saved:string){
     showWatchlists({watchlists:committed,storage:null});
@@ -233,6 +236,10 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     analyst_review_state:analystReviewStateSourceState,
   }));
   let localContextStatus=$state('');
+  // Kept apart from failed reads, because reloading opens none of them.
+  let closedCollections=$state.raw<readonly Readonly<{key:MonitorCollection;label:string}>[]>([]);
+  const closedStatus=(keys:readonly MonitorCollection[])=>closedSectionStatus(closedCollections.filter(({key})=>keys.includes(key)).map(({label})=>label));
+  const inboxClosed=$derived(closedStatus(monitorViewCollections('inbox')));
   const relationshipSummary=$derived(buildInvestigationCaseRelationships(investigationProjection));
   const relationshipClusters=$derived(buildCaseRelationshipClusters(relationshipSummary));
 
@@ -424,21 +431,22 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   });
 
   const collectionLoader=createMonitorCollectionLoader();
-  function noteUnavailableCollection(label:string){
-    localContextStatus=appendUnavailableCollectionStatus(localContextStatus,label);
+  function noteUnavailableCollection(key:MonitorCollection,label:string,cause:unknown){
+    if(isClosedSection(cause))closedCollections=[...closedCollections,{key,label}];
+    else localContextStatus=appendUnavailableCollectionStatus(localContextStatus,label);
   }
   function loadCollection(key:MonitorCollection,work:()=>Promise<void>):Promise<void>{
     return collectionLoader.load(key,work);
   }
-  function ensureWatchlists(){return loadCollection('watchlists',async()=>{try{await refresh();}catch{noteUnavailableCollection('watchlists');}});}
-  function ensureCases(){return loadCollection('cases',async()=>{try{await refreshCases();}catch{noteUnavailableCollection('cases');}});}
-  function ensureRelationships(){return loadCollection('relationships',async()=>{try{await refreshRetainedRelationships();}catch{noteUnavailableCollection('retained relationships');}});}
-  function ensureBulkSessions(){return loadCollection('bulk-sessions',async()=>{try{bulkSessions=await loadBulkSessions();bulkSessionsSourceState='ready';}catch{bulkSessionsSourceState='unavailable';noteUnavailableCollection('Bulk sessions');}});}
-  function ensureWebsiteSnapshots(){return loadCollection('website-snapshots',async()=>{try{websiteSnapshots=await loadWebsiteSnapshots();websiteSnapshotsSourceState='ready';}catch{websiteSnapshotsSourceState='unavailable';noteUnavailableCollection('website profiles');}});}
-  function ensureCampaigns(){return loadCollection('campaigns',async()=>{try{campaigns=await loadCampaigns();campaignCount=campaigns.length;campaignsSourceState='ready';}catch{campaignsSourceState='unavailable';noteUnavailableCollection('campaigns');}});}
-  function ensureRules(){return loadCollection('rules',async()=>{try{detectionRules=await loadDetectionRules();customRuleCount=detectionRules.length;detectionRulesSourceState='ready';}catch{detectionRulesSourceState='unavailable';noteUnavailableCollection('rules');}});}
-  function ensureProfiles(){return loadCollection('profiles',async()=>{try{brandProfiles=await loadProfiles();brandProfilesSourceState='ready';}catch{brandProfilesSourceState='unavailable';noteUnavailableCollection('Brand Profiles');}});}
-  function ensureAnalystReviewState(){return loadCollection('analyst-review-state',async()=>{try{analystReviewState=await loadAnalystReviewState();analystReviewStateSourceState='ready';}catch{analystReviewStateSourceState='unavailable';noteUnavailableCollection('analyst Review Item lifecycle');}});}
+  function ensureWatchlists(){return loadCollection('watchlists',async()=>{try{await refresh();}catch(cause){noteUnavailableCollection('watchlists','watchlists',cause);}});}
+  function ensureCases(){return loadCollection('cases',async()=>{try{await refreshCases();}catch(cause){noteUnavailableCollection('cases','cases',cause);}});}
+  function ensureRelationships(){return loadCollection('relationships',async()=>{try{await refreshRetainedRelationships();}catch(cause){noteUnavailableCollection('relationships','retained relationships',cause);}});}
+  function ensureBulkSessions(){return loadCollection('bulk-sessions',async()=>{try{bulkSessions=await loadBulkSessions();bulkSessionsSourceState='ready';}catch(cause){bulkSessionsSourceState='unavailable';noteUnavailableCollection('bulk-sessions','Bulk sessions',cause);}});}
+  function ensureWebsiteSnapshots(){return loadCollection('website-snapshots',async()=>{try{websiteSnapshots=await loadWebsiteSnapshots();websiteSnapshotsSourceState='ready';}catch(cause){websiteSnapshotsSourceState='unavailable';noteUnavailableCollection('website-snapshots','website profiles',cause);}});}
+  function ensureCampaigns(){return loadCollection('campaigns',async()=>{try{campaigns=await loadCampaigns();campaignCount=campaigns.length;campaignsSourceState='ready';}catch(cause){campaignsSourceState='unavailable';noteUnavailableCollection('campaigns','campaigns',cause);}});}
+  function ensureRules(){return loadCollection('rules',async()=>{try{detectionRules=await loadDetectionRules();customRuleCount=detectionRules.length;detectionRulesSourceState='ready';}catch(cause){detectionRulesSourceState='unavailable';noteUnavailableCollection('rules','rules',cause);}});}
+  function ensureProfiles(){return loadCollection('profiles',async()=>{try{brandProfiles=await loadProfiles();brandProfilesSourceState='ready';}catch(cause){brandProfilesSourceState='unavailable';noteUnavailableCollection('profiles','Brand Profiles',cause);}});}
+  function ensureAnalystReviewState(){return loadCollection('analyst-review-state',async()=>{try{analystReviewState=await loadAnalystReviewState();analystReviewStateSourceState='ready';}catch(cause){analystReviewStateSourceState='unavailable';noteUnavailableCollection('analyst-review-state','analyst Review Item lifecycle',cause);}});}
   const collectionEnsurers:Record<MonitorCollection,()=>Promise<void>>={
     'analyst-review-state':ensureAnalystReviewState,
     'bulk-sessions':ensureBulkSessions,
@@ -491,7 +499,9 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {:else}
     <LocalCollectionState state={reviewInboxSourceState}
       loadingTitle="Opening review inbox" loadingDetail="Reading saved evidence and review decisions for this inbox."
-      title="Review inbox evidence unavailable" detail="Some required saved collections could not be read. Open available work in its own view, or reload to retry." />
+      title="Review inbox evidence unavailable" detail={inboxClosed
+        ? `${inboxClosed} The inbox needs every section that it reviews. Available work still opens in its own view.`
+        : 'Some required saved collections could not be read. Open available work in its own view, or reload to retry.'} />
   {/if}
   <!-- Keep the report control above the evidence gaps that expand asynchronously. -->
   {#if casesSourceState==='ready' && cases.length}
@@ -543,7 +553,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {:else}
     <LocalCollectionState state={timelineSourceState}
       loadingTitle="Opening retained timeline" loadingDetail="Reading saved observations and review decisions for the timeline."
-      title="Retained timeline unavailable" detail="The combined timeline requires readable Cases, watchlists, saved Bulk sessions, relationship observations, website snapshots, and analyst review decisions. No empty history is inferred while any required collection is unavailable." />
+      title="Retained timeline unavailable" detail={`The combined timeline requires readable Cases, watchlists, saved Bulk sessions, relationship observations, website snapshots, and analyst review decisions. No empty history is inferred while any required collection is unavailable. ${closedStatus(monitorViewCollections('timeline'))}`} />
   {/if}
 </div>
 {/if}
@@ -555,7 +565,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {:else}
     <LocalCollectionState state={campaignsSourceState}
       loadingTitle="Opening saved campaigns" loadingDetail="Reading campaign records from this workspace."
-      title="Campaigns unavailable" detail="The saved campaign collection could not be read, so its count and mutation controls remain unavailable. Reload to retry without treating the collection as empty." />
+      title="Campaigns unavailable" detail={closedStatus(['campaigns'])
+        || 'The saved campaign collection could not be read, so its count and mutation controls remain unavailable. Reload to retry without treating the collection as empty.'} />
   {/if}
 </div>
 {/if}
@@ -582,7 +593,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {:else}
     <LocalCollectionState state={casesSourceState}
       loadingTitle="Opening Case relationships" loadingDetail="Reading saved Cases for this relationship review."
-      title="Case relationships unavailable" detail="Load saved Cases to see relationships between them. Available website profiles and saved relationships are shown above." />
+      title="Case relationships unavailable" detail={`${closedStatus(['cases']) || 'Load saved Cases to see relationships between them.'} Available website profiles and saved relationships are shown above.`} />
   {/if}
 </div>
 {/if}
@@ -614,7 +625,9 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {:else}
     <LocalCollectionState state={watchlistsSourceState}
       loadingTitle="Opening saved watchlists" loadingDetail="Reading watchlists and their retained history from this workspace."
-      title="Watchlists unavailable" detail="Saved watchlists could not be read, so their count, empty state, imports, and local mutations remain unavailable. Reload to retry without overwriting unknown saved work." />
+      title="Watchlists unavailable" detail={watchlistsNewer
+        ? 'A newer version saved the watchlists in this workspace, so they stay closed here. Their number and changes are not shown, and nothing was changed. Open the workspace with that version to use them.'
+        : `Saved watchlists could not be read, so their count, empty state, imports, and local mutations remain unavailable. ${unavailableNextStep(['watchlists'], () => 'Reload to retry without overwriting unknown saved work.')}`} />
   {/if}
   </div>
   <div hidden={!scheduleOpen}>

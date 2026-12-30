@@ -6,6 +6,8 @@
   import { ANALYST_REVIEW_QUEUE_OPTIONS } from '../../../../packages/contracts/analyst-review-state-contract.mts';
   import { MAX_ANALYST_REVIEW_RATIONALE_LENGTH } from '../../../../packages/contracts/analyst-review-state-contract.mts';
   import { currentBrowserWorkspaceId } from '#lib/browser-workspace-context.ts';
+  import { closedBrowserLocalCollection } from '../browser-local-data-service.ts';
+  import { unavailableNextStep } from '../local-context-load.ts';
   import { discardReviewSession, loadReviewSession, saveReviewSession } from '../review-session.ts';
   import { failedLocalMutationOutcome } from '../local-mutation-outcome.ts';
 
@@ -30,7 +32,7 @@
     const current = begin();
     busy = true; resumed = null;
     try { const record = await loadReviewSession(); if (current()) { saved = record; ready = true; message = ''; } }
-    catch { if (current()) { ready = false; message = 'Saved review position could not be read. Your current view is unchanged.'; } }
+    catch { if (current()) { ready = false; message = `Saved review position could not be read. Your current view is unchanged. ${unavailableNextStep(['review_session'], () => 'Reload the saved position to try again.')}`; } }
     finally { if (current()) busy = false; }
   }
   async function save() {
@@ -85,7 +87,7 @@
       <button class="btn" type="button" disabled={!ready || busy} onclick={() => void resume()}>Resume saved review</button>
       <button class="btn" type="button" disabled={!ready || busy} onclick={() => void discard()}>Discard saved position and forms</button>
     {/if}
-    <button class="btn" type="button" disabled={busy} onclick={() => void load()}>Reload saved position</button>
+    {#if !closedBrowserLocalCollection('review_session')}<button class="btn" type="button" disabled={busy} onclick={() => void load()}>Reload saved position</button>{/if}
   </div>
   <p role="status">{busy ? 'Updating review position…' : message}</p>
   {#if resumed}

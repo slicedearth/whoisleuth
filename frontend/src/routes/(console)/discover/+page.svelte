@@ -72,7 +72,7 @@
     selectInvestigationGuideReviewDomains,
     updateInvestigationGuideOutcome,
   } from '#lib/investigation-guide.ts';
-  import { unavailableLocalContextLabels } from '#lib/local-context-load.ts';
+  import { localContextLoadStatus } from '#lib/local-context-load.ts';
   import { MAX_SHORTLIST_ENTRIES } from '#lib/analysis/shortlist-model.ts';
   import { captureConsoleReferenceScope, readBulkWorkflowState } from '#lib/console-workflow-state.ts';
 
@@ -322,8 +322,8 @@
     if(profileResult.status==='fulfilled'){profile=profileResult.value;profileSourceState='ready';}
     else{profile=null;profileSourceState='unavailable';}
     if(historyResult.status==='fulfilled')ctHistory=historyResult.value;
-    const unavailable=unavailableLocalContextLabels([profileResult,historyResult],['profile','certificate history']);
-    if(unavailable.length)localContextStatus=`Some saved context could not be loaded (${unavailable.join(', ')}). Candidate generation remains available; reload to retry the missing context.`;
+    localContextStatus=localContextLoadStatus([profileResult,historyResult],['profile','certificate history'],
+      labels=>`Some saved context could not be loaded (${labels}). Candidate generation remains available; reload to retry the missing context.`)||localContextStatus;
     if (candidates.length) candidateMetadata = buildCandidateMetadata(candidates);
     const guidedDomain = normalizeInvestigationGuideDomain(new URL(window.location.href).searchParams.get('q'));
     restoreGeneratedList();

@@ -29,6 +29,7 @@ import type { CaseTransitionExpectation } from '../analysis/case-response-model.
 import type { LookupCollectionReceipt } from '../../../../packages/evidence/lookup-collection-receipt.mts';
 import {
   failedLocalMutationOutcome,
+  isReadOnlyRefusal,
   type LocalMutationOutcome,
 } from '../local-mutation-outcome.ts';
 
@@ -121,6 +122,8 @@ export class LookupCaseController {
   /** A refused choice needs the Cases as they are now, not as this view last read them. */
   async #refused(domain: string, cause: unknown, fallback: string): Promise<LookupCaseActionResult> {
     const result = { record: null, status: cause instanceof Error ? cause.message : fallback, mutationOutcome: failedLocalMutationOutcome(cause) };
+    // A read-only workspace refuses the save. The Cases that this view read stay readable.
+    if (isReadOnlyRefusal(cause)) return result;
     if (!(cause instanceof CaseSelectionError)) return { ...result, sourceState: 'unavailable' };
     try { return { ...result, sourceState: 'ready', candidates: await this.#api.getForDomain(domain) }; }
     catch { return { ...result, sourceState: 'unavailable' }; }

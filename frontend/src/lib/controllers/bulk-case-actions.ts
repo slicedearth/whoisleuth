@@ -5,6 +5,7 @@ import { CaseSelectionError } from '../../../../packages/cases/case-selection.mt
 import { caseCaptureTime } from '../../../../packages/cases/case-evidence-quality.mts';
 import { suppliedObservationTime } from '../../../../packages/evidence/observation.mts';
 import { casePruningNotice } from '../analysis/case-mutation-feedback.ts';
+import { unavailableNextStep } from '../local-context-load.ts';
 import { failedLocalMutationOutcome, summarizeLocalMutationOutcomes, type LocalMutationOutcome } from '../local-mutation-outcome.ts';
 
 type CasesApi = Pick<typeof import('../cases.ts'), 'openCase' | 'editCase' | 'loadCases' | 'setCaseDispositions' | 'dispositionLabel'>
@@ -80,7 +81,7 @@ export class BulkCaseActions {
     this.#set('', true);
     try {
       const context = await this.dependencies.context();
-      if (!context) { this.#set('Cases are unavailable. Reload before changing cases.'); return; }
+      if (!context) { this.#set(`Cases are unavailable. ${unavailableNextStep(['cases'], () => 'Reload before changing cases.')}`); return; }
       await operation(context);
     } catch (cause) {
       this.#set(cause instanceof Error ? cause.message : 'Could not update the selected cases.');

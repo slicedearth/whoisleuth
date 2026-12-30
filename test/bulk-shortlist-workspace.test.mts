@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BulkShortlistWorkspace } from '../frontend/src/lib/controllers/bulk-shortlist-workspace.ts';
+import { bulkRetryScope } from '../frontend/src/lib/analysis/bulk-retry-plan.ts';
 import { fromBulkSessionResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
 import { normalizeBulkSession } from '../packages/workspace/bulk-session-model.mts';
 import { normalizeShortlistRecord, setShortlistSelection, serializeShortlistStore } from '../packages/workspace/shortlist-model.mts';
@@ -154,6 +155,7 @@ test('unavailable context and rejected writes preserve the current list', async 
   });
   assert.equal(await h.workspace.select([row]), false);
   assert.equal(h.workspace.state.sourceState, 'unavailable');
+  assert.match(h.workspace.state.status, /Reload before/u, 'a read that failed can be tried again');
   assert.equal(h.selections.length, 0);
   const failure = harness({
     loadShortlist: async () => [record],
@@ -165,6 +167,40 @@ test('unavailable context and rejected writes preserve the current list', async 
   assert.deepEqual(failure.workspace.state.records, [record]);
   assert.equal(failure.workspace.state.status, 'Write conflict');
   assert.equal(failure.undos.length, 0);
+});
+
+test('a reviewed retry covers every filtered result only when the selection is known to be empty', async () => {
+  const other = { ...row, domain: 'other.example' }, results = [row, other];
+  /** What the page derives from the current selection state and the results that the filters show. */
+  const covered = ({ state }: BulkShortlistWorkspace, filtered = results) => {
+    const selected = (item: typeof row) => state.records.some(({ domain }) => domain === item.domain);
+    const { rows, withheld } = bulkRetryScope({ selectionState: state.sourceState, selected: filtered.filter(selected),
+      hidden: results.filter(item => selected(item) && !filtered.includes(item)).length, filtered });
+    return rows?.map(({ domain }) => domain) ?? withheld;
+  };
+  const held = deferred<(typeof record)[]>(), h = harness({ loadShortlist: () => held.promise });
+  assert.equal(covered(h.workspace), 'loading', 'nothing has been read yet');
+  const loading = h.workspace.ensureLoaded();
+  assert.equal(covered(h.workspace), 'loading');
+  held.resolve([]);
+  await loading;
+  assert.deepEqual(covered(h.workspace), [row.domain, other.domain], 'nothing is selected');
+  await h.workspace.select([row]);
+  assert.deepEqual(covered(h.workspace), [row.domain]);
+  assert.equal(covered(h.workspace, [other]), 'hidden', 'the filters hide the whole selection');
+  await h.workspace.select([row], false);
+  assert.deepEqual(covered(h.workspace, [other]), [other.domain]);
+
+  // A selection that was read once, and is unknown since, no longer decides a retry either.
+  let reads = 0;
+  const stale = harness({ loadShortlist: async () => { if (reads++) throw new Error('Unavailable'); return [record]; } });
+  await stale.workspace.ensureLoaded();
+  assert.deepEqual(covered(stale.workspace), [row.domain]);
+  await stale.workspace.import({ size: 2, text: async () => '{}' });
+  assert.deepEqual([stale.workspace.state.records.length, covered(stale.workspace)], [1, 'unavailable']);
+  const reopened = harness({ loadShortlist: async () => [record] });
+  await reopened.workspace.ensureLoaded();
+  assert.deepEqual(covered(reopened.workspace), [row.domain], 'opening the page again reads it');
 });
 
 test('queued selection intents use the current model transaction, not cached membership', async () => {

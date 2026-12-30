@@ -454,7 +454,9 @@ section digests. Import validates the full envelope before a non-destructive
 merge. Each format's compatibility declaration owns its current writer and
 supported readers. Unsupported future browser records are
 preserved without write where promised, while portable future files are
-rejected before merge.
+rejected before merge. The collection catalogue states whether a newer saved format
+closes only its own section or the whole workspace. A workspace with a closed section
+is read-only, and only its storage provider decides that.
 
 Optional hosted monitoring is a separate execution and custody boundary. It
 stores only a compact application-encrypted projection and bounded metadata

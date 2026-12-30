@@ -8,6 +8,8 @@
   import { runLookupEvidenceReplayWorker, type LookupEvidenceReplayComparison } from '#lib/lookup-evidence-replay-worker.ts';
   import { buildLookupReplayCheckpointFacts } from '#lib/analysis/case-evidence-checkpoint.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
+  import { closedSectionStatus } from '#lib/local-context-load.ts';
   import { LookupCaseController } from '#lib/controllers/lookup-case-controller.ts';
   import { LookupCaseWorkspace, type LookupCaseState } from '#lib/controllers/lookup-case-workspace.ts';
   import type { CaseTransitionExpectation } from '#lib/cases.ts';
@@ -235,7 +237,9 @@
             {#if caseSourceState === 'loading'}
               <p class="note" role="status">Reading saved Cases…</p>
             {:else if caseSourceState === 'unavailable'}
-              <button class="btn" type="button" onclick={() => void caseWorkspace.refresh()}>Retry Case read</button>
+              {const closed = $derived(closedBrowserLocalCollection('cases'))}
+              {#if closed}<p class="note">{closedSectionStatus([closed])}</p>
+              {:else}<button class="btn" type="button" onclick={() => void caseWorkspace.refresh()}>Retry Case read</button>{/if}
             {:else if replay.caseEvidence || caseCandidates.length === 0}
               <button class="btn" type="button" disabled={caseBusy || Boolean(selectionNotice)} onclick={() => void saveReplayToCase()}>{caseBusy ? 'Saving…' : caseRecord ? 'Add replay evidence to Case' : 'Create Case'}</button>
             {/if}

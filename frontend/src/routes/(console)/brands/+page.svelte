@@ -31,6 +31,7 @@
     type BrandProfile,
     type BrandProfileSaveResult,
   } from '#lib/brand-profiles.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
   import { createPageBaseline } from '#lib/analysis/page-baseline.ts';
   import { loadCases, type CaseRecord } from '#lib/cases.ts';
@@ -615,6 +616,7 @@
       cause instanceof BrowserLocalDataError &&
       (cause.code === 'LOCAL_DATA_QUOTA' ||
         cause.code === 'LOCAL_DATA_WRITE_FAILED' ||
+        cause.code === 'LOCAL_DATA_READ_ONLY' ||
         cause.code === 'LOCAL_DATA_PREPARATION_FAILED')
     )
       return `${fallback} ${cause.message}`;
@@ -1220,7 +1222,7 @@
 {#if profileSourceState === 'loading'}
   <section class="profile-source-state card" role="status" aria-busy="true">Loading saved Brand Profiles…</section>
 {:else if profileSourceState === 'unavailable'}
-  <section id="brand-profile-source-state" tabindex="-1" class="profile-source-state unavailable card" role="alert">Saved Brand Profiles could not be loaded. Refresh to try again. Your open drafts are still here.</section>
+  <section id="brand-profile-source-state" tabindex="-1" class="profile-source-state unavailable card" role="alert">Saved Brand Profiles could not be loaded. {unavailableNextStep(['brand_profiles'], () => 'Refresh to try again.')} Your open drafts are still here.</section>
 {:else}
   {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Manage profiles ({profiles.length}){#if active && !profilesOpen}<span>Page baseline · {active.pageBaseline ? active.pageBaseline.complete ? 'Complete' : 'Partial' : 'Not captured'}</span>{/if}</summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
 {/if}

@@ -22,6 +22,8 @@
   import type { RegistrationReseller } from '../../../../packages/investigation/registration-resellers.mts';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import type { LookupConclusionEvidenceSelection } from '#lib/controllers/lookup-case-controller.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { clearsLocalMutationDraft } from '#lib/local-mutation-outcome.ts';
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
@@ -301,11 +303,11 @@
     {:else if caseSourceState === 'unavailable'}
       <div class="case-body"
         ><p class="case-hint" role="alert"
-          >Saved Case context could not be read. Existing work may still be retained in this
-          workspace.</p
-        ><button class="btn" type="button" onclick={() => void retryCaseRead()}
+          >Saved Case context could not be read. {unavailableNextStep(['cases'], () =>
+            'Existing work may still be retained in this workspace.')}</p
+        >{#if !closedBrowserLocalCollection('cases')}<button class="btn" type="button" onclick={() => void retryCaseRead()}
           >Retry Case read</button
-        ></div
+        >{/if}</div
       >
     {:else if record}
       <div class="case-body">

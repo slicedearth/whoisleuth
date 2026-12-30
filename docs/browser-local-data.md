@@ -411,6 +411,55 @@ A malformed, unsupported or future source never triggers an empty replacement,
 reset or deletion. Browser-store future versions are preserved without write.
 Portable future archives are rejected before preview or merge.
 
+## A section that a newer version saved
+
+Each collection states what happens when its saved format is newer than this
+version. Watchlists, saved Case views and investigation templates close only
+themselves. Every other collection closes the whole workspace, because other saved work
+refers to it, or because a result or backup could look complete without it. If a newer version saved the Watchlists, for example, then Cases, Brands and the other saved
+collections still open, and the workspace is **read-only**.
+
+A short notice on every Console page names the closed section and says to use the
+version that saved it. Its details give the saved format, the newest format that this
+version reads and the number of records its metadata states. Those records are not
+read or checked, and the section shows as unavailable, never as empty. The details also
+name any collection that was never saved in the workspace.
+
+A read that includes a closed section is refused in the page, before anything is
+requested from the browser database or the local application. Reloading does not open
+the section, so the Dashboard, Monitor, Bulk and Discover name it apart from reads that
+failed, and offer another attempt only for those.
+A section that a read-only workspace never had is treated the same way, for example Cases
+in Lookup, Case drafts, Brand Profiles or website snapshots. Bulk plans no reviewed retry while its saved
+selection is unread or hidden by filters, because neither means that nothing is
+selected.
+
+While the workspace is read-only:
+
+- nothing is saved, imported, restored or added, and older collections are read
+  without being converted;
+- no workspace backup, encrypted copy or legacy rollback copy is prepared, because
+  each would leave the closed section out;
+- original files kept with Cases can still be opened, and none is replaced or removed;
+- an unfinished Case form stays only on its page, and says so; and
+- exports of single collections, such as Cases, still work.
+
+Open the workspace with the version that saved it to use the closed section, to
+change anything or to make a backup. That version finds every record as it was.
+
+This does not relax any other check. Every collection that opens is read and
+verified first. The whole workspace is still refused if a record is damaged, if the
+metadata of the closed section is malformed, uses another encryption or names a
+retired format, or if any other collection is newer. The same applies to a newer
+database, workspace file or archive, and to a workspace where nothing but the newer
+section is saved. An encrypted workspace must also still hold every collection.
+A newer section that exists only as an older browser copy, and was never saved in the
+workspace, is refused as a whole too.
+
+The check runs when a page opens the workspace. A page that was already open when a
+newer version converted a section in another tab can still save other collections,
+each against its own revision, but cannot read or replace the converted one.
+
 ## Review before an earlier workspace is converted
 
 The Console reads and checks an existing workspace before it writes to it. If
@@ -429,8 +478,10 @@ unchanged** locks it again.
 Your choice covers only the data that was reviewed. If the workspace changes
 first, for example in another tab, nothing is converted and a new review appears.
 The conversion is one atomic write, so either every listed collection changes or
-none does. Damaged records, a missing collection that should exist and a format
-newer than this version are refused before any review, as before.
+none does. Damaged records and a missing collection that should exist are refused
+before any review, as before. So is a newer format, except in a section that
+[can stay closed on its own](#a-section-that-a-newer-version-saved). Such a workspace
+opens read-only, so there is no conversion to review.
 
 Older copies in local storage are compared once more while the new records are
 being saved. If one was changed, removed or added by then, nothing is saved. A

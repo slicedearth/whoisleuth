@@ -14,7 +14,7 @@ import {
   readLocalApplicationManifest,
 } from '../packages/workspace/local-application-protocol.mts';
 import { localDataManifestMatches, rebuildLocalDataDocument, type LocalDataCapture, type LocalDataDocumentReader, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
-import { blocks214WhenAdded, closesTo214, convertsOnOpening, openingNeedsReview } from '../packages/workspace/workspace-upgrade.mts';
+import { blocks214WhenAdded, closesTo214, convertsOnOpening, isNewerSection, openingNeedsReview } from '../packages/workspace/workspace-upgrade.mts';
 import { FILESYSTEM_COLLECTION_MANIFEST } from '../packages/contracts/browser-local-collection-manifest.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { LocalWorkspaceError } from './local-application-errors.mts';
@@ -269,7 +269,8 @@ export class LocalApplicationStore {
     await inspectWorkspaceFiles(this.directory, this.#identity);
   }
 
-  #manifest(id: string): LocalDataManifest | undefined {
+  /** Only `manifests` asks for the metadata of a newer section. Reading its records and writing are refused in every case. */
+  #manifest(id: string, newerSection = false): LocalDataManifest | undefined {
     const size = this.#database.prepare('SELECT length(CAST(manifest AS BLOB)) AS bytes FROM collections WHERE id=?').get(id);
     if (!size) return undefined;
     if (!Number.isSafeInteger(size.bytes) || Number(size.bytes) > LOCAL_APPLICATION_MAX_MANIFEST_BYTES) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace manifest exceeds its bounds.');
@@ -277,10 +278,10 @@ export class LocalApplicationStore {
     if (typeof raw !== 'string') throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace manifest is missing.');
     const saved = parseLocalApplicationJson(Buffer.from(raw), LOCAL_APPLICATION_MAX_MANIFEST_BYTES);
     const definition = localApplicationCollection(id), version = record(saved, 'Workspace manifest').schemaVersion;
-    if (Number.isSafeInteger(version) && Number(version) > definition.schemaVersion) {
+    if (Number.isSafeInteger(version) && Number(version) > definition.schemaVersion && !(newerSection && isNewerSection(definition, version))) {
       throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', `${definition.label}: this collection was saved by a newer application. Open the workspace with that version, or use a recovery copy from before the upgrade. Nothing was changed.`);
     }
-    const manifest = readLocalApplicationManifest(saved);
+    const manifest = readLocalApplicationManifest(saved, newerSection);
     if (manifest.collection !== id) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace manifest identity does not match.');
     return manifest;
   }
@@ -290,7 +291,7 @@ export class LocalApplicationStore {
     this.#database.exec('BEGIN');
     try {
       const result = ids.map(id => {
-        const manifest = this.#manifest(id);
+        const manifest = this.#manifest(id, true);
         if (!manifest) this.#requireUnused(id);
         return manifest;
       });
@@ -328,15 +329,17 @@ export class LocalApplicationStore {
     // Starting the application does not need these readers here, because its own pages load them.
     const { LOCAL_DATA_DOCUMENT_READERS } = await import('../packages/workspace/local-data-documents.mts');
     const readers: Readonly<Record<string, LocalDataDocumentReader | undefined>> = LOCAL_DATA_DOCUMENT_READERS;
-    const found: LocalWorkspaceContent[] = [];
+    const found: LocalWorkspaceContent[] = [], newer: string[] = [];
     let known = 0;
     for (const definition of FILESYSTEM_COLLECTION_MANIFEST) {
       const { id, label, schemaVersion } = definition;
       let problem = 'this collection could not be verified';
       try {
         // A collection that was never saved has nothing here. One that only lost its metadata is refused.
-        if (!(await this.manifests([id]))[0]) continue;
+        const saved = (await this.manifests([id]))[0];
+        if (!saved) continue;
         known += this.#count('records', id);
+        if (isNewerSection(definition, saved.schemaVersion)) { newer.push(label); continue; }
         const capture = (await this.capture([id]))[0]!, { manifest } = capture, reader = readers[id];
         if (!reader || manifest.legacyKey !== reader.legacyKey || capture.records.some(({ lookupKey }) => lookupKey.trim() !== lookupKey)) {
           throw new TypeError('Unexpected saved collection metadata.');
@@ -361,12 +364,15 @@ export class LocalApplicationStore {
       }
     }
     // The database can hold a collection that is not in this version's list. It was not verified, so the check cannot pass.
-    if (this.#count('collections') !== found.length) {
+    if (this.#count('collections') !== found.length + newer.length) {
       throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', 'This workspace holds a collection that this version does not recognise. Check it with the application version that saved it.');
     }
     if (this.#count('records') !== known) {
       throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'This workspace holds records that belong to no saved collection. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.');
     }
+    // Everything else was verified first, so other damage is never reported as only a newer format. The check still cannot pass.
+    if (newer.length) throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', `${newer.join(', ')}: this collection was saved by a newer application, so it was not checked. ${found.length
+      ? 'Every other saved collection was verified, and this version opens them read-only. ' : ''}Use the version that saved it to change this workspace. Nothing was changed.`);
     return Object.freeze(found);
   }
 

@@ -95,8 +95,10 @@ missing original is counted rather than reported as damage. A collection that
 was never saved is left out, unless opening the workspace would add it in a
 format that closes the workspace to 2.14. The check fails if records or files
 remain for a collection whose own entry is missing. It accepts every earlier saved
-format that the Console can open. A passing check shows that the saved records are
-intact, not that their evidence is accurate.
+format that the Console can open. If a newer application saved the Watchlists, saved
+Case views or investigation templates, the check verifies every other collection first
+and still fails, because it cannot read that section. A passing check shows that the
+saved records are intact, not that their evidence is accurate.
 
 The check also says what opening the workspace would do. If collections would be
 converted, it lists each saved format beside the current one, and says whether
@@ -155,9 +157,11 @@ Console lists them and waits for **Convert and open**. **Leave unchanged** write
 nothing, so the earlier application can still open the folder. After the
 conversion, the earlier application shows that the whole workspace is unavailable,
 and changes nothing. An older installation may say only that the workspace request
-failed validation. To go back, open a fresh copy of the untouched recovery copy
-with the earlier installation. Work saved only in the newer application is not
-in that copy, so export it from the newer application first if you need to keep
+failed validation. This version still opens the other collections when only the
+Watchlists, saved Case views or investigation templates were saved in a newer format,
+but nothing can be changed there. To go back, open a fresh copy of the untouched
+recovery copy with the earlier installation. Work saved only in the newer application
+is not in that copy, so export it from the newer application first if you need to keep
 it.
 
 Select the same workspace folder when launching from another installation

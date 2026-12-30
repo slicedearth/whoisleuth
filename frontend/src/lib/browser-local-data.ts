@@ -3,7 +3,7 @@ import { IndexedDbLocalDataStorage, UnacknowledgedIndexedDbCommit, LOCAL_DATA_DA
 import {
   assertPreparedLocalDataContent,
   BrowserLocalDataError, plaintextJsonCodec, boundedIdentifier, normalizeDefinition,
-  decodeLocalDataSnapshots, prepareLocalDataContent, encodeLocalDataRecords, assertLocalDataManifest,
+  decodeLocalDataSnapshots, prepareLocalDataContent, encodeLocalDataRecords, assertLocalDataManifest, assertLocalDataManifestShape,
   openedLocalDataSize, requireUsableCodec, verifyLocalDataCapture, assertSerializedBound, byteLength, sha256, collectionBinaryReferences,
   captureBrowserLocalDataUpdateOptions, requirePendingLocalDataUpdate,
   collectionContentMatches, proposedManifest,
@@ -14,7 +14,7 @@ import {
   type BrowserLocalDataUpgradeCollection, type BrowserLocalDataUpgradeReview, type BrowserLocalDataUpgradeSource,
   type BrowserStorage, type BrowserLocalDataCodec, type BrowserLocalDataCommitListener,
   type BrowserLocalDataSnapshotDecoder, type BrowserLocalDataPreparer,
-  type BrowserLocalDataInitializationOptions, type BrowserLocalDataInitialization,
+  type BrowserLocalDataInitializationOptions, type BrowserLocalDataInitialization, type BrowserLocalDataReadOnly,
   type AnyLocalDataCollectionDefinition, type LocalDataCollectionDefinition,
   type BrowserLocalDataUpdater, type BrowserLocalDataEdit, type BrowserLocalDataEditor, type BrowserLocalDataMeasurer, type BrowserLocalDataUpdateOptions,
   type BrowserLocalDataBatchUpdate, type BrowserLocalDataBatchUpdateOptions, type LegacyRollbackCopyResult,
@@ -32,7 +32,7 @@ import {
   type LocalDataBinaryChanges as PreparedBinaryChanges,
   type LocalDataStorage,
 } from '../../../packages/workspace/local-data-storage.mts';
-import { blocks214WhenAdded, openingNeedsReview } from '../../../packages/workspace/workspace-upgrade.mts';
+import { blocks214WhenAdded, isNewerSection, openingNeedsReview } from '../../../packages/workspace/workspace-upgrade.mts';
 
 // Retain the established entry point; the implementations have separate owners.
 export {
@@ -56,7 +56,7 @@ export {
   type PreparedLocalDataContent, type BrowserLocalDataUpdater, type BrowserLocalDataEdit, type BrowserLocalDataEditor, type BrowserLocalDataUpdateOptions,
   type BrowserLocalDataBatchUpdate, type BrowserLocalDataBatchUpdateOptions, type BrowserLocalDataPreparer, type BrowserLocalDataSnapshotDecoder,
   type AmendedLocalDataDocument,
-  type BrowserLocalDataInitialization, type LegacyRollbackCopyResult, type BrowserLocalDataCommitListener, type MeasuredLocalDataDocument,
+  type BrowserLocalDataInitialization, type BrowserLocalDataReadOnly, type LegacyRollbackCopyResult, type BrowserLocalDataCommitListener, type MeasuredLocalDataDocument,
 } from './browser-local-data-content.ts';
 
 export type WorkspaceCollectionFootprint = Readonly<{
@@ -64,6 +64,8 @@ export type WorkspaceCollectionFootprint = Readonly<{
   label: string;
   recorded: Readonly<{ count: number; bytes: number }> | null;
   limitBytes: number;
+  /** The format of a collection that a newer version saved. The limit here does not apply to it. */
+  newerVersion?: number;
   referencedOriginals?: Readonly<{ count: number; bytes: number }> | null;
 }>;
 
@@ -99,6 +101,8 @@ type SavedWorkspace = Readonly<{
   missing: ReadonlyMap<string, Readonly<{ raw: string | null; version: number | null; prepared: PreparedCollection }>>;
   /** Null when opening changes nothing that an earlier version reads, or when the workspace holds no record. */
   review: BrowserLocalDataUpgradeReview | null;
+  /** A newer version saved a section, so opening writes nothing. `missing` is then empty and nothing is reviewed. */
+  readOnly: BrowserLocalDataReadOnly | null;
 }>;
 
 /**
@@ -123,6 +127,7 @@ export class BrowserLocalDataProvider {
   #initializationPromise: Promise<BrowserLocalDataInitialization> | null = null;
   #definitions = new Map<string, AnyLocalDataCollectionDefinition>();
   #commitState: BrowserLocalCommitState = 'confirmed';
+  #readOnly: BrowserLocalDataReadOnly | null = null;
   #oncommit: BrowserLocalDataCommitListener | undefined;
   #decodeSnapshots: BrowserLocalDataSnapshotDecoder;
   #prepareInBackground: BrowserLocalDataPreparer;
@@ -302,6 +307,7 @@ export class BrowserLocalDataProvider {
     this.#assertDefinitionBatch(definitions);
     definitions = [...definitions];
     for (const definition of definitions) await this.#requireDefinition(definition);
+    this.#requireOpenSections(definitions);
     const state = await this.#readManifestState(definitions);
     const manifests = definitions.map(definition => state.get(definition.id));
     return manifests.every(manifest => manifest !== undefined) ? snapshotIdentity(manifests) : null;
@@ -311,9 +317,10 @@ export class BrowserLocalDataProvider {
   async readFootprint(): Promise<readonly WorkspaceCollectionFootprint[]> {
     const definitions = [...this.#definitions.values()];
     this.#assertDefinitionBatch(definitions);
-    const manifests = await this.#readManifestState(definitions);
+    const manifests = await this.#readManifestState(definitions, true);
     return Promise.all(definitions.map(async definition => {
       let manifest = manifests.get(definition.id);
+      const newerVersion = isNewerSection(definition, manifest?.schemaVersion) ? manifest!.schemaVersion : undefined;
       let referencedOriginals: WorkspaceCollectionFootprint['referencedOriginals'];
       if (definition.binaryReferences) {
         referencedOriginals = null;
@@ -328,6 +335,7 @@ export class BrowserLocalDataProvider {
       }
       return { id: definition.id, label: definition.label, limitBytes: definition.maximumBytes,
         recorded: manifest ? { count: manifest.recordCount, bytes: manifest.serializedBytes } : null,
+        ...(newerVersion === undefined ? {} : { newerVersion }),
         ...(referencedOriginals === undefined ? {} : { referencedOriginals }) };
     }));
   }
@@ -665,10 +673,31 @@ export class BrowserLocalDataProvider {
     } finally {
       this.#initializationPromise = null;
       this.#commitState = 'confirmed';
+      this.#readOnly = null;
     }
   }
 
+  #requireChangesAllowed(): void {
+    if (!this.#readOnly) return;
+    const sections = this.#readOnly.newer.map(({ label, savedVersion }) => `${label} (format ${savedVersion})`).join(', ');
+    throw new BrowserLocalDataError('LOCAL_DATA_READ_ONLY', `This workspace is open read-only, because a newer version saved ${sections}. Nothing was saved. Change it with the version that saved it.`);
+  }
+
+  /** A section that stays closed is refused here, before anything is requested from the storage. */
+  #requireOpenSections(definitions: readonly AnyLocalDataCollectionDefinition[]): void {
+    if (!this.#readOnly) return;
+    for (const { id, label } of definitions) {
+      const newer = this.#readOnly.newer.find(section => section.id === id);
+      if (newer) throw new BrowserLocalDataError('LOCAL_DATA_FUTURE_SCHEMA', `${label}: a newer version saved this section (format ${newer.savedVersion}), so it stays closed here. Open this workspace with that version to use it. Nothing was changed.`);
+      if (this.#readOnly.absent.some(section => section.id === id)) {
+        throw new BrowserLocalDataError('LOCAL_DATA_READ_ONLY', `${label}: this section is not saved in this workspace, and nothing can be added while the workspace is read-only. Open it with the version that saved it.`);
+      }
+    }
+  }
+
+  /** Every write asks this first, and again just before it is made. */
   #requireConfirmedCommitState(): void {
+    this.#requireChangesAllowed();
     if (this.#commitState !== 'confirmed') {
       throw new BrowserLocalDataError(
         'LOCAL_DATA_COMMIT_UNKNOWN',
@@ -686,6 +715,7 @@ export class BrowserLocalDataProvider {
     definitions = definitions.filter(definition => definition.legacyRollback !== false);
     if (!definitions.length) return Object.freeze({ collectionCount: 0, serializedBytes: 0, keys: Object.freeze([]) });
     const documents = await this.readMany(definitions);
+    this.#requireChangesAllowed();
     const copies = definitions.map((definition) => {
       const serialized = definition.serialize(documents.get(definition.id));
       return {
@@ -748,13 +778,15 @@ export class BrowserLocalDataProvider {
     const migratedCollections: string[] = [];
     const retainedLegacyKeys = new Set<string>();
     for (let attempt = 1; ; attempt++) {
-      const { snapshots, missing, review } = await this.#inspect(definitions, approved);
+      const { snapshots, missing, review, readOnly } = await this.#inspect(definitions, approved);
       const older = definitions.filter(({ id, schemaVersion }) => (snapshots.get(id)?.manifest.schemaVersion ?? schemaVersion) < schemaVersion);
-      if (!missing.size && !older.length) {
+      // While a newer section stays closed, an older one is converted only in memory, each time that it is read.
+      if (readOnly || !missing.size && !older.length) {
+        this.#readOnly = readOnly;
         // Other collections open quickly, and holding all of them would take far more memory than one view needs.
         for (const definition of definitions) {
-          const snapshot = snapshots.get(definition.id)!;
-          if (definition.pack && openedLocalDataSize(definition, snapshot.manifest.serializedBytes) >= LOCAL_DATA_WORKER_MINIMUM_BYTES) this.#unread.set(definition.id, snapshot);
+          const snapshot = snapshots.get(definition.id);
+          if (snapshot && definition.pack && openedLocalDataSize(definition, snapshot.manifest.serializedBytes) >= LOCAL_DATA_WORKER_MINIMUM_BYTES) this.#unread.set(definition.id, snapshot);
         }
         if (this.#unread.size) {
           this.#unreadTimer = setTimeout(() => this.#forgetUnread(), FIRST_READ_MS);
@@ -767,6 +799,7 @@ export class BrowserLocalDataProvider {
           migratedCollections: Object.freeze(migratedCollections.slice()),
           retainedLegacyKeys: Object.freeze([...retainedLegacyKeys]),
           codec: this.codec.id,
+          ...(readOnly ? { readOnly } : {}),
         });
       }
       // Saved work is converted only with the approval that names exactly this data.
@@ -793,8 +826,15 @@ export class BrowserLocalDataProvider {
 
   /** Read and verify everything that is saved, and what opening it would write. This writes nothing itself. */
   async #inspect(definitions: readonly AnyLocalDataCollectionDefinition[], approved: ReadonlySet<string>): Promise<SavedWorkspace> {
-    const manifests = await this.#readManifestState(definitions);
-    const existing = definitions.filter(({ id }) => manifests.get(id)), absent = definitions.filter(({ id }) => !manifests.get(id));
+    const manifests = await this.#readManifestState(definitions, true);
+    const newer = definitions.filter(definition => isNewerSection(definition, manifests.get(definition.id)?.schemaVersion));
+    const existing = definitions.filter(definition => manifests.get(definition.id) && !newer.includes(definition)), absent = definitions.filter(({ id }) => !manifests.get(id));
+    for (const definition of newer) {
+      const manifest = manifests.get(definition.id)!;
+      // Metadata of another codec belongs to no collection of this workspace. Without any other collection, there is nothing to open.
+      if (manifest.codec !== this.codec.id) throw new BrowserLocalDataError('LOCAL_DATA_LOCKED', `${definition.label} uses ${manifest.codec} and cannot be opened with the active local-data codec.`);
+      if (!existing.length) assertLocalDataManifest(definition, manifest);
+    }
     if (this.#requireExistingCollections && absent.some(definition => !approved.has(definition.id))) {
       throw new BrowserLocalDataError('LOCAL_DATA_MISSING', 'The encrypted workspace is missing collection manifests. No empty collections were created. Restore a backup into a new workspace, or use an explicit supported storage migration.');
     }
@@ -803,6 +843,13 @@ export class BrowserLocalDataProvider {
     // One bounded transaction captures every existing collection, without serial transport round trips.
     const opened = existing.length ? await this.#readSnapshots(existing) : [];
     const snapshots = new Map(existing.map(({ id }, index) => [id, opened[index]!]));
+    if (newer.length) return { snapshots, missing: new Map(), review: null, readOnly: Object.freeze({
+      newer: Object.freeze(newer.map(({ id, label, schemaVersion: currentVersion }) => {
+        const { recordCount: records, schemaVersion: savedVersion } = manifests.get(id)!;
+        return Object.freeze({ id, label, records, savedVersion, currentVersion });
+      })),
+      absent: Object.freeze(absent.map(({ id, label }) => Object.freeze({ id, label }))),
+    }) };
     const missing = new Map<string, Readonly<{ raw: string | null; version: number | null; prepared: PreparedCollection }>>();
     // All of the older copies are read in one step, so they belong to the same moment.
     const older = new Map(absent.map(definition => [definition.id, this.#readLegacy(definition)]));
@@ -817,7 +864,7 @@ export class BrowserLocalDataProvider {
         prepared: await this.#prepare(definition, document, raw === null ? 'empty' : 'legacy-localstorage', raw === null ? null : await sha256(raw)),
       });
     }
-    return { snapshots, missing, review: await this.#upgradeReview(definitions, approved, { snapshots, missing }) };
+    return { snapshots, missing, review: await this.#upgradeReview(definitions, approved, { snapshots, missing }), readOnly: null };
   }
 
   async #upgradeReview(definitions: readonly AnyLocalDataCollectionDefinition[], approved: ReadonlySet<string>,
@@ -968,6 +1015,7 @@ export class BrowserLocalDataProvider {
   }
 
   async #capture(definitions: readonly AnyLocalDataCollectionDefinition[]): Promise<readonly CapturedLocalDataCollection[]> {
+    this.#requireOpenSections(definitions);
     const captured = await this.#storageAdapter.capture(definitions.map(definition => definition.id));
     if (captured.length !== definitions.length) throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'A browser-local snapshot is incomplete.');
     return captured;
@@ -1081,14 +1129,19 @@ export class BrowserLocalDataProvider {
     }
   }
 
+  /** `newerSections` also admits the metadata of a section that a newer version saved. Its records stay refused. */
   async #readManifestState(
     definitions: readonly AnyLocalDataCollectionDefinition[],
+    newerSections = false,
   ): Promise<Map<string, BrowserLocalCollectionManifest | undefined>> {
     const manifests = await this.#storageAdapter.manifests(definitions.map(definition => definition.id));
     if (manifests.length !== definitions.length) throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'The workspace manifest response is incomplete.');
     return new Map(definitions.map((definition, index) => {
       const manifest = manifests[index];
-      if (manifest !== undefined) assertLocalDataManifest(definition, manifest);
+      if (manifest !== undefined) {
+        if (newerSections && isNewerSection(definition, manifest?.schemaVersion)) assertLocalDataManifestShape(definition, manifest);
+        else assertLocalDataManifest(definition, manifest);
+      }
       return [definition.id, manifest];
     }));
   }

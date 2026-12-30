@@ -5,6 +5,7 @@ import {
 import { isCompletedBulkSource, limitedBulkSources } from './bulk-source-coverage.ts';
 
 import { bulkQueryLimit } from './bulk-limits.ts';
+import type { BrowserLocalCollectionLoadState } from '../browser-local-data-service.ts';
 
 export const MAX_BULK_RETRY_ROWS = 200;
 export { BULK_REVIEW_STALE_AFTER_DAYS } from '../../../../packages/investigation/bulk-review-policy.mts';
@@ -28,6 +29,23 @@ export type BulkRetryPlan = Readonly<{
   freshness: Readonly<Record<BulkRetryFreshness, number>>;
   limitations: readonly string[];
 }>;
+
+export type BulkRetryScope<Row> =
+  | Readonly<{ rows: readonly Row[]; withheld: null }>
+  | Readonly<{ rows: null; withheld: 'loading' | 'unavailable' | 'hidden' }>;
+
+/** The results that a reviewed retry may cover: the selected ones that the filters show, or the whole filtered view when no result is selected.
+ * It covers nothing while the selection is not known or the filters hide all of it, because neither means that nothing is selected. */
+export function bulkRetryScope<Row>({ selectionState, selected, hidden, filtered }: Readonly<{
+  selectionState: BrowserLocalCollectionLoadState;
+  selected: readonly Row[];
+  hidden: number;
+  filtered: readonly Row[];
+}>): BulkRetryScope<Row> {
+  if (selectionState !== 'ready') return { rows: null, withheld: selectionState === 'unavailable' ? 'unavailable' : 'loading' };
+  if (selected.length) return { rows: selected, withheld: null };
+  return hidden ? { rows: null, withheld: 'hidden' } : { rows: filtered, withheld: null };
+}
 
 function freshness(value: BulkSessionResult, now: number): BulkRetryFreshness {
   const age = now - Date.parse(value.observedAt ?? '');

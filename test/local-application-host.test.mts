@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,9 +10,11 @@ import { startLocalApplication, type LocalApplicationInstance } from '../lib/loc
 import { LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
 import { PRERENDERED_ROUTES } from '../lib/prerendered-routes.mts';
 import { BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
-import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
+import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_VIEWS_COLLECTION, INVESTIGATION_TEMPLATES_COLLECTION, WATCHLISTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { createLocalApplicationStorage, readLocalApplicationInfo } from '../frontend/src/lib/local-application-storage.ts';
+import { isClosedSection } from '../frontend/src/lib/local-context-load.ts';
 import { currentCaseFixture } from './support/current-case.mts';
+import { frozenRows, PLAIN, writeFrozenDatabase } from './support/frozen-workspace.mts';
 import { COOKIE_NAME, isValidSessionToken, parseCookies } from '../lib/auth.mts';
 import { API_RATE_LIMIT, LOGIN_RATE_LIMIT } from '../lib/rate-limit.mts';
 
@@ -228,6 +230,47 @@ test('the HTTP storage adapter survives a process restart without reading browse
     assert.deepEqual(captures, [FILESYSTEM_COLLECTIONS.map(definition => definition.id)]);
     assert.deepEqual(await data.read(CASES_COLLECTION), [saved]);
   } finally { await data.close(); await instance.close(); }
+}));
+
+test('the HTTP storage adapter opens a workspace with newer sections read-only each time, and asks for no closed records', async () => fixture(async options => {
+  const instance = await startLocalApplication({ ...options, create: true, offline: true });
+  await instance.close();
+  const file = path.join(options.workspace, LOCAL_WORKSPACE_FILE), rows = frozenRows(PLAIN, { newer: true });
+  const closed = [WATCHLISTS_COLLECTION, CASE_VIEWS_COLLECTION, INVESTIGATION_TEMPLATES_COLLECTION], closedIds: readonly string[] = closed.map(({ id }) => id).sort();
+  for (const id of closedIds) rows.set(id, { ...rows.get(id)!, manifest: { ...rows.get(id)!.manifest, schemaVersion: 99 } });
+  await rm(file); writeFrozenDatabase(file, rows); await chmod(file, 0o600);
+  const before = await readFile(file);
+  // The second start finds what the first one left.
+  for (let start = 0; start < 2; start++) {
+    const reopened = await startLocalApplication({ ...options, offline: true }), requests: [string, string[]][] = [], send = authenticatedFetch(reopened, await session(reopened));
+    let connected = true;
+    const data = provider(reopened, async (input, init) => {
+      const { pathname } = new URL(String(input));
+      requests.push([pathname.split('/').at(-1)!, typeof init?.body === 'string' ? JSON.parse(init.body).collections ?? [] : []]);
+      if (!connected) throw new TypeError('Fixture connection lost.');
+      return send(input, init);
+    });
+    try {
+      const { readOnly } = await data.initialize(FILESYSTEM_COLLECTIONS);
+      assert.deepEqual(readOnly?.newer.map(({ id }) => id).sort(), closedIds);
+      // A lost connection is not a closed section, and reading works again once it is back.
+      connected = false;
+      await assert.rejects(data.read(CASES_COLLECTION), (cause: unknown) => !isClosedSection(cause));
+      connected = true;
+      assert.equal((await data.read(CASES_COLLECTION))[0]?.domain, 'response-history.example');
+      assert.ok(requests.some(([action]) => action === 'capture'));
+      assert.ok(requests.every(([action, collections]) => action !== 'capture' || !collections.some(id => closedIds.includes(id))));
+      const sent = requests.length;
+      // The host answers a request for a closed section with an error, so none of these is sent at all.
+      for (const read of [() => data.read(WATCHLISTS_COLLECTION), () => data.read(CASE_VIEWS_COLLECTION), () => data.read(INVESTIGATION_TEMPLATES_COLLECTION),
+        () => data.readMany([CASES_COLLECTION, WATCHLISTS_COLLECTION]), () => data.readManySnapshotIdentity([CASES_COLLECTION, WATCHLISTS_COLLECTION])]) {
+        await assert.rejects(read(), { code: 'LOCAL_DATA_FUTURE_SCHEMA' });
+      }
+      await assert.rejects(data.update(CASES_COLLECTION, () => ({ document: [], result: null })), { code: 'LOCAL_DATA_READ_ONLY' });
+      assert.equal(requests.length, sent, 'neither a closed read nor a refused change is sent');
+    } finally { await data.close(); await reopened.close(); }
+  }
+  assert.deepEqual(await readFile(file), before);
 }));
 
 test('a lost acknowledgement uses its exact durable receipt without repeating the write', async () => fixture(async options => {

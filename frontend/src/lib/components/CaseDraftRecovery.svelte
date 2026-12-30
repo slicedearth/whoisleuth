@@ -20,7 +20,7 @@
     {#if draft.state.message}<p role="status">{draft.state.message}</p>{/if}
     {#if draft.state.readError}<p role="status">{draft.state.readError}</p>{/if}
     <div class="draft-actions">
-      {#if draft.state.readError}<button type="button" class="btn small" disabled={draft.state.busy} onclick={() => void draft.refresh()}>Reload saved drafts</button>{/if}
+      {#if draft.state.readError && !draft.state.readClosed}<button type="button" class="btn small" disabled={draft.state.busy} onclick={() => void draft.refresh()}>Reload saved drafts</button>{/if}
       {#if draft.state.status === 'error' && draft.state.edited}<button type="button" class="btn small" disabled={draft.state.busy} onclick={() => void draft.flush().catch(() => {})}>Retry recovery save</button>{/if}
       {#if draft.state.status === 'unknown'}<button type="button" class="btn small" disabled={draft.state.busy} onclick={() => window.location.assign(`${window.location.pathname}${window.location.search}`)}>Reload and review saved records</button>{/if}
       {#if draft.state.edited}<button type="button" class="btn small" disabled={draft.state.busy || draft.state.status === 'unknown'} onclick={(event) => void recover(event, () => draft.discard())}>Discard this draft</button>{/if}

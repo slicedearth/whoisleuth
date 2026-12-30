@@ -1,13 +1,16 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { CaseRecord } from '#lib/cases.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
   import { loadCases } from '#lib/cases.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import CasePriorSightings from './CasePriorSightings.svelte';
 
   let { hostnames, originalDigest }: { hostnames: readonly string[]; originalDigest: string | null } = $props();
   let open = $state(false), selected = $state(''), busy = $state(false), failed = $state(false);
   let cases = $state.raw<CaseRecord[] | null>(null);
   let revision = 0;
+  const closed = closedBrowserLocalCollection('cases');
   function clear() { revision++; cases = null; busy = false; failed = false; }
   onDestroy(clear);
 
@@ -36,9 +39,9 @@
         {#if originalDigest}<option value="original">Identical selected file</option>{/if}
       </select>
     </label>
-    <button class="btn small" type="button" disabled={!selected || busy} onclick={() => void check()}>Check saved Cases</button>
+    {#if !closed}<button class="btn small" type="button" disabled={!selected || busy} onclick={() => void check()}>Check saved Cases</button>{/if}
     {#if busy}<p role="status">Checking saved Cases…</p>{/if}
-    {#if failed}<p role="alert">Saved Cases could not be read.</p>{/if}
+    {#if failed || closed}<p role="alert">Saved Cases could not be read. {unavailableNextStep(['cases'], () => '')}</p>{/if}
     {#if cases}<CasePriorSightings records={cases} hostname={selected.startsWith('host:') ? selected.slice(5) : ''}
       fileDigest={selected === 'original' ? originalDigest : null} includeCaseDomain showEmpty />{/if}
   </section>{/if}

@@ -5,6 +5,7 @@ import { LOCAL_WORKSPACE_MAX_FILES } from '../contracts/local-application.mts';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_BYTES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../contracts/selected-file-limits.mts';
 import { array, digest, enumeration, exact, integer, iso, text } from '../evidence/artifact-structure.mts';
 import { extractBoundedZipEntries } from '../interchange/bounded-zip-extraction.mts';
+import { isNewerSection } from './workspace-upgrade.mts';
 import { localDataRecordContent, type LocalDataCapture, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from './local-data-storage.mts';
 
 export const LOCAL_APPLICATION_PROTOCOL_VERSION = 1;
@@ -45,14 +46,19 @@ export function localApplicationOperationId(value: unknown): string {
   return id;
 }
 
-export function readLocalApplicationManifest(value: unknown): LocalDataManifest {
+/**
+ * `newerSection` also admits the metadata of a section that a newer application saved, so its page can leave that section closed.
+ * Its count and byte limits are not known here. Records and writes never use this.
+ */
+export function readLocalApplicationManifest(value: unknown, newerSection = false): LocalDataManifest {
   const item = exact(value, ['collection', 'schemaVersion', 'codec', 'revision', 'recordCount', 'serializedBytes', 'digest', 'source', 'updatedAt', 'legacyKey', 'legacyDigest'], 'Workspace manifest');
   const definition = localApplicationCollection(item.collection);
-  integer(item.schemaVersion, 'Workspace schema', definition.minimumReadableVersion, definition.schemaVersion);
+  const newer = newerSection && isNewerSection(definition, item.schemaVersion);
+  if (!newer) integer(item.schemaVersion, 'Workspace schema', definition.minimumReadableVersion, definition.schemaVersion);
   if (item.codec !== 'json-v1') throw new TypeError('The local application requires its plaintext workspace codec.');
   integer(item.revision, 'Workspace revision', 1);
-  integer(item.recordCount, 'Workspace record count', 0, definition.maximumRecords);
-  integer(item.serializedBytes, 'Workspace bytes', 0, definition.maximumBytes);
+  integer(item.recordCount, 'Workspace record count', 0, newer ? undefined : definition.maximumRecords);
+  integer(item.serializedBytes, 'Workspace bytes', 0, newer ? undefined : definition.maximumBytes);
   for (const value of [item.digest, item.legacyDigest]) if (value !== null && (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(value))) throw new TypeError('Invalid workspace integrity value.');
   if (item.digest === null) throw new TypeError('Workspace integrity is required.');
   enumeration(item.source, ['empty', 'legacy-localstorage', 'application'], 'Workspace source');

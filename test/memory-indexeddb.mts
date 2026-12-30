@@ -42,24 +42,27 @@ export class MemoryIndexedDb {
   #transaction(stores: Map<string, Row[]>, mode: string) {
     const held = new Map([...stores].map(([store, rows]) => [store, [...rows]]));
     const transaction: Record<string, unknown> = { error: null };
-    let pending = 0, ended = false, writing = false;
+    const pending = new Set<Record<string, unknown>>();
+    let ended = false, writing = false;
     if (mode === 'readwrite') this.onsave?.('started');
     const settle = () => setImmediate(() => {
-      if (ended || pending) return;
+      if (ended || pending.size) return;
       ended = true;
       if (mode === 'readwrite') this.writes++;
       (transaction.oncomplete as () => void)();
     });
     const answer = (result: unknown) => {
       const request: Record<string, unknown> = { result: structuredClone(result) };
-      pending++;
-      setImmediate(() => { if (ended) return; (request.onsuccess as undefined | (() => void))?.(); pending--; settle(); });
+      pending.add(request);
+      setImmediate(() => { if (ended) return; (request.onsuccess as undefined | (() => void))?.(); pending.delete(request); settle(); });
       return request;
     };
     transaction.abort = () => {
       if (ended) throw new DOMException('The transaction has finished.', 'InvalidStateError');
       ended = true;
       for (const [store, rows] of held) stores.set(store, rows);
+      // A browser also ends the requests that were still waiting.
+      for (const request of pending) { request.error = new DOMException('The transaction was aborted.', 'AbortError'); (request.onerror as undefined | (() => void))?.(); }
       (transaction.onabort as () => void)();
     };
     transaction.objectStore = (store: string) => {

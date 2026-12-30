@@ -451,6 +451,41 @@ test('keeps shortlist-derived analysis unavailable instead of inferring no selec
   const groupSummary = page.locator('.bulk-groups');
   await expect(groupSummary).toContainText('selection unavailable');
   await expect(groupSummary.getByRole('button', { name: 'Select group' })).toBeDisabled();
+  await selectBulkResultView(page, 'Review');
+  await expect(page.getByRole('region', { name: 'Review one result' })).toContainText(/no retry is planned\. Reload to read it again/u);
+});
+
+test('a reviewed retry follows the visible selection and never widens past a hidden one', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route('**/api/lookup?*', async (route) => {
+    const domain = new URL(route.request().url()).searchParams.get('q')!;
+    requests.push(domain);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      availability: { applicable: true, domain, state: domain.startsWith('open') ? 'available' : 'registered', confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: 'partial' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    }) });
+  });
+  await runBulkScan(page, ['taken-retry.example', 'open-retry.example']);
+  await selectBulkResultView(page, 'Review');
+  const cockpit = page.getByRole('region', { name: 'Review one result' }), plan = cockpit.locator('.retry-plan > summary');
+  await expect(plan).toContainText('2 lookups');
+
+  await openBulkFilters(page);
+  const filters = page.getByRole('group', { name: 'Bulk result filters' });
+  await filters.getByRole('button', { name: /^Registered/u }).click();
+  await page.getByRole('button', { name: 'Select matched', exact: true }).click();
+  await expect(plan).toContainText('1 lookup');
+  await filters.getByRole('button', { name: /^Available/u }).click();
+  await expect(cockpit).toContainText(/filters hide the only selected result.*no retry is planned/u);
+  await expect(cockpit).toContainText('Not counted');
+  await expect(cockpit.getByRole('button', { name: 'Run reviewed retry' })).toHaveCount(0);
+
+  await filters.getByRole('button', { name: /^All/u }).click();
+  await plan.click();
+  expect(requests).toHaveLength(2);
+  await cockpit.getByRole('button', { name: 'Run reviewed retry', exact: true }).click();
+  await expect(cockpit.locator('.retry-status')).toContainText('Reviewed retry completed');
+  expect(requests.slice(2)).toEqual(['taken-retry.example']);
 });
 
 test('keeps case-derived indicator eligibility unavailable when Cases cannot be read', async ({ page }) => {

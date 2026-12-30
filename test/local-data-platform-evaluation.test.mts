@@ -36,6 +36,7 @@ describe('local data platform evaluation', () => {
       acceptsUnversionedLegacy: definition.acceptsUnversionedLegacy,
       maximumBytes: definition.maximumBytes,
       maximumRecords: definition.maximumRecords,
+      newerFormatCloses: definition.newerFormatCloses,
     })), BROWSER_LOCAL_COLLECTION_MANIFEST);
   });
 

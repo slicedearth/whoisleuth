@@ -7,7 +7,8 @@
   import { formattedCaseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { caseWorkspaceContext } from '#lib/analysis/case-workspace-context.ts';
   import { selectConsoleCase } from '#lib/console-workflow-state.ts';
-  import { subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { closedBrowserLocalCollection, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { createSelectedCaseContextReader, type SelectedCaseContextState } from '#lib/controllers/selected-case-context.ts';
   import { monitorViewFromUrl } from '#lib/controllers/monitor-route-controller.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
@@ -110,7 +111,7 @@
   {:else}
     <div class="context-heading"><span class="context-label">Selected Case</span><button class="btn" type="button" onclick={clearSelection}>Clear selection</button></div>
     {#if contextState?.phase === 'missing'}<p role="status">The selected case is no longer in this workspace.</p><a href="/cases">Choose a Case</a>
-    {:else if contextState?.phase === 'unavailable'}<p role="status">The selected case could not be read. Its saved state is unknown.</p><button class="btn" type="button" onclick={requestRefresh}>Retry Case read</button>
+    {:else if contextState?.phase === 'unavailable'}<p role="status">The selected case could not be read. Its saved state is unknown. {unavailableNextStep(['cases'], () => '')}</p>{#if !closedBrowserLocalCollection('cases')}<button class="btn" type="button" onclick={requestRefresh}>Retry Case read</button>{/if}
     {:else}<p role="status">Reading selected case…</p>{/if}
   {/if}
 </section>

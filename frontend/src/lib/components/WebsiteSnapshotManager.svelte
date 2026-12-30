@@ -3,6 +3,8 @@
   import { onMount } from 'svelte';
   import ComparisonFrame from './ComparisonFrame.svelte';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
+  import { closedBrowserLocalCollection } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
   import { LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
   import { websiteSnapshotTimeline, websiteSnapshotComparisonEvidenceComplete } from '#lib/analysis/website-snapshot-model.ts';
   import {
@@ -220,8 +222,8 @@
   {#if operation === 'loading'}
     <p role="status">Loading retained website snapshots…</p>
   {:else if operation === 'unavailable'}
-    <p role="alert">Saved website snapshots could not be read. Existing snapshots may still be retained in this workspace.</p>
-    <button class="btn" type="button" onclick={() => void refresh(domain)}>Retry snapshot read</button>
+    <p role="alert">Saved website snapshots could not be read. {unavailableNextStep(['website_snapshots'], () => 'Existing snapshots may still be retained in this workspace.')}</p>
+    {#if !closedBrowserLocalCollection('website_snapshots')}<button class="btn" type="button" onclick={() => void refresh(domain)}>Retry snapshot read</button>{/if}
   {:else if domainSnapshots.length}
     <div class="comparison-controls">
       <label class="field">Earlier snapshot<select bind:value={beforeId} disabled={operation !== 'ready'}><option value="">Choose snapshot</option>{#each domainSnapshots as item, index}<option value={item.id}>{index + 1} · {when(item.observedAt)} · {item.id}</option>{/each}</select></label>

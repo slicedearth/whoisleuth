@@ -7,6 +7,7 @@
   import { classifyBulkSourceCoverage } from '#lib/analysis/bulk-source-coverage.ts';
   import { planBulkSessionResume } from '#lib/analysis/bulk-session-model.ts';
   import type { BrowserLocalCollectionLoadState } from '#lib/browser-local-data-service.ts';
+  import { unavailableNextStep } from '#lib/local-context-load.ts';
 
   let {
     sessions,
@@ -120,7 +121,7 @@
   </div>
 
   {#if sourceState !== 'ready'}
-    <p class="source-state {sourceState}" role={sourceState === 'unavailable' ? 'alert' : 'status'}>Saved Bulk sessions {sourceState === 'idle' ? 'have not been loaded' : sourceState === 'loading' ? 'are still loading' : 'could not be read'}.{#if sourceState === 'unavailable'} Reload to retry; saved work has not been changed.{/if}</p>
+    <p class="source-state {sourceState}" role={sourceState === 'unavailable' ? 'alert' : 'status'}>Saved Bulk sessions {sourceState === 'idle' ? 'have not been loaded' : sourceState === 'loading' ? 'are still loading' : 'could not be read'}.{#if sourceState === 'unavailable'} {unavailableNextStep(['bulk_sessions'], () => 'Reload to retry; saved work has not been changed.')}{/if}</p>
   {:else}
   <div class="save-row">
     <label>

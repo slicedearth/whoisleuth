@@ -2,7 +2,7 @@ import { assertBoundedJsonStructure, boundedJsonLimitsForBytes, scanBoundedJson 
 import { plaintextLocalBinaryCodec, type BrowserLocalBinaryCodec, type BrowserLocalStoredBinary } from './browser-local-binaries.ts';
 import { captureRetainedFiles, readRetainedFileReference, type RetainedFileInput, type RetainedFileReference } from '../../../packages/evidence/retained-file.mts';
 import { MAX_SELECTED_FILES } from '../../../packages/contracts/selected-file-limits.mts';
-import { BROWSER_LOCAL_COLLECTION_MANIFEST } from '../../../packages/contracts/browser-local-collection-manifest.mts';
+import { BROWSER_LOCAL_COLLECTION_MANIFEST, type NewerFormatScope } from '../../../packages/contracts/browser-local-collection-manifest.mts';
 import {
   LocalDataDocumentError,
   localDataRecordContent as canonicalRecordContent,
@@ -11,7 +11,7 @@ import {
   type LocalDataManifest as BrowserLocalCollectionManifest,
   type LocalDataCapture as CapturedLocalDataCollection,
 } from '../../../packages/workspace/local-data-storage.mts';
-import type { SavedCollectionFormat } from '../../../packages/workspace/workspace-upgrade.mts';
+import type { NewerCollectionFormat, SavedCollectionFormat } from '../../../packages/workspace/workspace-upgrade.mts';
 export type {
   LocalDataStoredRecord as BrowserLocalStoredRecord,
   LocalDataManifest as BrowserLocalCollectionManifest,
@@ -83,6 +83,8 @@ type LocalDataCollectionMetadata = Readonly<{
   maximumRecords: number;
   /** About how many times its stored bytes an opened collection takes. It only decides where work runs. */
   openedSizeFactor?: number;
+  /** What a saved format that is newer than `schemaVersion` closes. Without it, the whole workspace. */
+  newerFormatCloses?: NewerFormatScope;
 }>;
 
 export type LocalDataCollectionDefinition<T> = LocalDataCollectionMetadata & Readonly<{
@@ -325,12 +327,22 @@ export function proposedManifest(item: PreparedCollection, revision: number, cod
   return manifest;
 }
 
+/** Why an open workspace cannot be changed. Every collection that is not listed here was read and verified. */
+export type BrowserLocalDataReadOnly = Readonly<{
+  /** Saved by a newer version. They stay closed, and nothing here states what they hold. */
+  newer: readonly NewerCollectionFormat[];
+  /** Not saved in this workspace. They are not added while it is read-only, so reading one is refused, not answered as empty. */
+  absent: readonly Readonly<{ id: string; label: string }>[];
+}>;
+
 export type BrowserLocalDataInitialization = Readonly<{
   state: 'ready';
   databaseName: string;
   migratedCollections: readonly string[];
   retainedLegacyKeys: readonly string[];
   codec: string;
+  /** Present only while the workspace is read-only. Nothing was converted or added when it opened. */
+  readOnly?: BrowserLocalDataReadOnly;
 }>;
 
 export type LegacyRollbackCopyResult = Readonly<{
@@ -657,10 +669,12 @@ export async function openLocalDataSnapshots<T>(
   }));
 }
 
-export function assertLocalDataManifest<T>(
-  definition: LocalDataCollectionDefinition<T>,
+/** Check the metadata itself, in any format. The count and byte limits of a newer format are not known here, so only its own reader applies them. */
+export function assertLocalDataManifestShape(
+  definition: Pick<AnyLocalDataCollectionDefinition, 'id' | 'label' | 'legacyKey' | 'schemaVersion' | 'maximumRecords' | 'maximumBytes'>,
   manifest: BrowserLocalCollectionManifest,
 ): void {
+  const newer = manifest?.schemaVersion > definition.schemaVersion;
   if (!manifest || typeof manifest !== 'object'
     || manifest.collection !== definition.id
     || !Number.isSafeInteger(manifest.schemaVersion)
@@ -673,10 +687,10 @@ export function assertLocalDataManifest<T>(
     || manifest.revision < 1
     || !Number.isSafeInteger(manifest.recordCount)
     || manifest.recordCount < 0
-    || manifest.recordCount > definition.maximumRecords
+    || !newer && manifest.recordCount > definition.maximumRecords
     || !Number.isSafeInteger(manifest.serializedBytes)
     || manifest.serializedBytes < 0
-    || manifest.serializedBytes > definition.maximumBytes
+    || !newer && manifest.serializedBytes > definition.maximumBytes
     || !isDigest(manifest.digest)
     || !['empty', 'legacy-localstorage', 'application'].includes(manifest.source)
     || typeof manifest.updatedAt !== 'string'
@@ -686,6 +700,13 @@ export function assertLocalDataManifest<T>(
     || (manifest.legacyDigest !== null && !isDigest(manifest.legacyDigest))) {
     throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} has an invalid migration manifest.`);
   }
+}
+
+export function assertLocalDataManifest<T>(
+  definition: LocalDataCollectionDefinition<T>,
+  manifest: BrowserLocalCollectionManifest,
+): void {
+  assertLocalDataManifestShape(definition, manifest);
   if (manifest.schemaVersion > definition.schemaVersion) {
     throw new BrowserLocalDataError('LOCAL_DATA_FUTURE_SCHEMA', `${definition.label} schema ${manifest.schemaVersion} was created by a newer app version. Update the app before reading it; no data was changed.`);
   }

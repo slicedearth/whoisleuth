@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { closedBrowserLocalCollection } from '../browser-local-data-service.ts';
   import { loadCaseViews, saveCaseView, deleteCaseView } from '../case-views.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '../controllers/submitted-draft.ts';
   import { failedLocalMutationOutcome } from '../local-mutation-outcome.ts';
@@ -92,7 +93,7 @@
       </select>
     </label>
     <button class="btn" type="button" disabled={!expected || changed || !loaded || busy || uncertain} onclick={() => expected && onapply({ ...expected.filters })}>Apply view</button>
-    <button class="btn" type="button" disabled={busy || uncertain} onclick={refresh}>Refresh saved views</button>
+    {#if !closedBrowserLocalCollection('case_views')}<button class="btn" type="button" disabled={busy || uncertain} onclick={refresh}>Refresh saved views</button>{/if}
   </div>
   <form class="toolbar" oninput={() => draft.changed()} onsubmit={event => { event.preventDefault(); void mutate('new'); }}>
     <label class="field">View name<input bind:value={name} required maxlength={MAX_CASE_VIEW_NAME_LENGTH} disabled={!loaded || busy || uncertain} autocomplete="off" /></label>

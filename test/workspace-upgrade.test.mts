@@ -176,14 +176,14 @@ describe('opening a workspace that 2.14 saved', () => {
   });
 
   test('damaged, newer and unreadable data is refused before any review, and stays as it is', async () => {
-    const damage: Record<string, (capture: LocalDataCapture) => LocalDataCapture> = {
-      LOCAL_DATA_INTEGRITY: ({ manifest, records }) => ({ manifest, records: records.slice(1) }),
-      LOCAL_DATA_FUTURE_SCHEMA: ({ manifest, records }) => ({ manifest: { ...manifest, schemaVersion: WATCHLISTS_COLLECTION.schemaVersion + 1 }, records }),
-      LOCAL_DATA_RETIRED_SCHEMA: ({ manifest, records }) => ({ manifest: { ...manifest, schemaVersion: 1 }, records }),
-    };
-    for (const [code, change] of Object.entries(damage)) {
+    const damage: readonly (readonly [string, string, (capture: LocalDataCapture) => LocalDataCapture])[] = [
+      ['LOCAL_DATA_INTEGRITY', 'watchlists', ({ manifest, records }) => ({ manifest, records: records.slice(1) })],
+      ['LOCAL_DATA_FUTURE_SCHEMA', 'cases', ({ manifest, records }) => ({ manifest: { ...manifest, schemaVersion: CASES_COLLECTION.schemaVersion + 1 }, records })],
+      ['LOCAL_DATA_RETIRED_SCHEMA', 'watchlists', ({ manifest, records }) => ({ manifest: { ...manifest, schemaVersion: 1 }, records })],
+    ];
+    for (const [code, id, change] of damage) {
       const { storage, service } = await earlierWorkspace();
-      storage.edit(change);
+      storage.held.set(id, change(storage.held.get(id)!));
       const before = structuredClone(storage.held), state = await service.initialize();
       assert.equal(state.state === 'error' && state.code, code);
       assert.deepEqual([storage.commits, storage.held], [0, before]);

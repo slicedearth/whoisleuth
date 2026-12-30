@@ -319,6 +319,12 @@ export async function initializeBrowserLocalData(options: BrowserLocalDataInitia
   return defaultService.initialize(options);
 }
 
+/** The label of a collection that stays closed while this workspace is open, or null. Neither another read nor a reload opens it. */
+export function closedBrowserLocalCollection(id: BrowserLocalCollectionId): string | null {
+  const opened = defaultService.state(), readOnly = opened.state === 'ready' ? opened.initialization.readOnly : undefined;
+  return [...readOnly?.newer ?? [], ...readOnly?.absent ?? []].find(section => section.id === id)?.label ?? null;
+}
+
 export const approveBrowserLocalDataUpgrade = defaultService.approveUpgrade;
 export const readBrowserLocalDataUpgradeSource = defaultService.readUpgradeSource;
 

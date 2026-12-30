@@ -24,6 +24,7 @@
     caseGroups,
     selectIncident,
     retryPlan,
+    retryWithheld,
     retryStatus,
     setReviewState,
     toggleSaved,
@@ -47,7 +48,9 @@
     /** The page's one exact-domain grouping of the same Case snapshot. */
     caseGroups: ReadonlyMap<string, readonly CaseRecord[]>;
     selectIncident: (domain: string, id: string) => boolean;
-    retryPlan: BulkRetryPlan;
+    retryPlan: BulkRetryPlan | null;
+    /** Why no retry is planned, when `retryPlan` is null. */
+    retryWithheld: string;
     retryStatus: string;
     setReviewState: (resultIndex: number, state: string) => Promise<void>;
     toggleSaved: (resultIndex: number) => void;
@@ -262,12 +265,14 @@
     <button class={['btn', { active: enabled }]} type="button" aria-pressed={enabled} onclick={() => enabled = !enabled}>{enabled ? 'Disable shortcuts' : 'Enable shortcuts'}</button>
   </div>
 
-  <div class="freshness" data-state={retryPlan.freshness.stale ? 'stale' : undefined}>
+  <div class="freshness" data-state={retryPlan?.freshness.stale ? 'stale' : undefined}>
     <span>Local check age</span>
-    <strong>{retryPlan.freshness.current} current · {retryPlan.freshness.stale} stale · {retryPlan.freshness.unknown} unknown</strong>
+    <strong>{#if retryPlan}{retryPlan.freshness.current} current · {retryPlan.freshness.stale} stale · {retryPlan.freshness.unknown} unknown{:else}Not counted{/if}</strong>
   </div>
 
-  {#if retryPlan.rows.length}
+  {#if !retryPlan}
+    <p class="source-warning">{retryWithheld}</p>
+  {:else if retryPlan.rows.length}
     <details class="retry-plan">
       <summary>Review retry plan · {retryPlan.lookupRequests} lookup{retryPlan.lookupRequests === 1 ? '' : 's'}</summary>
       <p>This repeats the <strong>{retryPlan.mode}</strong> profile for stale, incomplete or failed rows in the current explicit selection, or the filtered view when nothing is selected.</p>

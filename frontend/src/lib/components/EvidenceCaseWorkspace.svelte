@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
+  import { closedBrowserLocalCollection, readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { changeEvidenceCase, prepareEvidenceCase, readEvidenceScreenshot } from '#lib/evidence-cases.ts';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
@@ -92,7 +92,8 @@
   <p>Start with a screenshot, without choosing a domain. No hostname is looked up or treated as the subject of this Case.</p>
   {#if status}<p role="status">{status}</p>{/if}
   {#if !loaded}
-    <p>Evidence Case storage is not ready.</p><button class="btn" onclick={refresh}>Reload evidence Cases</button>
+    <!-- The status above already gives the next step for a section that stays closed. -->
+    {#if !closedBrowserLocalCollection('evidence_cases')}<p>Evidence Case storage is not ready.</p><button class="btn" onclick={refresh}>Reload evidence Cases</button>{/if}
   {:else}
     <fieldset disabled={busy}>
     {#if active}

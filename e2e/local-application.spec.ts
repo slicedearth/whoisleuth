@@ -9,7 +9,7 @@ import { createCase, openCasesView, openCaseResponseWorkspace, populatedCaseSour
 import { selectOriginal, openRetainedFiles, FILE_BYTES, FILE_NAME } from './case-attachment-fixtures';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
 import { convertWorkspace, expectNoHorizontalOverflow, useTheme } from './helpers';
-import { consoleWorkspaceIdentity, openCaseSection } from './console-navigation';
+import { consoleWorkspaceIdentity, openCaseSection, openConsoleView } from './console-navigation';
 import { earlierWatchlists } from '../test/support/earlier-watchlists.mts';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
@@ -324,6 +324,37 @@ test('an earlier filesystem workspace shows the folder to copy before it is conv
   await convertWorkspace(page);
   await expect(page.locator('#main-content')).toBeFocused();
   expect(readFilesystemCases(directory).map(({ domain }) => domain)).toEqual(['earlier-workspace.example']);
+});
+
+test('a filesystem workspace with a newer Watchlist section opens read-only and is not written', async ({ page, localApplication }) => {
+  await openLocalApplication(page, localApplication);
+  await openCasesView(page); await createCase(page, 'readable-workspace.example');
+  const { directory } = localApplication.instance;
+  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'), { timeout: 1_000 });
+  try { database.prepare("UPDATE collections SET manifest=json_set(manifest,'$.schemaVersion',99) WHERE id='watchlists'").run(); } finally { database.close(); }
+  await localApplication.restart();
+  let commits = 0;
+  const captured = new Set<string>();
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (pathname === '/api/local-workspace/commit') commits++;
+    if (pathname === '/api/local-workspace/capture') for (const id of (request.postDataJSON() as { collections: string[] }).collections) captured.add(id);
+  });
+  await page.goto(localApplication.instance.launchUrl);
+  const notice = page.getByRole('region', { name: 'Read-only workspace', exact: true });
+  await expect(notice).toContainText(/Watchlists.*newer version/u);
+  await openCasesView(page);
+  await expect(page.getByText('readable-workspace.example', { exact: true }).first()).toBeVisible();
+  await openConsoleView(page, 'watchlists');
+  await expect(page.getByRole('heading', { name: 'Watchlists unavailable', exact: true })).toBeVisible();
+  await openConsoleView(page, 'inbox');
+  await expect(page.getByRole('heading', { name: 'Review inbox evidence unavailable', exact: true })).toBeVisible();
+  await expect(notice).toBeVisible();
+  // The views asked for Watchlists, and every request was refused in the page.
+  expect(captured).toContain('cases');
+  expect(captured).not.toContain('watchlists');
+  expect(commits).toBe(0);
+  expect(readFilesystemCases(directory).map(({ domain }) => domain)).toEqual(['readable-workspace.example']);
 });
 
 for (const theme of ['light', 'dark'] as const) {

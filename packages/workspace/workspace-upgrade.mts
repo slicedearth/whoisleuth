@@ -1,4 +1,4 @@
-import type { BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID } from '../contracts/browser-local-collection-manifest.mts';
+import type { BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID, NewerFormatScope } from '../contracts/browser-local-collection-manifest.mts';
 
 type CollectionId = keyof typeof BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID;
 
@@ -17,6 +17,14 @@ export const VERSION_2_14_FORMATS = Object.freeze({
 export type SavedCollectionFormat = Readonly<{ id: string; records: number; savedVersion: number | null; currentVersion: number }>;
 /** A collection that is not saved yet. Opening the workspace adds it without records, in the current format. */
 export type AbsentCollectionFormat = Readonly<{ id: string; currentVersion: number }>;
+
+/** A collection that a newer version saved. It was not read, so the count is only what its metadata states. */
+export type NewerCollectionFormat = Readonly<{ id: string; label: string; records: number; savedVersion: number; currentVersion: number }>;
+
+/** This collection stays closed on its own, because a newer version saved it. A collection that states no scope closes the workspace. */
+export function isNewerSection({ schemaVersion, newerFormatCloses }: Readonly<{ schemaVersion: number; newerFormatCloses?: NewerFormatScope }>, savedVersion: unknown): boolean {
+  return newerFormatCloses === 'section' && Number.isSafeInteger(savedVersion) && Number(savedVersion) > schemaVersion;
+}
 
 function formats214(id: string): readonly [oldest: number, newest: number] | null {
   return Object.hasOwn(VERSION_2_14_FORMATS, id) ? VERSION_2_14_FORMATS[id as CollectionId] : null;

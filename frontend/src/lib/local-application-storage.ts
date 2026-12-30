@@ -102,7 +102,7 @@ export function createLocalApplicationStorage(originValue: string, workspaceId: 
   return {
     async manifests(collections) {
       const value = parseLocalApplicationJson(await call('manifests', LOCAL_APPLICATION_READ_REQUEST_BYTES, JSON.stringify({ collections })));
-      return array(value, 'Workspace manifests', collections.length, collections.length).map(item => item === null ? undefined : readLocalApplicationManifest(item));
+      return array(value, 'Workspace manifests', collections.length, collections.length).map(item => item === null ? undefined : readLocalApplicationManifest(item, true));
     },
     async capture(collections) {
       const result = await prepare({ operation: 'capture', bytes: await call('capture', LOCAL_APPLICATION_MAX_JSON_BYTES, JSON.stringify({ collections })), count: collections.length });

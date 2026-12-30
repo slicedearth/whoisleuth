@@ -47,6 +47,11 @@ export function failedLocalMutationOutcome(cause: unknown): LocalMutationFailure
     : 'rejected';
 }
 
+/** Whether a workspace that is open read-only refused the save. Saving again cannot succeed while it stays open. */
+export function isReadOnlyRefusal(cause: unknown): cause is BrowserLocalDataError {
+  return cause instanceof BrowserLocalDataError && cause.code === 'LOCAL_DATA_READ_ONLY';
+}
+
 export function clearsLocalMutationDraft(outcome: LocalMutationOutcome): boolean {
   return outcome === 'committed';
 }

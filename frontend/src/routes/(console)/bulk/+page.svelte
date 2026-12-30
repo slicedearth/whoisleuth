@@ -138,7 +138,7 @@
     selectInvestigationGuideFocusDomain,
     selectInvestigationGuideReviewDomains,
   } from '#lib/investigation-guide.ts';
-  import { unavailableLocalContextLabels } from '#lib/local-context-load.ts';
+  import { localContextLoadStatus, unavailableNextStep } from '#lib/local-context-load.ts';
   import { preloadBestEffort } from '#lib/idle-preload.ts';
   import { loadDeferredModule } from '#lib/deferred-module.ts';
   import type { BulkSession } from '#lib/bulk-sessions.ts';
@@ -161,7 +161,7 @@
     buildBulkDomainComparisonExport,
     type BulkDomainComparisonFocus,
   } from '#lib/analysis/bulk-domain-comparison.ts';
-  import { buildBulkRetryPlan } from '#lib/analysis/bulk-retry-plan.ts';
+  import { buildBulkRetryPlan, bulkRetryScope } from '#lib/analysis/bulk-retry-plan.ts';
   import {
     BULK_PACING_OPTIONS,
     buildBulkProgressEstimate,
@@ -489,9 +489,15 @@
         )
       : null,
   );
-  const retryCandidates = $derived(selectedRows.length ? selectedRows : filtered);
-  const retryPlan = $derived(
-    buildBulkRetryPlan(retryCandidates.map(toBulkSessionResult), mode),
+  const retryScope = $derived(bulkRetryScope({ selectionState: shortlistSourceState, selected: selectedRows, hidden: hiddenSelection, filtered }));
+  const retryPlan = $derived(retryScope.rows ? buildBulkRetryPlan(retryScope.rows.map(toBulkSessionResult), mode) : null);
+  const retryWithheld = $derived(
+    retryScope.withheld === 'loading' ? 'The saved selection is still loading, so no retry is planned yet.'
+      : retryScope.withheld === 'unavailable'
+        ? `The saved selection could not be read, so no retry is planned. ${unavailableNextStep(['shortlist'], () => 'Reload to read it again; saved work has not been changed.')}`
+        : retryScope.withheld === 'hidden'
+          ? `The filters hide ${hiddenSelection === 1 ? 'the only selected result' : `all ${hiddenSelection} selected results`}, so no retry is planned. Change the filters or the selection to plan one.`
+          : '',
   );
   const resultIndexByRow = $derived(new Map(results.map((row, index) => [row, index])));
   const cockpitRows = $derived<BulkReviewCockpitRow[]>(
@@ -937,11 +943,12 @@
           view.caseDispositionFilter = '';
           caseOptions = [];
         }
-        const unavailable = [];
+        const unavailable: ('shortlist' | 'cases')[] = [];
         if (shortlistSourceState === 'unavailable') unavailable.push('shortlist');
-        if (casesSourceState === 'unavailable') unavailable.push('case');
+        if (casesSourceState === 'unavailable') unavailable.push('cases');
         if (unavailable.length)
-          localContextStatus = `Some saved result context could not be loaded (${unavailable.join(', ')}). Collected results remain available; reload to retry the missing context.`;
+          localContextStatus = unavailableNextStep(unavailable, (failed) =>
+            `Some saved result context could not be loaded (${failed.map((id) => id === 'cases' ? 'case' : id).join(', ')}). Collected results remain available; reload to retry the missing context.`);
       })
       .catch(() => {
         casesSourceState = 'unavailable';
@@ -1046,9 +1053,8 @@
       profile = null;
       profileSourceState = 'unavailable';
     }
-    const unavailable = unavailableLocalContextLabels(loadResults, ['profile']);
-    if (unavailable.length)
-      localContextStatus = `Some saved context could not be loaded (${unavailable.join(', ')}). Successfully loaded collections remain available; reload to retry the missing context.`;
+    localContextStatus = localContextLoadStatus(loadResults, ['profile'],
+      (labels) => `Some saved context could not be loaded (${labels}). Successfully loaded collections remain available; reload to retry the missing context.`) || localContextStatus;
     restoreWorkflowResults(restored);
     if (results.length) void ensurePrimaryResultContext();
   }
@@ -1350,7 +1356,7 @@
   ): Promise<LocalMutationOutcome> {
     await ensureBulkReviewContext();
     if (bulkReviewSourceState !== 'ready' || !bulkReviewApi) {
-      bulkReviewStatus = 'Saved review state is unavailable. Reload before changing saved views.';
+      bulkReviewStatus = `Saved review state is unavailable. ${unavailableNextStep(['bulk_review'], () => 'Reload before changing saved views.')}`;
       return 'rejected';
     }
     try {
@@ -1371,7 +1377,7 @@
     const submitted = $state.snapshot(preset);
     await ensureBulkReviewContext();
     if (bulkReviewSourceState !== 'ready' || !bulkReviewApi) {
-      bulkReviewStatus = 'Saved review state is unavailable. Reload before deleting saved views.';
+      bulkReviewStatus = `Saved review state is unavailable. ${unavailableNextStep(['bulk_review'], () => 'Reload before deleting saved views.')}`;
       return;
     }
     try {
@@ -1386,7 +1392,7 @@
     await ensureBulkReviewContext();
     if (bulkReviewSourceState !== 'ready' || !bulkReviewApi) {
       bulkReviewStatus =
-        'Saved review state is unavailable. Reload before changing a row review state.';
+        `Saved review state is unavailable. ${unavailableNextStep(['bulk_review'], () => 'Reload before changing a row review state.')}`;
       return;
     }
     if ((bulkReviewStateByDomain.get(row.domain) || 'unreviewed') === state) return;
@@ -1466,7 +1472,7 @@
     }
     if (relationshipsSourceState !== 'ready' || !relationshipApi) {
       relationshipRetentionStatus =
-        'Retained relationship observations are unavailable. Reload before recording a relationship.';
+        `Retained relationship observations are unavailable. ${unavailableNextStep(['relationship_observations'], () => 'Reload before recording a relationship.')}`;
       return 'rejected';
     }
     try {
@@ -1628,7 +1634,7 @@
   }
   async function trackCaseAt(index: number) {
     if (casesSourceState !== 'ready') {
-      caseStatus = 'Cases are unavailable. Reload before creating a case.';
+      caseStatus = `Cases are unavailable. ${unavailableNextStep(['cases'], () => 'Reload before creating a case.')}`;
       return;
     }
     const row = resultAt(index);
@@ -1636,7 +1642,7 @@
   }
   async function setDispositionAt(index: number, value: string) {
     if (casesSourceState !== 'ready') {
-      caseStatus = 'Cases are unavailable. Reload before changing a disposition.';
+      caseStatus = `Cases are unavailable. ${unavailableNextStep(['cases'], () => 'Reload before changing a disposition.')}`;
       return;
     }
     const row = resultAt(index);
@@ -1768,7 +1774,7 @@
     try {
       await ensureBulkReviewContext();
       if (bulkReviewSourceState !== 'ready') {
-        bulkReviewStatus = 'Review state is unavailable. Reload before exporting selected rows.';
+        bulkReviewStatus = `Review state is unavailable. ${unavailableNextStep(['bulk_review'], () => 'Reload before exporting selected rows.')}`;
         return;
       }
       const exported = await buildBulkReviewManifest({
@@ -1820,7 +1826,7 @@
       retryStatus = 'Wait for saved Brand Profile context to finish loading before retrying.';
       return;
     }
-    if (!retryPlan.rows.length || scan.running) return;
+    if (!retryPlan?.rows.length || scan.running) return;
     const domains = retryPlan.rows.map((row) => row.domain);
     retryStatus = `Running ${domains.length} reviewed ${retryPlan.mode} retr${domains.length === 1 ? 'y' : 'ies'}.`;
     await runReviewed(domains, 'Reviewed retry', retryPlan.mode);
@@ -1850,7 +1856,7 @@
   async function exportDefensiveIndicators() {
     if (profileSourceState !== 'ready') {
       indicatorStatus =
-        'Brand Profile context is unavailable, so trusted and allowlisted exclusions are inconclusive. Reload before exporting defensive indicators.';
+        `Brand Profile context is unavailable, so trusted and allowlisted exclusions are inconclusive. ${unavailableNextStep(['brand_profiles'], () => 'Reload before exporting defensive indicators.')}`;
       return;
     }
     const reviewOptions = {
@@ -2099,7 +2105,7 @@
       {#if mobileResultView==='review'}
         <DeferredSurface
           load={()=>import('#lib/components/BulkReviewCockpit.svelte')}
-          props={{queue,rows:cockpitRows,caseRecords:cases,caseGroups,selectIncident:selectIncidentCase,retryPlan,retryStatus,setReviewState:setReviewStateAt,toggleSaved:toggleSavedAt,trackCase:trackCaseAt,caseOptions,setDisposition:setDispositionAt,watchlistName,setWatchlistName,saveToWatchlist:saveCurrentResultAt,actionStatus:saveStatus||caseStatus,inspectDomain:inspectAt,executeRetry:executeReviewedRetry,profileContextLoading:profileSourceState==='loading',shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
+          props={{queue,rows:cockpitRows,caseRecords:cases,caseGroups,selectIncident:selectIncidentCase,retryPlan,retryWithheld,retryStatus,setReviewState:setReviewStateAt,toggleSaved:toggleSavedAt,trackCase:trackCaseAt,caseOptions,setDisposition:setDispositionAt,watchlistName,setWatchlistName,saveToWatchlist:saveCurrentResultAt,actionStatus:saveStatus||caseStatus,inspectDomain:inspectAt,executeRetry:executeReviewedRetry,profileContextLoading:profileSourceState==='loading',shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
           loadingLabel="Loading result review."
           unavailableLabel="Result review could not be loaded. The primary result list remains available."
         />
