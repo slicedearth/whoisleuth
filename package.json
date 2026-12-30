@@ -110,6 +110,7 @@
     "frontend:build:integrity": "node tools/frontend-build-integrity.mts --check",
     "frontend:authenticated-loading-report": "node tools/playwright-performance-authority.mts",
     "benchmark:monitor": "node tools/monitor-performance-benchmark.mts",
+    "benchmark:workspace": "node tools/workspace-performance-benchmark.mts",
     "benchmark:workflow": "node tools/specialist-workflow-benchmark.mts",
     "platform:local-data": "node tools/local-data-platform-evaluation.mts",
     "catalog:retire": "node tools/retire-browser-catalog.mts",

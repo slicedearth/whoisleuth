@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, linkSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -135,7 +135,23 @@ export function createMonitorBenchmarkReport(file: string, repositoryRoot = REPO
   try { folder = realpathSync.native(path.dirname(file)); } catch { throw new TypeError('The folder of the output file does not exist.'); }
   const root = realpathSync.native(repositoryRoot);
   if (folder === root || pathIsWithin(root, folder)) throw new TypeError('Choose an output file outside the repository.');
-  try { return openSync(path.join(folder, path.basename(file)), 'wx', 0o600); } catch (cause) {
+  const destination = path.join(folder, path.basename(file));
+  try {
+    if (process.platform !== 'win32') return openSync(destination, 'wx', 0o600);
+
+    // Exclusive creation on Windows can follow a dangling file link. Claim the
+    // requested name without opening it, keeping the handle to our own file.
+    const temporary = path.join(folder, `.report-${randomUUID()}.tmp`);
+    const report = openSync(temporary, 'wx', 0o600);
+    try {
+      try { linkSync(temporary, destination); }
+      finally { unlinkSync(temporary); }
+      return report;
+    } catch (cause) {
+      closeSync(report);
+      throw cause;
+    }
+  } catch (cause) {
     throw new TypeError((cause as NodeJS.ErrnoException).code === 'EEXIST' ? 'The output file exists already. Choose a new one.' : 'The output file could not be created.');
   }
 }
@@ -330,7 +346,7 @@ export function installMeasurement(): void {
   };
 }
 
-const PASSPHRASE = 'local synthetic benchmark only';
+export const PASSPHRASE = 'local synthetic benchmark only';
 
 const firstLine = (error: unknown) => (error instanceof Error ? error.message : 'The Monitor measurement failed.').split('\n', 1)[0]!;
 
@@ -413,21 +429,23 @@ const FIRST_ROW = '.waiting-rows > .waiting-row:first-child > header > h4';
 const LATEST_CHECK = '.history > .events > article:first-child', FIRST_CHANGE = `${LATEST_CHECK} > details > ul > li:first-child > strong`;
 const DOMAIN_MATCHES = '#watchlist-history-matches', REVIEW_STATUS = '.outstanding > .feedback > [role="status"]';
 
+export async function createEncryptedBenchmarkWorkspace(page: Page): Promise<void> {
+  await page.goto('/dashboard');
+  const panel = page.getByRole('region', { name: 'Browser workspaces', exact: true }), disclosure = page.locator('#workspaces');
+  await disclosure.waitFor();
+  await page.waitForLoadState('networkidle');
+  if (await disclosure.getAttribute('open') === null) await disclosure.locator(':scope > summary').click();
+  await panel.getByLabel('New workspace name', { exact: true }).fill('Benchmark');
+  await panel.getByRole('checkbox', { name: 'Encrypt saved workspace records', exact: true }).check();
+  await panel.getByLabel('New workspace passphrase', { exact: true }).fill(PASSPHRASE);
+  await panel.getByLabel('Repeat workspace passphrase', { exact: true }).fill(PASSPHRASE);
+  await panel.getByRole('button', { name: 'Create workspace', exact: true }).click();
+  await panel.getByRole('button', { name: 'Open workspace Benchmark', exact: true }).click();
+  await Promise.all([page.waitForEvent('load'), panel.getByRole('button', { name: 'Switch workspace', exact: true }).click()]);
+}
+
 async function prepareWorkspace(page: Page, options: MonitorBenchmarkOptions, lists: WatchlistCollection): Promise<void> {
-  if (options.storage === 'encrypted') {
-    await page.goto('/dashboard');
-    const panel = page.getByRole('region', { name: 'Browser workspaces', exact: true }), disclosure = page.locator('#workspaces');
-    await disclosure.waitFor();
-    await page.waitForLoadState('networkidle');
-    if (await disclosure.getAttribute('open') === null) await disclosure.locator(':scope > summary').click();
-    await panel.getByLabel('New workspace name', { exact: true }).fill('Benchmark');
-    await panel.getByRole('checkbox', { name: 'Encrypt saved workspace records', exact: true }).check();
-    await panel.getByLabel('New workspace passphrase', { exact: true }).fill(PASSPHRASE);
-    await panel.getByLabel('Repeat workspace passphrase', { exact: true }).fill(PASSPHRASE);
-    await panel.getByRole('button', { name: 'Create workspace', exact: true }).click();
-    await panel.getByRole('button', { name: 'Open workspace Benchmark', exact: true }).click();
-    await Promise.all([page.waitForEvent('load'), panel.getByRole('button', { name: 'Switch workspace', exact: true }).click()]);
-  }
+  if (options.storage === 'encrypted') await createEncryptedBenchmarkWorkspace(page);
   await page.goto('/monitor?view=watchlists');
   if (options.storage === 'encrypted') {
     await page.getByLabel('Workspace passphrase', { exact: true }).fill(PASSPHRASE);
@@ -537,7 +555,7 @@ type Taken = readonly [action: string, measured: Measured | null];
 export type MonitorBenchmarkSession = { version: string | undefined; pageErrors: number; closers: (() => unknown)[] };
 
 /** Close the latest first. Closing can fail or never finish, and neither may keep the report back. */
-async function closeAll({ closers }: MonitorBenchmarkSession): Promise<void> {
+export async function closeBenchmarkSession({ closers }: MonitorBenchmarkSession): Promise<void> {
   for (const close of closers.reverse()) {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<void>(resolve => { timer = setTimeout(resolve, CLOSE_TIMEOUT_MS); });
@@ -573,7 +591,7 @@ export async function recordMonitorBenchmark(options: MonitorBenchmarkOptions, b
   }
   // Closing a page in the middle of its work can raise errors that belong to the end of the run.
   const observed = { samples: [...samples], completedVisits, missing: [...missing], pageErrors: session.pageErrors, stopped };
-  await closeAll(session);
+  await closeBenchmarkSession(session);
   const { contents, text } = monitorBenchmarkReport(options, observed, {
     version: session.version, domains, checks, started, build, computer: `${os.cpus()[0]?.model ?? 'unknown'}, ${os.platform()} ${os.release()}`, load: { before: loadBefore, after: load() },
   });
@@ -582,38 +600,53 @@ export async function recordMonitorBenchmark(options: MonitorBenchmarkOptions, b
   return stopped ? 2 : contents.complete ? 0 : 1;
 }
 
-async function run(options: MonitorBenchmarkOptions): Promise<number> {
+/** Both local benchmarks use this exact checked build, loopback server and browser probe. */
+export async function benchmarkBuild(port: number): Promise<string> {
   assertFrontendBuildIntegrity(REPOSITORY_ROOT);
   const build = createHash('sha256').update(readFileSync(path.join(REPOSITORY_ROOT, FRONTEND_BUILD_INTEGRITY_MARKER))).digest('hex');
+  const origin = `http://127.0.0.1:${port}`;
+  if (await fetch(origin).then(() => true, () => false)) throw new Error(`Port ${port} is in use. Stop that program or choose another port.`);
+  return build;
+}
+
+export async function openBenchmarkBrowser(options: Pick<MonitorBenchmarkOptions, 'port' | 'browser' | 'height'>, session: MonitorBenchmarkSession, width = WIDTH) {
   const origin = `http://127.0.0.1:${options.port}`;
-  if (await fetch(origin).then(() => true, () => false)) throw new Error(`Port ${options.port} is in use. Stop that program or choose another port.`);
-  const { domains, checks } = MONITOR_BENCHMARK_SIZES[options.size], lists = monitorBenchmarkWatchlists(domains, checks);
-  const report = options.output ? createMonitorBenchmarkReport(options.output) : null;
-  const cancelled = new AbortController();
-  // The first signal ends the measurement and keeps its report. A second one ends the program at once.
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => cancelled.abort());
-  return recordMonitorBenchmark(options, build, report, async session => {
-    const password = randomUUID();
-    const server = spawn(process.execPath, ['--import', './tools/browser-server-egress-guard.mts', './tools/browser-fixture-server.mts'], {
-      cwd: REPOSITORY_ROOT, stdio: 'ignore',
-      env: { ...process.env, PORT: String(options.port), SITE_PASSWORD: password, SESSION_SECRET: randomUUID() },
-    });
-    server.on('error', () => undefined);
-    session.closers.push(() => server.kill());
-    for (let attempt = 0; !await fetch(origin).then(() => true, () => false); attempt++) {
-      if (attempt === 100 || server.exitCode !== null || server.signalCode !== null) throw new Error('The local server did not start.');
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    const browser = await (await import('@playwright/test'))[options.browser].launch({ handleSIGINT: false, handleSIGTERM: false });
-    session.version = browser.version();
-    session.closers.push(() => browser.close());
-    const context = await browser.newContext({ baseURL: origin, viewport: { width: WIDTH, height: options.height } });
+  const password = randomUUID();
+  const server = spawn(process.execPath, ['--import', './tools/browser-server-egress-guard.mts', './tools/browser-fixture-server.mts'], {
+    cwd: REPOSITORY_ROOT, stdio: 'ignore',
+    env: { ...process.env, PORT: String(options.port), SITE_PASSWORD: password, SESSION_SECRET: randomUUID() },
+  });
+  server.on('error', () => undefined);
+  session.closers.push(() => server.kill());
+  for (let attempt = 0; !await fetch(origin).then(() => true, () => false); attempt++) {
+    if (attempt === 100 || server.exitCode !== null || server.signalCode !== null) throw new Error('The local server did not start.');
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const browser = await (await import('@playwright/test'))[options.browser].launch({ handleSIGINT: false, handleSIGTERM: false });
+  session.version = browser.version();
+  session.closers.push(() => browser.close());
+  return async () => {
+    const context = await browser.newContext({ baseURL: origin, viewport: { width, height: options.height } });
     const login = await context.request.post('/api/login', { data: { password }, headers: { Origin: origin } });
     if (!login.ok()) throw new Error('Could not sign in to the local benchmark.');
     await context.addInitScript(installMeasurement);
     const page = await context.newPage();
     page.on('pageerror', () => { session.pageErrors++; });
     page.on('console', message => { if (message.type() === 'error') session.pageErrors++; });
+    return page;
+  };
+}
+
+async function run(options: MonitorBenchmarkOptions): Promise<number> {
+  const build = await benchmarkBuild(options.port);
+  const { domains, checks } = MONITOR_BENCHMARK_SIZES[options.size], lists = monitorBenchmarkWatchlists(domains, checks);
+  const report = options.output ? createMonitorBenchmarkReport(options.output) : null;
+  const cancelled = new AbortController();
+  // The first signal ends the measurement and keeps its report. A second one ends the program at once.
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => cancelled.abort());
+  return recordMonitorBenchmark(options, build, report, async session => {
+    const newPage = await openBenchmarkBrowser(options, session);
+    const page = await newPage();
     await prepareWorkspace(page, options, lists);
     return cycle => visit(page, options, cycle);
   }, cancelled.signal);

@@ -429,6 +429,72 @@ Inspect the expected, actual and difference images before replacing a
 reference. The local images are ignored by Git. They complement, rather than
 replace, the portable accessibility, geometry and workflow tests.
 
+### Measure an encrypted investigation
+
+Run one browser at a time against the built app on an otherwise idle computer.
+The local fixture server blocks external collection. Lookup receives one
+synthetic response with populated registration, DNS, certificate and page data.
+
+```sh
+npm run build
+npm run benchmark:workspace -- --browser chromium
+npm run benchmark:workspace -- --browser firefox
+npm run benchmark:workspace -- --browser webkit
+```
+
+Each run uses three fresh browser profiles in one browser process at 1440 ×
+1200. Use `--samples 1` for a smoke check or up to 20 visits, `--port` to
+change the loopback port from 4173 and `--output ../workspace-times.json`
+to keep a private JSON report. Choose a new file outside the repository.
+Compare only complete runs of the same method, sample count, computer,
+browser and runtime versions. Check the recorded build fingerprint before
+comparing changes. The first visit counts: every profile starts empty.
+
+For both workspace and Monitor reports on Windows, use an output folder
+that supports hard links, such as a local NTFS folder. This lets the
+benchmark reserve a new filename without following an existing file link.
+
+Each visit creates an encrypted workspace, imports an encrypted backup with
+500 Cases just under the 4 MiB Case limit, opens one Case, switches to another
+and edits its tags. The following are local review budgets, not test gates:
+
+| Operation | Budget |
+| --- | ---: |
+| Open the locked workspace to an editable passphrase field | 1,000 ms |
+| Unlock to a populated Case list | 2,000 ms |
+| Unlock the backup to its populated preview | 3,000 ms |
+| Add the selected data to an empty workspace | 5,000 ms |
+| Import from file selection through verified readback | 12,000 ms |
+| Open a Case, switch Cases, render the fixture Lookup | 100 ms each |
+| Save the encrypted Case edit to the update message | 1,500 ms |
+| Save from submitting the edit through verified readback | 6,000 ms |
+
+After each write the browser reopens Cases in a fresh document, unlocks
+the workspace and exports the saved collection. Every Case must match by
+identity and content. Only the intended tag and its update time may change.
+The two readback totals include browser automation, the probe's settling
+waits, the new unlock, download and comparison. The separate opening and
+unlocking times come from the first readback. These rows overlap: do not
+add them together.
+
+For clicks, `Miss` counts results that took more than 100 ms or stayed off
+screen. The probe uses the same end-of-rendering estimate as Monitor.
+An off-screen result contributes its first draw time, never a visible success.
+An acknowledgement cannot replace a result. `Over` counts times above the
+operation's own budget, even when the median stays below it. A dash means
+unmeasured or not applicable. The 95th percentile is the maximum with fewer
+than 20 samples. The report keeps the raw timings, not the exported Cases.
+
+A page error, interrupted visit, missing result or failed readback makes the run
+incomplete and returns a non-zero exit code. Only whole visits contribute
+times. The report names the interrupted step without including record contents.
+Each visit has a three-minute limit by default. If a slow host is still
+making progress, keep the incomplete report and use `--visit-seconds 360`
+for a separate diagnostic run (1 to 360 seconds). The limit is recorded.
+It does not change the action timeouts, readback checks or performance
+budgets. A complete run can miss budgets: review the counts, not just the
+exit code.
+
 ### Measure the Monitor page
 
 `npm run benchmark:monitor` times a saved list of 2,000 synthetic domains with
@@ -549,6 +615,7 @@ The less common commands below each have one narrow purpose:
 | `npm run test:duration-health -- --report=/absolute/path` | Compare medians from exactly three complete unit profiles (repeat `--report` three times) without rewriting the retained timing baseline. |
 | `npm run frontend:loading-report` | Measure every route and check public/workspace isolation. Use `-- --json` to save measurements and `-- --compare=report.json` to show changes against an earlier report. |
 | `npm run benchmark:workflow` | Exercise the offline synthetic workflow benchmark. |
+| `npm run benchmark:workspace -- --browser chromium` | [Measure an encrypted investigation](#measure-an-encrypted-investigation), including backup import, an edit and saved data readback. |
 | `npm run benchmark:monitor -- --browser webkit` | Time the Monitor page of an existing production build in one local browser, with synthetic lists. See [Measure the Monitor page](#measure-the-monitor-page). |
 | `node tools/monitor-performance-comparison.mts --baseline FILE FILE FILE --candidate FILE FILE FILE` | Compare two saved sets of those reports, one of each browser, offline. See [Compare two Monitor measurements](#compare-two-monitor-measurements). |
 | `npm run technology:coverage-check` | Verify reviewed technology-signature coverage. |

@@ -164,7 +164,9 @@ describe('Monitor benchmark', () => {
     writeFileSync(target, 'a file of the repository');
     symlinkSync(target, path.join(outside, 'link.json'));
     symlinkSync(path.join(inside, 'not-there.json'), dangling);
+    const existingNames = readdirSync(outside).sort();
     for (const file of [kept, path.join(outside, 'link.json'), dangling]) assert.throws(() => createMonitorBenchmarkReport(file, root), /exists already/u, file);
+    assert.deepEqual(readdirSync(outside).sort(), existingNames);
     assert.deepEqual([readFileSync(kept, 'utf8'), readFileSync(target, 'utf8'), readdirSync(inside)], ['earlier report', 'a file of the repository', ['target.json']]);
 
     for (const file of [path.join(outside, 'report.json'), path.join(root, 'link-out', 'second.json')]) {
@@ -174,6 +176,7 @@ describe('Monitor benchmark', () => {
       assert.equal(readFileSync(file, 'utf8'), 'times');
       assert.throws(() => createMonitorBenchmarkReport(file, root), /exists already/u);
     }
+    assert.deepEqual(readdirSync(outside).sort(), [...existingNames, 'report.json', 'second.json'].sort());
   });
 
   test('refuses unusable arguments before it starts anything', async t => {
