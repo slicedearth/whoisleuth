@@ -3,7 +3,7 @@
 // against a last-known baseline so browser-local storage does not grow by one complete
 // result set on every check.
 
-import { explainRiskScore, normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
+import { explainRiskScore, normalizeRetainedScore, normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
 import { HTTP_SECURITY_HEADER_TOKENS, httpSecurityHeaderLabel, normalizeHttpSummary } from '../cases/http-summary.mts';
 import type { MailFlag } from '../evidence/dns-query-outcome.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
@@ -368,12 +368,11 @@ function compactRecord(value: unknown, handoff: boolean): CompactWatchlistRecord
   const registrar = boundedText(record.registrarName);
   const nameservers = normalizeWatchNameservers(record.nameservers);
   const clock = retainedCheckTime(record);
-  const providedRiskScore = typeof record.riskScore === 'number' && Number.isFinite(record.riskScore)
-    ? Math.max(0, Math.min(100, Math.round(record.riskScore)))
-    : null;
-  const computedRisk = scanDepth === 'deep' && providedRiskScore === null
-    && (!webCollectionQuality || (record.riskScore === undefined
-      && webCollectionAllowsComparison('riskScore', webCollectionQuality, scanDepth))) ? explainRiskScore(record) : null;
+  const providedRiskScore = normalizeRetainedScore(record.riskScore);
+  // Only a row from before scores, their models and collection quality were recorded names none of them. Its score is worked
+  // out for display and cannot be compared. Any other row without a usable score had it withheld, and it stays that way.
+  const computedRisk = scanDepth === 'deep' && record.riskScore === undefined && record.riskModelVersion === undefined
+    && !webCollectionQuality ? explainRiskScore(record) : null;
   const riskScore = scanDepth === 'deep' ? (providedRiskScore ?? computedRisk?.score ?? null) : null;
   const riskModelVersion = riskScore === null
     ? null
@@ -450,7 +449,7 @@ function isComparable(field: string, value: unknown, record: WatchlistComparable
   if (['httpSummaryVersion', 'riskModelVersion', 'httpResponseStatus', 'httpRedirectCount'].includes(field)) return Number.isInteger(value);
   if (['createdDate', 'expiryDate', 'activityStatus', 'httpEvidenceStatus', 'httpFinalOrigin', 'httpTransportSecurity', 'httpContentType'].includes(field)) return Boolean(value);
   if (['pageTitle', 'faviconHash', 'phishingLanguageMatch'].includes(field)) return value === null || typeof value === 'string';
-  if (field === 'riskScore') return typeof value === 'number';
+  if (field === 'riskScore') return normalizeRetainedScore(value) !== null;
   return typeof value === 'boolean';
 }
 
@@ -690,6 +689,10 @@ export function mergeWatchlistBaseline(
     }
     const quality = mergeWebCollectionQuality(previous?.webCollectionQuality, next.webCollectionQuality);
     if (quality) updated.webCollectionQuality = quality;
+    // A later complete check that gave no value does not complete the collection behind an earlier one.
+    if (previous) for (const field of BASELINE_FIELDS) {
+      if (isComparable(field, updated[field], updated) && !isComparable(field, previous[field], previous) && !isComparable(field, next[field], next)) updated[field] = null;
+    }
     Object.assign(updated, retainedRegistrationProvenance(suppliers));
     return withRegistrationAlternates(updated, next, latestByDomain.get(next.domain), previous);
   });

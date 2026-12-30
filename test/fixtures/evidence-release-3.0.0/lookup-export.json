@@ -1,0 +1,1054 @@
+{
+  "schema": "whoisleuth.lookup-evidence",
+  "schemaVersion": 33,
+  "generatedAt": "2026-08-02T00:00:09.000Z",
+  "application": {
+    "name": "WHOISleuth",
+    "version": "3.0.0",
+    "projectUrl": "https://github.com/slicedearth/whoisleuth"
+  },
+  "query": {
+    "submitted": "subject.example",
+    "type": "domain",
+    "inputHostname": "subject.example",
+    "registrableDomain": "subject.example",
+    "isSubdomain": false
+  },
+  "diagnostics": {
+    "version": 8,
+    "timing": {
+      "version": 1,
+      "totalMs": 0,
+      "sources": [
+        {
+          "source": "rdap",
+          "outcome": "fulfilled",
+          "durationMs": 0,
+          "completedAfterMs": 0
+        },
+        {
+          "source": "whois",
+          "outcome": "fulfilled",
+          "durationMs": 0,
+          "completedAfterMs": 0
+        },
+        {
+          "source": "domain_evidence",
+          "outcome": "fulfilled",
+          "durationMs": 0,
+          "completedAfterMs": 0
+        },
+        {
+          "source": "registrar_rdap",
+          "outcome": "fulfilled",
+          "durationMs": 0,
+          "completedAfterMs": 0
+        },
+        {
+          "source": "network_context",
+          "outcome": "fulfilled",
+          "durationMs": 0,
+          "completedAfterMs": 0
+        }
+      ]
+    },
+    "rdap": {
+      "status": "success",
+      "errorCode": null,
+      "endpoint": "https://rdap.registry.example/domain/subject.example",
+      "transportSecurity": "https",
+      "httpStatus": 200,
+      "fetchedAt": "2026-08-02T00:00:01.000Z",
+      "timeStatus": "accepted",
+      "attempts": [
+        {
+          "endpoint": "https://rdap.registry.example/domain/subject.example",
+          "transportSecurity": "https",
+          "status": 200,
+          "outcome": "success",
+          "detail": "The endpoint returned the requested RDAP object.",
+          "selected": true
+        }
+      ],
+      "registrar": {
+        "status": "unsupported",
+        "endpoint": null,
+        "transportSecurity": null,
+        "httpStatus": null,
+        "fetchedAt": null,
+        "timeStatus": "missing",
+        "attempt": null
+      }
+    },
+    "whois": {
+      "status": "complete",
+      "errorCode": null,
+      "queriedAt": "2026-08-02T00:00:04.000Z",
+      "timeStatus": "accepted",
+      "authoritativeHop": "whois.registry.example",
+      "failedHop": null,
+      "conflictingHop": null
+    },
+    "availability": {
+      "status": "complete",
+      "errorCode": null,
+      "resultState": "registered"
+    },
+    "network": {
+      "status": "unsupported",
+      "address": null,
+      "family": null,
+      "addressSource": null,
+      "endpoint": null,
+      "transportSecurity": null,
+      "httpStatus": null,
+      "fetchedAt": null,
+      "attempts": []
+    },
+    "sslbl": {
+      "status": "unavailable",
+      "verdict": "inconclusive",
+      "observedAt": "2026-08-02T00:00:09.000Z",
+      "complete": false,
+      "snapshotUpdatedAt": null
+    }
+  },
+  "sources": {
+    "rdap": {
+      "status": "success",
+      "endpoint": "https://rdap.registry.example/domain/subject.example",
+      "transportSecurity": "https",
+      "httpStatus": 200,
+      "fetchedAt": "2026-08-02T00:00:01.000Z",
+      "attempts": [
+        {
+          "endpoint": "https://rdap.registry.example/domain/subject.example",
+          "transportSecurity": "https",
+          "status": 200,
+          "outcome": "success",
+          "detail": "The endpoint returned the requested RDAP object.",
+          "selected": true
+        }
+      ],
+      "parsed": {
+        "objectClassName": "domain",
+        "language": null,
+        "conformanceTruncated": false,
+        "redactionsTruncated": false,
+        "port43": null,
+        "parentHandle": null,
+        "linksTruncated": false,
+        "noticesTruncated": false,
+        "remarksTruncated": false,
+        "serverTruncated": false,
+        "statusesTruncated": false,
+        "eventsTruncated": false,
+        "domain": "subject.example",
+        "unicodeDomain": null,
+        "handle": null,
+        "nameserversTruncated": false,
+        "nameserverAddressesTruncated": false,
+        "dnssec": "Unknown",
+        "zoneSigned": null,
+        "delegationSigned": null,
+        "dsDataTruncated": false,
+        "variantsTruncated": false,
+        "registrarIanaId": null,
+        "entitiesTruncated": false,
+        "conformance": [],
+        "serverTruncationReasons": [],
+        "statuses": [],
+        "nameservers": [
+          "ns1.registry.example",
+          "ns2.registry.example"
+        ],
+        "truncatedEntityRoles": [],
+        "events": [
+          {
+            "action": "registration",
+            "date": "2001-01-01T00:00:00Z"
+          },
+          {
+            "action": "expiration",
+            "date": "2031-01-01T00:00:00Z"
+          }
+        ],
+        "lifecycle": {
+          "createdDate": "2001-01-01T00:00:00Z",
+          "reregistrationDate": null,
+          "expiryDate": "2031-01-01T00:00:00Z",
+          "updatedDate": null,
+          "transferDate": null,
+          "deletionDate": null,
+          "reinstantiationDate": null,
+          "databaseUpdatedDate": null,
+          "createdDateIso": "2001-01-01T00:00:00.000Z",
+          "reregistrationDateIso": null,
+          "expiryDateIso": "2031-01-01T00:00:00.000Z",
+          "updatedDateIso": null,
+          "transferDateIso": null,
+          "deletionDateIso": null,
+          "reinstantiationDateIso": null,
+          "databaseUpdatedDateIso": null
+        },
+        "redactions": [],
+        "nameserverDetails": [
+          {
+            "name": "ns1.registry.example",
+            "addresses": []
+          },
+          {
+            "name": "ns2.registry.example",
+            "addresses": []
+          }
+        ],
+        "dsData": [],
+        "variants": [],
+        "registrar": {
+          "handle": null,
+          "name": "Registry Registrar",
+          "org": null,
+          "truncated": false,
+          "roles": [
+            "registrar"
+          ],
+          "publicIds": []
+        },
+        "contactsExcluded": true
+      }
+    },
+    "whois": {
+      "status": "complete",
+      "queriedAt": "2026-08-02T00:00:04.000Z",
+      "authoritativeHop": "whois.registry.example",
+      "failedHop": null,
+      "conflictingHop": null,
+      "parsed": {
+        "domainName": "subject.example",
+        "registrar": "Directory Registrar",
+        "createdDate": "2015-01-01T00:00:00Z",
+        "expiryDate": "2032-01-01T00:00:00Z",
+        "createdDateIso": "2015-01-01T00:00:00.000Z",
+        "expiryDateIso": "2032-01-01T00:00:00.000Z",
+        "updatedDateIso": null,
+        "chainStatus": "complete",
+        "authoritativeHop": "whois.registry.example",
+        "failedHop": null,
+        "conflictingHop": null,
+        "registrationStatus": "registered",
+        "lifecycle": {
+          "createdDate": "2015-01-01T00:00:00Z",
+          "expiryDate": "2032-01-01T00:00:00Z",
+          "updatedDate": null,
+          "createdDateIso": "2015-01-01T00:00:00.000Z",
+          "expiryDateIso": "2032-01-01T00:00:00.000Z",
+          "updatedDateIso": null
+        },
+        "statuses": [],
+        "nameservers": [
+          "ns1.directory.example"
+        ],
+        "fieldsTruncated": [],
+        "contactsExcluded": true
+      },
+      "chain": [
+        {
+          "server": "whois.iana.org",
+          "address": null,
+          "queriedAt": "2026-08-02T00:00:03.000Z",
+          "queryProfile": "plain-domain",
+          "responseEncoding": "utf-8",
+          "status": "success",
+          "detail": null
+        },
+        {
+          "server": "whois.registry.example",
+          "address": null,
+          "queriedAt": "2026-08-02T00:00:04.000Z",
+          "queryProfile": "plain-domain",
+          "responseEncoding": "utf-8",
+          "status": "success",
+          "detail": null
+        }
+      ]
+    },
+    "reverseDns": null,
+    "network": {
+      "contextVersion": 1,
+      "version": 1,
+      "status": "unsupported",
+      "observedAt": "2026-08-02T00:00:09.000Z",
+      "scanMode": "deep",
+      "source": "ip_rdap",
+      "durationMs": 0,
+      "complete": false,
+      "truncated": false,
+      "limitations": [
+        "No IP RDAP request was made because the deep lookup did not retain an eligible public address.",
+        "Missing network context is not evidence that the domain has no website, network registration, or hosting provider."
+      ],
+      "diagnostics": {
+        "requestCount": 0,
+        "addressSource": null,
+        "httpStatus": null,
+        "cidrCount": null
+      },
+      "detail": "No validated public endpoint address was available from the retained TLS or DNS evidence.",
+      "endpoint": null,
+      "rdap": null,
+      "network": null
+    },
+    "securityTxt": null,
+    "sslbl": {
+      "sslblVersion": 1,
+      "source": "sslbl",
+      "status": "unavailable",
+      "verdict": "inconclusive",
+      "complete": false,
+      "observedAt": "2026-08-02T00:00:09.000Z",
+      "fingerprintSha1": null,
+      "referenceUrl": null,
+      "snapshot": {
+        "sourceUpdatedAt": null,
+        "generatedAt": null,
+        "ageSeconds": null,
+        "entryCount": null,
+        "digestSha256": null
+      },
+      "detail": "The deep TLS observation did not retain a usable leaf-certificate SHA-1 fingerprint.",
+      "limitations": [
+        "Unavailable certificate warning data is not evidence that the observed certificate is absent from SSLBL or safe.",
+        "SSLBL associates listed certificate fingerprints with observed botnet command-and-control activity; a match does not establish current domain ownership, intent, or activity."
+      ]
+    }
+  },
+  "analysis": {
+    "availability": {
+      "applicable": true,
+      "domain": "subject.example",
+      "state": "registered",
+      "confidence": "high",
+      "detail": "The domain is registered. Website evidence was insufficient to assess a for-sale listing.",
+      "source": "rdap",
+      "rdapServer": "https://rdap.registry.example/domain/subject.example",
+      "nameservers": [
+        "ns1.registry.example",
+        "ns2.registry.example"
+      ],
+      "statuses": [],
+      "createdDate": "2001-01-01T00:00:00Z",
+      "expiryDate": "2031-01-01T00:00:00Z",
+      "createdDateIso": "2001-01-01T00:00:00.000Z",
+      "expiryDateIso": "2031-01-01T00:00:00.000Z",
+      "domainAgeDays": 9344,
+      "expiresInDays": 1613,
+      "privacyProtected": null,
+      "dnssec": "Unknown",
+      "activityStatus": "unknown",
+      "websiteProbeStatus": "skipped",
+      "websiteProbeDetail": "Website probing is disabled by deployment policy.",
+      "http": {
+        "version": 1,
+        "status": "skipped",
+        "observedAt": "2026-08-02T00:00:09.000Z",
+        "scanMode": "deep",
+        "source": "http",
+        "durationMs": null,
+        "complete": false,
+        "truncated": false,
+        "limitations": [
+          "Website probing is disabled by deployment policy."
+        ],
+        "diagnostics": {},
+        "requestUrl": null,
+        "finalUrl": null,
+        "transportSecurity": null,
+        "redirectCount": 0,
+        "redirectLimitReached": false,
+        "redirects": [],
+        "crossOriginRedirect": false,
+        "httpsDowngrade": false,
+        "attempts": [],
+        "response": null
+      },
+      "deepScanComplete": false,
+      "faviconHash": null,
+      "faviconPHash": null,
+      "pageTitle": null,
+      "hasPasswordField": null,
+      "phishingLanguageMatch": null,
+      "hasExternalFormAction": null,
+      "hasExternalPasswordForm": null,
+      "externalAssetHosts": [],
+      "pageIdentity": null,
+      "credentialSurfaceProfile": null,
+      "structuredDataIdentity": null,
+      "technologyProfile": null,
+      "pageRoleProfile": null,
+      "clientBehaviorProfile": null,
+      "securityPosture": {
+        "postureVersion": 3,
+        "version": 1,
+        "status": "partial",
+        "observedAt": "2026-08-02T00:00:09.000Z",
+        "scanMode": "deep",
+        "source": "derived",
+        "durationMs": null,
+        "complete": false,
+        "truncated": false,
+        "limitations": [
+          "This is a point-in-time passive interpretation of one bounded deep lookup, not an active vulnerability assessment.",
+          "Observed absence applies only to the selected response or retained static evidence and does not establish site-wide absence.",
+          "Response-policy findings retain fixed identifiers and counts only; complete policies, cookie data, nonces, hashes, and reporting endpoints are discarded.",
+          "The TLS result describes one negotiated connection and does not enumerate every supported protocol or cipher.",
+          "One or more contributing source observations were partial or unavailable."
+        ],
+        "diagnostics": {
+          "findings": 5,
+          "observedAbsence": 1,
+          "potentialExposure": 0,
+          "unavailable": 4
+        },
+        "summary": {
+          "potentialExposure": 0,
+          "observedAbsence": 1,
+          "unavailable": 4
+        },
+        "findings": [
+          {
+            "id": "http_response_unavailable",
+            "category": "transport",
+            "state": "unavailable",
+            "tone": "neutral",
+            "label": "HTTP posture unavailable",
+            "detail": "No selected HTTP response was available to evaluate transport or response-header posture.",
+            "evidence": [
+              "HTTP collection"
+            ]
+          },
+          {
+            "id": "static_page_evidence_unavailable",
+            "category": "forms and resources",
+            "state": "unavailable",
+            "tone": "neutral",
+            "label": "Static page posture unavailable",
+            "detail": "No bounded static page-identity observation was available to evaluate form and resource destinations.",
+            "evidence": [
+              "Static page analysis"
+            ]
+          },
+          {
+            "id": "tls_evidence_unavailable",
+            "category": "certificate",
+            "state": "unavailable",
+            "tone": "neutral",
+            "label": "TLS posture unavailable",
+            "detail": "No successful or partial TLS handshake observation was available for certificate review.",
+            "evidence": [
+              "TLS collection"
+            ]
+          },
+          {
+            "id": "dnssec_unavailable",
+            "category": "domain controls",
+            "state": "unavailable",
+            "tone": "neutral",
+            "label": "DNSSEC state unavailable",
+            "detail": "The retained registry and WHOIS evidence did not provide a recognised DNSSEC state.",
+            "evidence": [
+              "Registry or WHOIS DNSSEC publication"
+            ]
+          },
+          {
+            "id": "caa_absent",
+            "category": "domain controls",
+            "state": "observed_absence",
+            "tone": "review",
+            "label": "CAA records not observed",
+            "detail": "The completed effective-policy walk returned no applicable CAA record in this point-in-time observation.",
+            "evidence": [
+              "DNS effective CAA policy"
+            ]
+          }
+        ]
+      },
+      "dns": {
+        "version": 1,
+        "status": "partial",
+        "observedAt": "2026-08-02T00:00:05.000Z",
+        "scanMode": "deep",
+        "source": "dns",
+        "durationMs": 0,
+        "complete": false,
+        "truncated": false,
+        "limitations": [
+          "DNS answers are point-in-time resolver observations and may change or differ by location.",
+          "CNAME targets are not followed recursively, and shared DNS infrastructure does not prove common ownership.",
+          "Only SPF and DMARC policy TXT records are retained; unrelated TXT records are discarded.",
+          "SOA publication is operator context and does not prove hosting control, ownership, intent, or maliciousness.",
+          "HTTPS service-binding records are published connection hints. WHOISleuth does not follow their aliases or connect to their targets, ports, or address hints.",
+          "SVCB uses protocol-specific underscored query names. The domain lookup therefore queries the HTTPS-compatible record only; the shared resolver supports SVCB for explicit future service queries.",
+          "Delegation health compares separately attributed registry, recursive parent-view, and direct nameserver evidence and never decides domain availability.",
+          "Effective CAA is separately attributed from the exact-owner CAA answer and never affects availability or Risk."
+        ],
+        "diagnostics": {
+          "a": {
+            "status": "success",
+            "detail": "records",
+            "truncated": false,
+            "discarded": 0
+          },
+          "aaaa": {
+            "status": "not_found",
+            "detail": "no_data",
+            "truncated": false,
+            "discarded": 0
+          },
+          "caa": {
+            "status": "not_found",
+            "detail": "no_data",
+            "truncated": false,
+            "discarded": 0
+          },
+          "cname": {
+            "status": "not_found",
+            "detail": "no_data",
+            "truncated": false,
+            "discarded": 0
+          },
+          "delegation": {
+            "status": "success",
+            "truncated": false,
+            "count": 3
+          },
+          "dmarc": {
+            "status": "error",
+            "error": "No usable answer.",
+            "detail": "timeout",
+            "truncated": false,
+            "discarded": 0
+          },
+          "https": {
+            "status": "not_found",
+            "detail": "no_data",
+            "truncated": false,
+            "discarded": 0
+          },
+          "mx": {
+            "status": "success",
+            "detail": "records",
+            "truncated": false,
+            "discarded": 0
+          },
+          "ns": {
+            "status": "success",
+            "detail": "records",
+            "truncated": false,
+            "discarded": 0
+          },
+          "soa": {
+            "status": "not_found",
+            "detail": "no_data",
+            "truncated": false,
+            "discarded": 0
+          },
+          "spf": {
+            "status": "not_found",
+            "detail": "no_data",
+            "truncated": false,
+            "discarded": 0
+          }
+        },
+        "records": {
+          "a": [
+            "192.0.2.10"
+          ],
+          "aaaa": [],
+          "cname": [],
+          "ns": [
+            "ns1.resolver.example"
+          ],
+          "mx": [
+            {
+              "priority": 10,
+              "exchange": "mx.subject.example"
+            }
+          ],
+          "spf": [],
+          "dmarc": [],
+          "caa": [],
+          "soa": [],
+          "https": []
+        },
+        "delegation": {
+          "version": 1,
+          "status": "success",
+          "observedAt": "2026-08-02T00:00:05.000Z",
+          "scanMode": "deep",
+          "source": "dns_delegation",
+          "durationMs": 0,
+          "complete": true,
+          "truncated": false,
+          "limitations": [
+            "The initial nameserver set comes from a recursive resolver, not a direct parent-server query; registry nameservers and glue come from the separately attributed RDAP publication.",
+            "Direct queries use at most four selected nameservers and two validated public addresses per nameserver.",
+            "Extended A, AAAA, CAA, and MX comparison uses only one selected validated public address per nameserver and caps each record set at sixteen values.",
+            "A direct answer does not prove global reachability, and a failed query is not evidence that the record is absent.",
+            "DNS health does not decide registration availability, ownership, control, intent, safety, or maliciousness.",
+            "The DNSSEC check compares bounded registry publication fields; it does not validate the full cryptographic chain."
+          ],
+          "diagnostics": {},
+          "detail": "The bounded delegation-health collection completed.",
+          "findings": [
+            {
+              "id": "parent_registry_ns",
+              "label": "Recursive and registry nameservers",
+              "state": "warning",
+              "summary": "Recursive observation and registry publication differ",
+              "detail": "Recursive resolver: ns1.resolver.example. Registry publication: ns1.registry.example, ns2.registry.example."
+            },
+            {
+              "id": "authority_reachability",
+              "label": "Direct nameserver reachability",
+              "state": "healthy",
+              "summary": "Selected nameservers answered direct NS and SOA queries",
+              "detail": "Successful: 3. Partial: 0. Lame or refused: 0. Unreachable or unresolved: 0."
+            },
+            {
+              "id": "authority_ns_consistency",
+              "label": "Authoritative nameserver agreement",
+              "state": "healthy",
+              "summary": "Complete direct samples agree with the recursive observation",
+              "detail": "ns1.registry.example (192.0.2.53): ns1.resolver.example | ns1.resolver.example (192.0.2.53): ns1.resolver.example | ns2.registry.example (192.0.2.53): ns1.resolver.example"
+            },
+            {
+              "id": "authority_soa_consistency",
+              "label": "Authoritative SOA consistency",
+              "state": "unknown",
+              "summary": "Observed authority SOA serials and primary nameservers agree",
+              "detail": "ns1.registry.example: serial unavailable, primary ns1.resolver.example, refresh unavailable, retry unavailable, expire unavailable | ns1.resolver.example: serial unavailable, primary ns1.resolver.example, refresh unavailable, retry unavailable, expire unavailable | ns2.registry.example: serial unavailable, primary ns1.resolver.example, refresh unavailable, retry unavailable, expire unavailable"
+            },
+            {
+              "id": "in_bailiwick_glue",
+              "label": "In-bailiwick glue",
+              "state": "healthy",
+              "summary": "No in-bailiwick nameserver requires registry glue",
+              "detail": "In-bailiwick nameservers: none."
+            },
+            {
+              "id": "dnssec_delegation",
+              "label": "DNSSEC delegation publication",
+              "state": "unknown",
+              "summary": "DS records unavailable; the registry may publish keys instead",
+              "detail": "delegationSigned: unavailable. DS records: 0."
+            }
+          ]
+        },
+        "caaPolicy": {
+          "version": 1,
+          "status": "not_found",
+          "observedAt": "2026-08-02T00:00:05.000Z",
+          "scanMode": "deep",
+          "source": "dns",
+          "durationMs": 0,
+          "complete": true,
+          "truncated": false,
+          "limitations": [
+            "The effective CAA policy is the first non-empty RRset found from the exact hostname toward, but not including, the DNS root, following RFC 8659.",
+            "The deployment resolver handles CNAME or DNAME alias processing. WHOISleuth does not independently follow aliases during the parent-tree walk.",
+            "The tree walk is capped at 8 owner names. Resolver failure is not treated as an empty RRset and stops the walk."
+          ],
+          "diagnostics": {
+            "tree": {
+              "status": "not_found",
+              "detail": "No applicable CAA RRset was observed.",
+              "truncated": false,
+              "count": 2
+            }
+          },
+          "policyVersion": 1,
+          "queryLimit": 8,
+          "queriedOwners": [
+            {
+              "owner": "subject.example",
+              "status": "not_found",
+              "error": null,
+              "truncated": false,
+              "discarded": 0
+            },
+            {
+              "owner": "example",
+              "status": "not_found",
+              "error": null,
+              "truncated": false,
+              "discarded": 0
+            }
+          ],
+          "effectiveOwner": null,
+          "inherited": null,
+          "records": []
+        }
+      },
+      "tls": {
+        "version": 1,
+        "status": "skipped",
+        "observedAt": "2026-08-02T00:00:09.000Z",
+        "scanMode": "deep",
+        "source": "tls",
+        "durationMs": null,
+        "complete": false,
+        "truncated": false,
+        "limitations": [
+          "TLS evidence collection is disabled by deployment policy."
+        ],
+        "diagnostics": {
+          "connectionAttempts": 0
+        },
+        "profileVersion": 3,
+        "connectedAddress": null,
+        "connectedFamily": null,
+        "port": 443,
+        "sniHost": null,
+        "protocol": null,
+        "alpnProtocol": null,
+        "cipher": null,
+        "ephemeralKey": null,
+        "hostname": {
+          "matches": null,
+          "error": null
+        },
+        "validity": {
+          "status": "unknown"
+        },
+        "certificate": null,
+        "chain": [],
+        "chainTruncated": false,
+        "findings": []
+      },
+      "hasMx": true,
+      "hasNullMx": false,
+      "mxHosts": [
+        "mx.subject.example"
+      ],
+      "hasSpf": false,
+      "hasDmarc": null,
+      "observationHostname": "subject.example",
+      "webCollectionQuality": {
+        "version": 1,
+        "page": "not_collected",
+        "favicon": "not_collected",
+        "combined": "not_collected"
+      },
+      "registryContactsExcluded": true
+    },
+    "idn": null,
+    "registryInsights": {
+      "version": 3,
+      "contactDisclosure": {
+        "registryRdap": {
+          "source": "registry_rdap",
+          "state": "unavailable",
+          "detail": "Contact fields are deliberately excluded from this portable projection, so publication disclosure remains unavailable."
+        },
+        "whois": {
+          "source": "whois",
+          "state": "unavailable",
+          "detail": "Contact fields are deliberately excluded from this portable projection, so publication disclosure remains unavailable."
+        },
+        "limitation": "Disclosure state describes what each point-in-time source published. It does not infer the identity, intent, reachability, or legal status of a registrant."
+      },
+      "lifecycle": {
+        "stage": "registered",
+        "label": "Registered",
+        "rawStatuses": [],
+        "source": "registry_rdap",
+        "pendingRestore": false,
+        "redemption": false,
+        "pendingDelete": false,
+        "pendingTransfer": false,
+        "hold": {
+          "client": false,
+          "server": false
+        },
+        "locks": {
+          "client": false,
+          "server": false,
+          "clientStatuses": [],
+          "serverStatuses": []
+        },
+        "acquisitionPath": [
+          "Continue monitoring registry status and expiry."
+        ],
+        "limitation": "EPP statuses describe the current registry lifecycle. They do not guarantee deletion, release timing, transfer completion, eligibility, price, or acquisition success."
+      },
+      "reconciliation": {
+        "state": "conflict",
+        "conflictCount": 4,
+        "equivalentCount": 1,
+        "sourceOnlyCount": 0,
+        "redactedCount": 0,
+        "unavailableCount": 1,
+        "summary": "4 normalised registry conflicts require source review."
+      },
+      "publications": [
+        {
+          "source": "registry_rdap",
+          "state": "complete",
+          "observedAt": "2026-08-02T00:00:01.000Z",
+          "conformance": [],
+          "redactionCount": 0,
+          "issueCount": 0,
+          "issues": []
+        },
+        {
+          "source": "whois",
+          "state": "complete",
+          "observedAt": "2026-08-02T00:00:04.000Z",
+          "conformance": [],
+          "redactionCount": 0,
+          "issueCount": 0,
+          "issues": []
+        },
+        {
+          "source": "registrar_rdap",
+          "state": "unavailable",
+          "observedAt": null,
+          "conformance": [],
+          "redactionCount": 0,
+          "issueCount": 1,
+          "issues": [
+            "No usable publication was available from this source."
+          ]
+        }
+      ],
+      "rdapCapabilities": {
+        "registry": {
+          "version": 1,
+          "catalogReviewedAt": "2026-10-14",
+          "state": "complete",
+          "declarations": [],
+          "unknownIdentifiers": [],
+          "omittedDeclarations": 0,
+          "reverseSearch": {
+            "state": "not_advertised",
+            "execution": "not_attempted",
+            "helpDiscoveryRequired": true,
+            "actionAvailable": false,
+            "detail": "This individual response did not advertise reverse search. A separate help response could still declare server-level support.",
+            "limitations": [
+              "Absence from an individual response is not proof that the server does not support reverse search.",
+              "No help or reverse-search request was made."
+            ]
+          },
+          "limitations": [
+            "Declarations describe what the server claims for this response; they do not prove that an operation is authorised, implemented correctly, complete, or available anonymously.",
+            "Unknown identifiers remain visible and neutral. Catalogue recognition never affects availability or Risk scoring."
+          ]
+        },
+        "registrar": {
+          "version": 1,
+          "catalogReviewedAt": "2026-10-14",
+          "state": "unavailable",
+          "declarations": [],
+          "unknownIdentifiers": [],
+          "omittedDeclarations": 0,
+          "reverseSearch": {
+            "state": "unknown",
+            "execution": "not_attempted",
+            "helpDiscoveryRequired": true,
+            "actionAvailable": false,
+            "detail": "The response was unavailable or incomplete, so reverse-search support cannot be assessed.",
+            "limitations": [
+              "Missing or truncated conformance data is not evidence that reverse search is unsupported.",
+              "No help or reverse-search request was made."
+            ]
+          },
+          "limitations": [
+            "No usable RDAP publication was available for capability inspection.",
+            "Declarations describe what the server claims for this response; they do not prove that an operation is authorised, implemented correctly, complete, or available anonymously.",
+            "Unknown identifiers remain visible and neutral. Catalogue recognition never affects availability or Risk scoring."
+          ]
+        }
+      }
+    },
+    "registryComparison": {
+      "fields": [
+        {
+          "label": "Domain",
+          "status": "equivalent",
+          "rdapState": "value",
+          "whoisState": "value",
+          "rdapDisplay": "subject.example",
+          "whoisDisplay": "subject.example"
+        },
+        {
+          "label": "Registrar",
+          "status": "conflict",
+          "rdapState": "value",
+          "whoisState": "value",
+          "rdapDisplay": "Registry Registrar",
+          "whoisDisplay": "Directory Registrar"
+        },
+        {
+          "label": "Created",
+          "status": "conflict",
+          "rdapState": "value",
+          "whoisState": "value",
+          "rdapDisplay": "2001-01-01T00:00:00Z",
+          "whoisDisplay": "2015-01-01T00:00:00Z"
+        },
+        {
+          "label": "Expires",
+          "status": "conflict",
+          "rdapState": "value",
+          "whoisState": "value",
+          "rdapDisplay": "2031-01-01T00:00:00Z",
+          "whoisDisplay": "2032-01-01T00:00:00Z"
+        },
+        {
+          "label": "DNSSEC",
+          "status": "rdap_incomplete",
+          "rdapState": "incomplete",
+          "whoisState": "absent",
+          "rdapDisplay": "Unknown",
+          "whoisDisplay": "Not published"
+        },
+        {
+          "label": "Name servers",
+          "status": "conflict",
+          "rdapState": "value",
+          "whoisState": "value",
+          "rdapDisplay": "ns1.registry.example, ns2.registry.example",
+          "whoisDisplay": "ns1.directory.example"
+        }
+      ],
+      "counts": {
+        "equivalent": 1,
+        "conflict": 4,
+        "rdap_only": 0,
+        "whois_only": 0,
+        "rdap_redacted": 0,
+        "whois_redacted": 0,
+        "rdap_unavailable": 0,
+        "whois_unavailable": 0,
+        "rdap_incomplete": 1,
+        "whois_incomplete": 0
+      },
+      "sourceHealth": {
+        "rdap": {
+          "status": "success",
+          "condition": "complete"
+        },
+        "whois": {
+          "status": "complete",
+          "condition": "complete"
+        }
+      }
+    },
+    "registrarPublicationComparison": {
+      "fields": [
+        {
+          "label": "Domain",
+          "status": "registrar_unavailable",
+          "registryState": "value",
+          "registrarState": "unavailable",
+          "registryDisplay": "subject.example",
+          "registrarDisplay": "Unsupported by source"
+        },
+        {
+          "label": "Registrar",
+          "status": "registrar_unavailable",
+          "registryState": "value",
+          "registrarState": "unavailable",
+          "registryDisplay": "Registry Registrar",
+          "registrarDisplay": "Unsupported by source"
+        },
+        {
+          "label": "Created",
+          "status": "registrar_unavailable",
+          "registryState": "value",
+          "registrarState": "unavailable",
+          "registryDisplay": "2001-01-01T00:00:00Z",
+          "registrarDisplay": "Unsupported by source"
+        },
+        {
+          "label": "Expires",
+          "status": "registrar_unavailable",
+          "registryState": "value",
+          "registrarState": "unavailable",
+          "registryDisplay": "2031-01-01T00:00:00Z",
+          "registrarDisplay": "Unsupported by source"
+        },
+        {
+          "label": "DNSSEC",
+          "status": "registrar_unavailable",
+          "registryState": "incomplete",
+          "registrarState": "unavailable",
+          "registryDisplay": "Unknown",
+          "registrarDisplay": "Unsupported by source"
+        },
+        {
+          "label": "Name servers",
+          "status": "registrar_unavailable",
+          "registryState": "value",
+          "registrarState": "unavailable",
+          "registryDisplay": "ns1.registry.example, ns2.registry.example",
+          "registrarDisplay": "Unsupported by source"
+        }
+      ],
+      "counts": {
+        "equivalent": 0,
+        "conflict": 0,
+        "registry_only": 0,
+        "registrar_only": 0,
+        "registry_redacted": 0,
+        "registrar_redacted": 0,
+        "registry_unavailable": 0,
+        "registrar_unavailable": 6,
+        "registry_incomplete": 0,
+        "registrar_incomplete": 0
+      },
+      "sourceHealth": {
+        "registry": {
+          "status": "success",
+          "condition": "complete"
+        },
+        "registrar": {
+          "status": "unsupported",
+          "condition": "unavailable"
+        }
+      }
+    },
+    "registrarStanding": {
+      "schema": "whoisleuth.registrar-standing",
+      "version": 1,
+      "ianaId": null,
+      "accreditation": {
+        "state": "unknown",
+        "sourceUrl": "https://www.iana.org/assignments/registrar-ids/registrar-ids-1.csv",
+        "observedAt": null,
+        "sourceHealth": "unavailable"
+      },
+      "compliance": {
+        "state": "not_applicable",
+        "sourceUrl": "https://www.icann.org/compliance/notices",
+        "reviewedAt": null,
+        "catalogueYear": null,
+        "sourceHealth": "unavailable",
+        "actions": [],
+        "truncated": false
+      },
+      "assessment": {
+        "state": "unknown",
+        "label": "Current standing unavailable",
+        "detail": "The checked-in official-source catalogue could not be validated, so a current standing conclusion is unavailable."
+      },
+      "limitations": [
+        "Registrar standing describes the provider, not whether this domain is malicious, safe, owned, or controlled.",
+        "The checked-in official-source catalogue could not be validated, so registrar standing is unavailable.",
+        "No single numeric registrar IANA ID was available across the registration evidence, so no registrar match was attempted."
+      ],
+      "nextActions": []
+    }
+  }
+}

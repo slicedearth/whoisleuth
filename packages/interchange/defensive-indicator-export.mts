@@ -5,6 +5,7 @@ import { caseDispositionSupportsDefensiveResponse } from '../cases/case-record-d
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { suppliedObservationTime } from '../evidence/observation.mts';
 import { parseBoundedJson } from '../analysis/bounded-json.mts';
+import { normalizeRetainedScore } from '../analysis/risk-scoring.mts';
 import { array, exact, text } from '../evidence/artifact-structure.mts';
 import {
   DEFENSIVE_INDICATOR_EXPORT_VERSION,
@@ -81,8 +82,9 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function riskScore(record: Record<string, unknown>): number | null {
-  const value = record.risk ?? record.riskScore;
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  // A null risk was withheld, so another copy of the score cannot stand in for it.
+  const value = record.risk === undefined ? record.riskScore : record.risk;
+  return typeof value === 'number' && normalizeRetainedScore(value) !== null ? value : null;
 }
 
 /** A row can be flat or carry its check under saved. Neither copy can override a conflicting or unusable clock. */
@@ -101,7 +103,7 @@ export function defensiveIndicatorProvenance(value: unknown) {
   const version = source.riskModelVersion ?? saved.riskModelVersion;
   const depth = source.scanDepth ?? saved.scanDepth;
   return Object.freeze({
-    riskScore: score === null ? null : Math.max(0, Math.min(100, Math.round(score))),
+    riskScore: normalizeRetainedScore(score),
     riskModelVersion: typeof version === 'number' && Number.isSafeInteger(version) && version > 0 && version <= 1_000 ? version : null,
     scanDepth: depth === 'fast' || depth === 'deep' ? depth : 'unknown',
     observedAt: indicatorTime(source, saved),

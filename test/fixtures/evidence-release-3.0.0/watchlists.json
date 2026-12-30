@@ -1,0 +1,153 @@
+{
+  "schema": "whoisleuth.watchlists",
+  "version": 9,
+  "exportedAt": "2026-08-04T00:00:00.000Z",
+  "watchlists": {
+    "Release evidence": {
+      "updatedAt": "2026-08-02T00:00:00.000Z",
+      "domains": [
+        "observed.example",
+        "receipt.example",
+        "undated.example"
+      ],
+      "current": {
+        "columns": {
+          "domainMetadata": "09,1;03,1;",
+          "domainMetadata[]": "010,1;",
+          "domainMetadata[].domain": "04,1;+00,1,1;",
+          "domainMetadata[].contexts": "09,1;01,1;",
+          "domainMetadata[].contexts[]": "010,1;",
+          "domainMetadata[].contexts[].brandProfileId": "01,1;",
+          "domainMetadata[].contexts[].priority": "05,1;00,1;",
+          "domainMetadata[].contexts[].reason": "05,1;01,1;",
+          "domainMetadata[].contexts[].changedAt": "01,1;",
+          "domainMetadata[].contexts[].reviewDueAt": "01,1;",
+          "domainMetadata[].candidate": "01,1;",
+          "results": "09,1;03,1;",
+          "results[]": "010,1;",
+          "results[].domain": "04,1;+00,1,1;",
+          "results[].scanDepth": "05,1;02,1;",
+          "results[].observedAt": "10,6;11001785628800000,1;",
+          "results[].webCollectionQuality": "010,1;",
+          "results[].webCollectionQuality.version": "04,1;01,1;",
+          "results[].webCollectionQuality.page": "05,1;03,1;",
+          "results[].webCollectionQuality.favicon": "05,1;03,1;",
+          "results[].webCollectionQuality.combined": "05,1;03,1;",
+          "results[].availability": "05,1;04,1;",
+          "results[].registrarName": "11,4;110+05,1,1;",
+          "results[].nameservers": "09,1;10,1;110",
+          "results[].nameservers[]": "05,1;07,1;",
+          "results[].createdDate": "11,6;110011323,1;",
+          "results[].expiryDate": "11,6;110022280,1;",
+          "results[].privacyProtected": "01,1;",
+          "results[].registrationSource": "10,5;110+08,1,1;",
+          "results[].hasMx": "+03,-1,1;",
+          "results[].hasSpf": "+03,-1,1;",
+          "results[].hasDmarc": "01,1;",
+          "results[].activityStatus": "01,1;",
+          "results[].pageTitle": "01,1;",
+          "results[].faviconHash": "01,1;",
+          "results[].faviconMatch": "01,1;",
+          "results[].faviconNearMatch": "01,1;",
+          "results[].hasPasswordField": "01,1;",
+          "results[].hasExternalPasswordForm": "01,1;",
+          "results[].phishingLanguageMatch": "01,1;",
+          "results[].reusesOfficialAssets": "01,1;",
+          "results[].riskModelVersion": "11,3;11009,1;",
+          "results[].riskScore": "11,3;110+080,-60,1;",
+          "results[].mutationTypes": "09,1;00,1;",
+          "results[].observedAtBasis": "10,5;010010,1;",
+          "baseline": "09,1;03,1;",
+          "baseline[]": "010,1;",
+          "baseline[].registrarName": "10,5;01005,1;",
+          "baseline[].registrationSource": "10,5;01008,1;"
+        },
+        "values": [
+          [
+            "unassigned",
+            "",
+            "deep",
+            "complete",
+            "registered",
+            "Registry Registrar",
+            "Directory Registrar",
+            "ns1.registry.example",
+            "rdap",
+            "whois",
+            "receipt"
+          ]
+        ]
+      },
+      "history": {
+        "columns": {
+          "events": "09,1;02,1;",
+          "events[]": "010,1;",
+          "events[].checkedAt": "06,1;+01785542400000,86400000,1;",
+          "events[].mode": "05,1;00,1;",
+          "events[].resultCount": "04,1;+03,-1,1;",
+          "events[].conclusiveCount": "04,1;+03,-1,1;",
+          "events[].changeCount": "04,1;+01,2,1;",
+          "events[].omittedChanges": "04,1;00,1;",
+          "events[].webComparisonLimitedCount": "04,1;00,1;",
+          "events[].changes": "09,1;+01,2,1;",
+          "events[].changes[]": "010,1;",
+          "events[].changes[].domain": "04,1;10,1;0001",
+          "events[].changes[].field": "05,1;11,1;0102",
+          "events[].changes[].before": "12,1;2021+010,10,1;",
+          "events[].changes[].after": "12,1;2120+020,60,1;",
+          "events[].changes[].kind": "05,1;14,1;0010",
+          "events[].changes[].tone": "05,1;16,1;0010",
+          "events[].changes[].observedAt": "10,1;066101785628800000,1;",
+          "events[].changes[].riskModelVersion": "10,4;001009,1;"
+        },
+        "values": [
+          [
+            "deep",
+            "riskScore",
+            "hasSpf",
+            "hasMx",
+            "field_changed",
+            "high_risk",
+            "neutral",
+            "danger"
+          ]
+        ]
+      },
+      "waiting": {
+        "columns": {
+          "from": "06,1;01785542400000,1;",
+          "earlier": "05,1;00,1;",
+          "members": "09,1;02,1;",
+          "members[]": "010,1;",
+          "members[].domain": "04,1;+00,1,1;",
+          "members[].n": "04,1;+02,-1,1;",
+          "members[].reviews": "09,1;00,1;",
+          "members[].times": "09,1;01,1;",
+          "members[].times[]": "06,1;01785628800000,1;",
+          "members[].changes": "09,1;+02,-1,1;",
+          "members[].changes[]": "010,1;",
+          "members[].changes[].field": "05,1;+01,1,1;",
+          "members[].changes[].source": "01,1;",
+          "members[].changes[].before": "12,1;021020,1;",
+          "members[].changes[].steps": "09,1;01,1;",
+          "members[].changes[].steps[]": "010,1;",
+          "members[].changes[].steps[].n": "04,1;11,1;010",
+          "members[].changes[].steps[].at": "11,3;11000,1;",
+          "members[].changes[].steps[].mode": "05,1;04,1;",
+          "members[].changes[].steps[].value": "12,1;120080,1;",
+          "members[].changes[].steps[].recordedBy": "10,4;00100,1;",
+          "members[].changes[].riskModelVersion": "10,4;01009,1;"
+        },
+        "values": [
+          [
+            "known",
+            "hasSpf",
+            "riskScore",
+            "hasMx",
+            "deep"
+          ]
+        ]
+      }
+    }
+  }
+}

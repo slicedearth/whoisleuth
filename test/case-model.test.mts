@@ -931,12 +931,16 @@ describe('snapshot normalization', () => {
     assert.equal(requiredValue(snap.opportunityFactors[0]).points, 0);
   });
 
-  test('clamps scores to 0-100', () => {
-    const high = normalizedSnapshot({ riskScore: 5000, opportunityScore: 250.7 }, { fallback: ISO });
-    assert.equal(high.riskScore, 100);
-    assert.equal(high.opportunityScore, 100);
-    const low = normalizedSnapshot({ riskScore: -20 }, { fallback: ISO });
-    assert.equal(low.riskScore, 0);
+  test('withholds a score outside 0 to 100 with its model, and keeps the limits themselves', () => {
+    const scores = (riskScore: unknown, opportunityScore: unknown) => {
+      const snap = normalizedSnapshot({ availability: 'registered', riskScore, riskModelVersion: 1, opportunityScore, opportunityModelVersion: 1,
+        riskFactors: [{ label: 'A', points: 40 }], opportunityFactors: [{ label: 'B', points: 10 }] }, { fallback: ISO });
+      assert.deepEqual([snap.riskFactors.length, snap.opportunityFactors.length], [1, 1]);
+      return [snap.riskScore, snap.riskModelVersion, snap.opportunityScore, snap.opportunityModelVersion];
+    };
+    assert.deepEqual(scores(5000, 250.7), [null, null, null, null]);
+    assert.deepEqual(scores(-20, 0), [null, null, 0, 1]);
+    assert.deepEqual(scores(100, -0.1), [100, 1, null, null]);
   });
 
   test('retains only a bounded risk model version attached to risk evidence', () => {

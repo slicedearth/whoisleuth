@@ -148,6 +148,14 @@ export function normalizeRiskModelVersion(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 1000 ? value : null;
 }
 
+/**
+ * A retained score as it was given. No model gives a value outside 0 to 100, so such a value is withheld. Moving it to the
+ * nearest limit would make it look like a real score.
+ */
+export function normalizeRetainedScore(value: unknown): number | null {
+  return typeof value === 'number' && value >= 0 && value <= 100 ? Math.round(value) || 0 : null;
+}
+
 function formatAge(days: number): string {
   if (days < 60) return `${Math.round(days)}d old`;
   const years = days / 365.25;
